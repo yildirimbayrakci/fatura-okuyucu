@@ -109,7 +109,8 @@ export class PaddleOcr {
       ort.InferenceSession.create(join(modelDir, 'ch_ppocr_mobile_v2.0_cls_mobile.onnx'), opts),
       ort.InferenceSession.create(join(modelDir, 'PP-OCRv6_rec_small.onnx'), opts),
     ])
-    const chars = readFileSync(join(modelDir, 'PP-OCRv6_rec_dict.txt'), 'utf8').split('\n')
+    // CRLF de kabul edilir: Windows'ta git (core.autocrlf) dosyayı CRLF ile çıkarabilir, "\r" her harfe eklenirdi
+    const chars = readFileSync(join(modelDir, 'PP-OCRv6_rec_dict.txt'), 'utf8').split(/\r?\n/)
     if (chars[chars.length - 1] === '') chars.pop()
     // 0: CTC boşluğu (blank), sonda: boşluk karakteri
     return new PaddleOcr(det, cls, rec, ['', ...chars, ' '])

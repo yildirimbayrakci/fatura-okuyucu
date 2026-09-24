@@ -1,4 +1,4 @@
-// ExcelJS ile rapor dosyası: Faturalar, Kategori Özeti, KDV Özeti, (varsa) Kalemler.
+// ExcelJS ile rapor dosyası: Faturalar, Kategori Özeti, KDV Özeti, (varsa) Kalemler. Ayrıca mükellef listesi okuma.
 
 import ExcelJS from 'exceljs'
 import type { ExportPayload } from '../core/exportPayload'
@@ -323,4 +323,32 @@ export function buildReportWorkbook(p: ReportPayload): ExcelJS.Workbook {
 
 export async function writeReportWorkbook(p: ReportPayload, path: string): Promise<void> {
   await buildReportWorkbook(p).xlsx.writeFile(path)
+}
+
+/** İlk dolu sayfanın hücre metinleri (Excel satır 1 = dizi 0); mükellef listesi yüklemede kullanılır. */
+export async function readSheetRows(path: string): Promise<string[][]> {
+  const wb = new ExcelJS.Workbook()
+  try {
+    await wb.xlsx.readFile(path)
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code) throw new Error(`Dosya açılamadı: ${(err as Error).message}`)
+    throw new Error('Dosya okunamadı. Yalnız .xlsx desteklenir; eski .xls dosyasını Excel\'de "Excel Çalışma Kitabı (.xlsx)" olarak kaydedin.')
+  }
+  const ws = wb.worksheets.find((w) => w.actualRowCount > 0)
+  if (!ws) return []
+  const rows: string[][] = []
+  for (let r = 1; r <= ws.rowCount; r++) {
+    const row = ws.getRow(r)
+    const cells: string[] = []
+    for (let c = 1; c <= row.cellCount; c++) cells.push(row.getCell(c).text.trim())
+    rows.push(cells)
+  }
+  return rows
+}
+
+export async function writeSheetRows(path: string, rows: (string | number)[][], sheetName = 'Sayfa1'): Promise<void> {
+  const wb = new ExcelJS.Workbook()
+  const ws = wb.addWorksheet(sheetName)
+  for (const r of rows) ws.addRow(r)
+  await wb.xlsx.writeFile(path)
 }

@@ -158,4 +158,10 @@ describe('eski veriden taşıma', () => {
     const d = normalizeDb({ invoices: [], settings: { clients: [A], parties: {} } })
     expect(d.settings.clients).toEqual([A])
   })
+
+  it('güncelleme denetimi ayarı: varsayılan açılışta, "manual" korunur, bilinmeyen değer atılır', () => {
+    expect(normalizeDb({ invoices: [], settings: { clients: [], parties: {} } }).settings.updateCheck).toBeUndefined()
+    expect(normalizeDb({ invoices: [], settings: { clients: [], parties: {}, updateCheck: 'manual' } }).settings.updateCheck).toBe('manual')
+    expect(normalizeDb({ invoices: [], settings: { clients: [], parties: {}, updateCheck: 'sometimes' } }).settings.updateCheck).toBeUndefined()
+  })
 })

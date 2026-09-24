@@ -92,6 +92,7 @@ export function normalizeDb(raw: unknown): Db {
       parties: r.settings?.parties && typeof r.settings.parties === 'object' ? r.settings.parties : {},
       ...(typeof r.settings?.babsLimit === 'number' && r.settings.babsLimit > 0 ? { babsLimit: r.settings.babsLimit } : {}),
       ...(r.settings?.receiptOcr === 'suspicious' || r.settings?.receiptOcr === 'all' ? { receiptOcr: r.settings.receiptOcr } : {}),
+      ...(r.settings?.updateCheck === 'manual' ? { updateCheck: 'manual' as const } : {}),
     },
   }
 }

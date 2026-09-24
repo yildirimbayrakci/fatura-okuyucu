@@ -130,7 +130,8 @@ export function PhoneDialog({ onClose, defaultClientId }: { onClose: () => void;
       )}
       <div className="issues issues-info">
         <div>
-          <IconInfo size={14} /> Windows ilk seferde güvenlik duvarı izni sorabilir: “Özel ağlar” için izin verin. Bağlantı yalnızca bu pencereden açıldığında
+          <IconInfo size={14} /> Windows ilk seferde güvenlik duvarı izni sorabilir: “Özel” ve “Ortak” ağ kutularının ikisini de işaretleyip izin verin
+          (Windows çoğu Wi-Fi ağını “Ortak” sayar; yalnız “Özel” seçilirse telefonda sayfa açılmaz). Bağlantı yalnızca bu pencereden açıldığında
           çalışır ve 1 saat işlem olmazsa kapanır.
         </div>
         {info?.folder && (

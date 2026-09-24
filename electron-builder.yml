@@ -24,6 +24,13 @@ asarUnpack:
 extraResources:
   - from: resources/ocr
     to: ocr
+# Güncellemeler: herkese açık, yalnız kurulum dosyalarını tutan depo (kaynak kod ayrı, gizli depoda).
+# "npm run release" GH_TOKEN ile yükler; uygulama latest.yml'e bakıp yeni sürümü indirir (electron-updater).
+publish:
+  provider: github
+  owner: yildirimbayrakci
+  repo: aphos-releases
+  releaseType: release
 win:
   target:
     - nsis

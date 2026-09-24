@@ -1,13 +1,17 @@
-// Mükellefler: ad, VKN/TCKN'ler (birden fazla olabilir), not; belge ve iş durumu özeti.
+// Mükellefler: ad, VKN/TCKN'ler (birden fazla olabilir), not; belge ve iş durumu özeti. Excel'den toplu yükleme.
 
 import { useMemo, useState } from 'react'
+import type { ClientSheet } from '../../../shared/api'
+import { planClientImport, type ClientImportKind } from '../../../core/clientImport'
 import { newId } from '../../../core/db'
 import { idKind, isValidTaxId } from '../../../core/ids'
 import { suggestClients } from '../../../core/report'
 import type { Client } from '../../../core/types'
-import { Badge, Button, Field, Modal, PageHeader } from '../components/ui'
+import { api } from '../api'
+import { Badge, Button, Field, Modal, PageHeader, Pager, usePaged } from '../components/ui'
+import { clientMatches } from '../filters'
 import { monthLabel } from '../format'
-import { IconBriefcase, IconEdit, IconPlus, IconTrash, IconX } from '../icons'
+import { IconBriefcase, IconEdit, IconExcel, IconPlus, IconSearch, IconTrash, IconX } from '../icons'
 import { useStore } from '../store'
 
 interface Draft {
@@ -115,10 +119,134 @@ function ClientForm({ draft, onClose }: { draft: Draft; onClose: () => void }) {
   )
 }
 
+const IMPORT_KIND: Record<ClientImportKind, { text: string; tone: string; box: string; boxClass?: string }> = {
+  create: { text: 'Yeni', tone: 'good', box: 'yeni', boxClass: 'stat-good' },
+  update: { text: 'Güncellenecek', tone: 'in', box: 'güncellenecek' },
+  same: { text: 'Değişiklik yok', tone: 'neutral', box: 'değişiklik yok' },
+  skip: { text: 'Atlanacak', tone: 'warn', box: 'atlanacak', boxClass: 'stat-warn' },
+}
+
+const PAGE_SIZE = 100
+
+/** Excel'den yükleme önizlemesi: hiçbir şey "Uygula"ya basılmadan kaydedilmez. */
+function ClientImportDialog({ sheet, onClose }: { sheet: ClientSheet; onClose: () => void }) {
+  const { db, update, toast } = useStore()
+  const plan = useMemo(() => planClientImport(db.settings.clients, sheet.rows), [db.settings.clients, sheet])
+  const { counts } = plan
+  const changes = counts.create + counts.update
+  // Kutulara tıklayınca yalnız o türdeki satırlar (binlerce satırda atlananları bulmak için)
+  const [kind, setKind] = useState<ClientImportKind | 'all'>('all')
+  const shown = useMemo(() => (kind === 'all' ? plan.items : plan.items.filter((i) => i.kind === kind)), [plan, kind])
+  const paged = usePaged(shown, PAGE_SIZE, kind)
+
+  const apply = () => {
+    // Güncel listeyle yeniden hesaplanır (önizleme açıkken değişmiş olabilir)
+    update((d) => ({ ...d, settings: { ...d.settings, clients: planClientImport(d.settings.clients, sheet.rows).clients } }))
+    const n = (x: number) => x.toLocaleString('tr-TR')
+    const parts = [counts.create && `${n(counts.create)} mükellef eklendi`, counts.update && `${n(counts.update)} mükellef güncellendi`]
+    toast(parts.filter(Boolean).join(', '), 'success')
+    onClose()
+  }
+
+  return (
+    <Modal
+      title="Excel'den mükellef yükleme"
+      onClose={onClose}
+      width={820}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Vazgeç
+          </Button>
+          <Button variant="primary" disabled={!changes} onClick={apply}>
+            {changes ? `Uygula (${changes})` : 'Uygulanacak değişiklik yok'}
+          </Button>
+        </>
+      }
+    >
+      <p className="muted small">
+        <strong>{sheet.fileName}</strong> · Mükellef TCKN ya da VKN'siyle bulunur: unvanı dosyadakiyle güncellenir, eksik numarası eklenir
+        (mevcut numaralar silinmez). Bulunamayanlar yeni mükellef olarak eklenir.
+      </p>
+      <div className="import-stats">
+        {(Object.keys(IMPORT_KIND) as ClientImportKind[]).map((k) => (
+          <button
+            key={k}
+            type="button"
+            className={`stat-box stat-filter ${counts[k] ? (IMPORT_KIND[k].boxClass ?? '') : ''} ${kind === k ? 'active' : ''}`}
+            disabled={!counts[k]}
+            onClick={() => setKind(kind === k ? 'all' : k)}
+            title={kind === k ? 'Tümünü göster' : 'Yalnız bunları göster'}
+          >
+            <strong>{counts[k].toLocaleString('tr-TR')}</strong>
+            <span>{IMPORT_KIND[k].box}</span>
+          </button>
+        ))}
+      </div>
+      {plan.items.length === 0 ? (
+        <p className="muted">Dosyada mükellef satırı bulunamadı. Beklenen sütunlar: Unvan, TCKN, VKN.</p>
+      ) : (
+        <div className="table-wrap client-import">
+          <table className="grid compact">
+            <thead>
+              <tr>
+                <th className="num">Satır</th>
+                <th>Mükellef</th>
+                <th>VKN / TCKN</th>
+                <th>İşlem</th>
+              </tr>
+            </thead>
+            <tbody>
+              {paged.slice.map((it) => (
+                <tr key={it.line}>
+                  <td className="num muted">{it.line}</td>
+                  <td>
+                    <div className="strong">{it.name || <span className="muted">—</span>}</div>
+                    {it.oldName && <div className="muted small">önceki: {it.oldName}</div>}
+                  </td>
+                  <td>
+                    <div className="id-list">
+                      {it.ids.map((t) => (
+                        <span key={t} className="mono small">
+                          {t} <span className="muted">{idKind(t)}</span>
+                          {it.addedIds?.includes(t) && <Badge tone="good">eklenecek</Badge>}
+                        </span>
+                      ))}
+                    </div>
+                  </td>
+                  <td>
+                    <Badge tone={IMPORT_KIND[it.kind].tone}>{IMPORT_KIND[it.kind].text}</Badge>
+                    {it.notes.map((n) => (
+                      <div key={n} className={`small ${it.kind === 'skip' ? 'error-text' : 'muted'}`}>
+                        {n}
+                      </div>
+                    ))}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <Pager paged={paged} />
+    </Modal>
+  )
+}
+
 export function ClientsPage({ onShowClient }: { onShowClient: (clientId: string) => void }) {
   const { db, rows, update, toast } = useStore()
   const [editing, setEditing] = useState<Draft | null>(null)
+  const [sheet, setSheet] = useState<ClientSheet | null>(null)
   const suggestions = useMemo(() => suggestClients(db, 5), [db])
+
+  const pickSheet = async () => {
+    try {
+      const s = await api.pickClientSheet()
+      if (s) setSheet(s)
+    } catch (err) {
+      toast((err as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), 'error')
+    }
+  }
 
   const stats = useMemo(() => {
     const m = new Map<string, { total: number; open: number; ask: number; last?: string }>()
@@ -141,17 +269,25 @@ export function ClientsPage({ onShowClient }: { onShowClient: (clientId: string)
     toast(`${c.name} kaldırıldı`, 'info')
   }
 
-  const clients = [...db.settings.clients].sort((a, b) => a.name.localeCompare(b.name, 'tr'))
+  const clients = useMemo(() => [...db.settings.clients].sort((a, b) => a.name.localeCompare(b.name, 'tr')), [db.settings.clients])
+  const [query, setQuery] = useState('')
+  const filtered = useMemo(() => clients.filter((c) => clientMatches(c, query)), [clients, query])
+  const paged = usePaged(filtered, PAGE_SIZE, query)
 
   return (
     <div className="page">
       <PageHeader
         title="Mükellefler"
-        subtitle={`${clients.length} mükellef`}
+        subtitle={`${clients.length.toLocaleString('tr-TR')} mükellef${query ? ` · ${filtered.length.toLocaleString('tr-TR')} sonuç` : ''}`}
         actions={
-          <Button variant="primary" icon={<IconPlus />} onClick={() => setEditing({ name: '', taxIds: [], note: '' })}>
-            Mükellef ekle
-          </Button>
+          <>
+            <Button icon={<IconExcel />} onClick={() => void pickSheet()} title="Sütunlar: Unvan, TCKN, VKN (ilk satır başlık olabilir)">
+              Excel'den yükle
+            </Button>
+            <Button variant="primary" icon={<IconPlus />} onClick={() => setEditing({ name: '', taxIds: [], note: '' })}>
+              Mükellef ekle
+            </Button>
+          </>
         }
       />
 
@@ -171,6 +307,21 @@ export function ClientsPage({ onShowClient }: { onShowClient: (clientId: string)
         </div>
       )}
 
+      {clients.length > 0 && (
+        <div className="list-toolbar">
+          <div className="search">
+            <IconSearch size={15} />
+            <input value={query} placeholder="Ara: unvan, VKN, TCKN, not…" onChange={(e) => setQuery(e.target.value)} />
+            {query && (
+              <button type="button" className="icon-btn" onClick={() => setQuery('')} aria-label="Aramayı temizle">
+                <IconX size={13} />
+              </button>
+            )}
+          </div>
+          <Pager paged={paged} />
+        </div>
+      )}
+
       <div className="table-wrap">
         <table className="grid">
           <thead>
@@ -185,7 +336,7 @@ export function ClientsPage({ onShowClient }: { onShowClient: (clientId: string)
             </tr>
           </thead>
           <tbody>
-            {clients.map((c) => {
+            {paged.slice.map((c) => {
               const s = stats.get(c.id)
               const closedCount = Object.keys(c.closed ?? {}).length
               return (
@@ -222,15 +373,24 @@ export function ClientsPage({ onShowClient }: { onShowClient: (clientId: string)
             {!clients.length && (
               <tr>
                 <td colSpan={7} className="empty-row">
-                  Henüz mükellef eklenmedi. Belgeler, alıcı ya da satıcı VKN/TCKN'si bir mükellefle eşleşince otomatik o mükellefe bağlanır.
+                  Henüz mükellef eklenmedi (tek tek ya da “Excel'den yükle” ile toplu eklenebilir). Belgeler, alıcı ya da satıcı VKN/TCKN'si bir mükellefle eşleşince otomatik o mükellefe bağlanır.
+                </td>
+              </tr>
+            )}
+            {clients.length > 0 && !filtered.length && (
+              <tr>
+                <td colSpan={7} className="empty-row">
+                  “{query}” aramasına uyan mükellef yok.
                 </td>
               </tr>
             )}
           </tbody>
         </table>
       </div>
+      <Pager paged={paged} />
 
       {editing && <ClientForm draft={editing} onClose={() => setEditing(null)} />}
+      {sheet && <ClientImportDialog sheet={sheet} onClose={() => setSheet(null)} />}
     </div>
   )
 }

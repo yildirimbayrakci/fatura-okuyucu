@@ -3,7 +3,7 @@
 import type { Row } from '../../core/report'
 import { isReceipt } from '../../core/receipt/toInvoice'
 import { foldTr } from '../../core/text'
-import type { Direction, DocStatus } from '../../core/types'
+import type { Client, Direction, DocStatus } from '../../core/types'
 
 export interface InvoiceFilters {
   /** 'all' | 'none' (atanmamış) | mükellef id */
@@ -42,6 +42,14 @@ export function matchesPeriod(r: Row, period: string): boolean {
 
 export function matchesClient(r: Row, client: string): boolean {
   return client === 'all' || (client === 'none' ? !r.clientId : r.clientId === client)
+}
+
+/** Mükellef araması (Mükellefler sayfası, kenar çubuğu): unvanın kelimeleri ya da VKN/TCKN'nin bir parçası. */
+export function clientMatches(c: Client, query: string): boolean {
+  const q = foldTr(query)
+  if (!q) return true
+  const hay = foldTr(`${c.name} ${c.taxIds.join(' ')} ${c.note ?? ''}`)
+  return q.split(' ').every((w) => hay.includes(w))
 }
 
 /** Satır filtreye uyuyor mu? skipStatus: durum sekmelerinin sayıları için durum dışındaki filtreler. */

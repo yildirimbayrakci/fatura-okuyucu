@@ -7,10 +7,10 @@ import { ClientTree } from './components/ClientTree'
 import { ImportDialog } from './components/ImportDialog'
 import { PhoneDialog } from './components/PhoneDialog'
 import { ProcessMode } from './components/ProcessMode'
-import { Toasts } from './components/ui'
+import { Button, Toasts } from './components/ui'
 import { DEFAULT_FILTERS, type InvoiceFilters } from './filters'
 import { sleep } from './format'
-import { IconBriefcase, IconChart, IconInvoices, IconMoon, IconSettings, IconSun, IconTag, IconUpload, IconUsers } from './icons'
+import { IconBriefcase, IconChart, IconInvoices, IconMoon, IconRefresh, IconSettings, IconSun, IconTag, IconUpload, IconUsers } from './icons'
 import { useImporter } from './importer'
 import { CategoriesPage } from './pages/CategoriesPage'
 import { ClientsPage } from './pages/ClientsPage'
@@ -20,6 +20,7 @@ import { ReportsPage } from './pages/ReportsPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { useStore } from './store'
 import { setThemePref, useTheme } from './theme'
+import { updateText, useUpdateStatus } from './update'
 
 type Page = 'invoices' | 'clients' | 'reports' | 'categories' | 'parties' | 'settings'
 
@@ -28,6 +29,23 @@ type Page = 'invoices' | 'clients' | 'reports' | 'categories' | 'parties' | 'set
 function clickTab(label: string) {
   const btn = [...document.querySelectorAll<HTMLButtonElement>('.drawer-head .segmented button')].find((b) => b.textContent === label)
   btn?.click()
+}
+
+/** Otomatik test: React denetimli kutuya yazar (değer + input olayı). */
+function typeInto(selector: string, text: string) {
+  const input = document.querySelector<HTMLInputElement>(selector)
+  if (!input) return
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, text)
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+}
+
+/** Otomatik test: öğe görünene kadar bekler; t0'dan geçen süre (ms), 10 sn'de -1. */
+async function waitFor(selector: string, t0: number): Promise<number> {
+  while (!document.querySelector(selector)) {
+    if (performance.now() - t0 > 10_000) return -1
+    await new Promise((r) => setTimeout(r, 20))
+  }
+  return Math.round(performance.now() - t0)
 }
 
 /** Otomatik test: tuvalin boyutu ve beyaz olmayan piksel oranı (sayfa gerçekten çizildi mi?). */
@@ -54,6 +72,11 @@ function dragResizer(toX: number) {
 
 let selfTestRegistered = false
 let phoneRegistered = false
+let updateChecked = false
+
+function installUpdate() {
+  if (confirm('Aphos kapanıp yeni sürüm kurulacak ve yeniden açılacak. Verileriniz korunur. Devam edilsin mi?')) void api.updateInstall()
+}
 
 const NAV: { id: Page; label: string; icon: ReactNode }[] = [
   { id: 'invoices', label: 'Belgeler', icon: <IconInvoices size={18} /> },
@@ -87,6 +110,20 @@ export function App() {
     phoneRegistered = true
     api.onPhoneFile((path, clientId) => void run([path], { quiet: true, clientId }))
   }, [run])
+
+  // Güncelleme: açılıştan biraz sonra (Ayarlar'da kapatılmadıysa) sessizce denetlenir; indirilince haber verilir.
+  const upd = useUpdateStatus()
+  useEffect(() => {
+    if (!ready || updateChecked) return
+    updateChecked = true
+    if (db.settings.updateCheck === 'manual') return
+    void api.appInfo().then((i) => {
+      if (!i.selfTest) setTimeout(() => void api.updateCheck(), 5000)
+    })
+  }, [ready, db.settings.updateCheck])
+  useEffect(() => {
+    if (upd.state === 'ready') store.toast(`Aphos ${upd.version} indirildi`, 'success', { label: 'Yeniden başlat', run: () => installUpdate() })
+  }, [upd.state])
 
   const pickClient = (client: string, period: string) => {
     setFilters({ ...filters, client, period, status: filters.client === client ? filters.status : 'all' })
@@ -261,6 +298,50 @@ export function App() {
         setPage('clients')
         await sleep(500)
         await api.selfTestShot('05a-mukellefler')
+        // Excel'den mükellef yükleme: ana süreç örnek bir liste yazıp okur; önizleme + uygula
+        const clientsBefore = storeRef.current.getDb().settings.clients.length
+        let t0 = performance.now()
+        ;[...document.querySelectorAll<HTMLButtonElement>('.page-head button')].find((b) => b.textContent === "Excel'den yükle")?.click()
+        const previewMs = await waitFor('.client-import', t0)
+        await sleep(500)
+        await api.selfTestShot('05b-mukellef-excel')
+        const importInfo: Record<string, unknown> = {
+          previewMs,
+          rows: document.querySelectorAll('.client-import tbody tr').length,
+          kinds: [...document.querySelectorAll('.client-import tbody td:last-child .badge')].slice(0, 5).map((b) => b.textContent),
+          boxes: [...document.querySelectorAll('.stat-filter')].map((b) => b.textContent),
+          pager: document.querySelector('.modal .pager')?.textContent,
+        }
+        // "atlanacak" kutusu yalnız atlananları gösterir
+        document.querySelectorAll<HTMLButtonElement>('.stat-filter')[3]?.click()
+        await sleep(300)
+        importInfo.skipOnly = [...document.querySelectorAll('.client-import tbody tr')].map((r) => r.textContent)
+        summary.clientImport = importInfo
+        t0 = performance.now()
+        ;[...document.querySelectorAll<HTMLButtonElement>('.modal-foot button')].find((b) => b.textContent?.startsWith('Uygula'))?.click()
+        await sleep(800)
+        const added = storeRef.current.getDb().settings.clients.slice(clientsBefore)
+        summary.clientsAfterImport = {
+          applyMs: Math.round(performance.now() - t0 - 800),
+          count: added.length,
+          first: added.slice(0, 3).map((c) => ({ name: c.name, taxIds: c.taxIds })),
+          pageRows: document.querySelectorAll('.page .table-wrap tbody tr').length,
+          pager: document.querySelector('.page .pager')?.textContent,
+          treeGroups: document.querySelectorAll('.tree-group').length,
+          treeMore: document.querySelector('.tree-more')?.textContent,
+        }
+        await api.selfTestShot('05c-mukellefler-cok')
+        // Arama: sayfada ve kenar çubuğunda
+        typeInto('.page .search input', 'mükellef 0042')
+        typeInto('.tree-search input', '0042')
+        await sleep(400)
+        summary.clientSearch = {
+          pageRows: [...document.querySelectorAll('.page .table-wrap tbody tr')].map((r) => r.querySelector('.strong')?.textContent),
+          treeGroups: [...document.querySelectorAll('.tree-group .tree-link')].map((b) => b.textContent),
+        }
+        await api.selfTestShot('05d-mukellef-arama')
+        typeInto('.page .search input', '')
+        typeInto('.tree-search input', '')
         setPage('categories')
         await sleep(500)
         await api.selfTestShot('05-kategoriler')
@@ -269,6 +350,18 @@ export function App() {
         await api.selfTestShot('06-cariler')
         setPage('settings')
         await sleep(400)
+        if (cfg.updateTest) {
+          // Yerel sahte güncelleme sunucusu: denetle, indir, doğrula (kurmadan)
+          void api.updateCheck()
+          const t = performance.now()
+          let s = await api.updateStatus()
+          while (!['ready', 'none', 'error', 'unsupported', 'available'].includes(s.state) && performance.now() - t < 120_000) {
+            await sleep(500)
+            s = await api.updateStatus()
+          }
+          summary.update = { ...s, ms: Math.round(performance.now() - t) }
+          await sleep(500)
+        }
         await api.selfTestShot('07-ayarlar')
         setPage('invoices')
         setPhoneOpen(true)
@@ -333,6 +426,17 @@ export function App() {
         ))}
         <ClientTree rows={rows} clients={db.settings.clients} filters={filters} onPick={pickClient} onManage={() => setPage('clients')} />
         <div className="sidebar-foot">
+          {(upd.state === 'ready' || (upd.state === 'available' && upd.portable)) && (
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<IconRefresh size={14} />}
+              title={updateText(upd, __APP_VERSION__)}
+              onClick={() => (upd.state === 'ready' ? installUpdate() : setPage('settings'))}
+            >
+              {upd.state === 'ready' ? `Güncelle: v${upd.version}` : `Yeni sürüm: v${upd.version}`}
+            </Button>
+          )}
           <div className="app-version">Aphos v{__APP_VERSION__}</div>
           <button
             type="button"

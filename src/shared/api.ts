@@ -24,9 +24,31 @@ export interface PhoneClient {
   name: string
 }
 
+/** Mükellef listesi için seçilen Excel dosyası: ilk dolu sayfanın hücre metinleri. */
+export interface ClientSheet {
+  fileName: string
+  rows: string[][]
+}
+
+export type UpdateState = 'idle' | 'checking' | 'none' | 'available' | 'downloading' | 'ready' | 'error' | 'unsupported'
+
+/** Güncelleme durumu (ana süreç bildirir). */
+export interface UpdateStatus {
+  state: UpdateState
+  /** Bulunan yeni sürüm */
+  version?: string
+  /** İndirme yüzdesi */
+  percent?: number
+  message?: string
+  /** Taşınabilir sürüm kendini güncelleyemez; indirme sayfası açılır. */
+  portable?: boolean
+}
+
 export interface SelfTestConfig {
   paths: string[]
   excelPath: string
+  /** APHOS_UPDATE_TEST_CONFIG verildiyse güncelleme de denenir (yerel sunucudan, kurmadan). */
+  updateTest: boolean
 }
 
 export interface AppApi {
@@ -56,8 +78,18 @@ export interface AppApi {
   exportReport(payload: ReportPayload, suggestedName: string, targetPath?: string): Promise<string | null>
   /** Pencere çerçevesi ve yerel denetimler için tema (Electron nativeTheme). */
   setTheme(theme: 'light' | 'dark' | 'system'): Promise<void>
+  /** Mükellef listesi Excel'i seçtirir ve okur; iptal edilirse null. */
+  pickClientSheet(): Promise<ClientSheet | null>
   exportBackup(db: Db): Promise<string | null>
   importBackup(): Promise<unknown | null>
+  /** GitHub'da yeni sürüm var mı bakar; varsa (kurulu sürümde) arka planda indirir. */
+  updateCheck(): Promise<UpdateStatus>
+  updateStatus(): Promise<UpdateStatus>
+  onUpdateStatus(cb: (s: UpdateStatus) => void): void
+  /** İndirilen güncellemeyi kurar ve uygulamayı yeniden başlatır. */
+  updateInstall(): Promise<void>
+  /** Sürümlerin indirme sayfası (taşınabilir sürüm için). */
+  openReleasesPage(): Promise<void>
   appInfo(): Promise<AppInfo>
   openDataFolder(): Promise<void>
   getPathForFile(file: File): string
@@ -86,8 +118,14 @@ export const IPC = {
   exportExcel: 'excel:export',
   exportReport: 'report:export',
   setTheme: 'app:setTheme',
+  pickClientSheet: 'clients:pickSheet',
   exportBackup: 'backup:export',
   importBackup: 'backup:import',
+  updateCheck: 'update:check',
+  updateStatus: 'update:status',
+  updateEvent: 'update:event',
+  updateInstall: 'update:install',
+  openReleasesPage: 'update:openReleases',
   appInfo: 'app:info',
   openDataFolder: 'app:openDataFolder',
   selfTestConfig: 'selftest:config',

@@ -24,8 +24,16 @@ const api: AppApi = {
   exportExcel: (payload, suggestedName, targetPath) => ipcRenderer.invoke(IPC.exportExcel, payload, suggestedName, targetPath),
   exportReport: (payload, suggestedName, targetPath) => ipcRenderer.invoke(IPC.exportReport, payload, suggestedName, targetPath),
   setTheme: (theme) => ipcRenderer.invoke(IPC.setTheme, theme),
+  pickClientSheet: () => ipcRenderer.invoke(IPC.pickClientSheet),
   exportBackup: (db) => ipcRenderer.invoke(IPC.exportBackup, db),
   importBackup: () => ipcRenderer.invoke(IPC.importBackup),
+  updateCheck: () => ipcRenderer.invoke(IPC.updateCheck),
+  updateStatus: () => ipcRenderer.invoke(IPC.updateStatus),
+  onUpdateStatus: (cb) => {
+    ipcRenderer.on(IPC.updateEvent, (_e, s) => cb(s))
+  },
+  updateInstall: () => ipcRenderer.invoke(IPC.updateInstall),
+  openReleasesPage: () => ipcRenderer.invoke(IPC.openReleasesPage),
   appInfo: () => ipcRenderer.invoke(IPC.appInfo),
   openDataFolder: () => ipcRenderer.invoke(IPC.openDataFolder),
   getPathForFile: (file) => webUtils.getPathForFile(file),

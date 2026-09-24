@@ -171,6 +171,8 @@ export interface Settings {
   babsLimit?: number
   /** Fiş okuma: fast (tek okuma), suspicious (kontrolü geçmeyen fişleri yeniden oku), all (her fişi yeniden oku). */
   receiptOcr?: 'fast' | 'suspicious' | 'all'
+  /** Güncelleme denetimi: boşsa açılışta, 'manual' ise yalnız Ayarlar'daki düğmeyle. */
+  updateCheck?: 'manual'
 }
 
 export interface Db {

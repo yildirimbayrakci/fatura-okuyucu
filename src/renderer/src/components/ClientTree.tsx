@@ -4,9 +4,14 @@ import { useEffect, useMemo, useState } from 'react'
 import type { Row } from '../../../core/report'
 import type { Client } from '../../../core/types'
 import { isClosed } from '../../../core/work'
-import type { InvoiceFilters } from '../filters'
+import { clientMatches, type InvoiceFilters } from '../filters'
 import { monthName } from '../format'
-import { IconDown, IconLock, IconPlus, IconRight } from '../icons'
+import { IconDown, IconLock, IconPlus, IconRight, IconSearch } from '../icons'
+
+/** Bu sayıdan çok mükellef varsa ağacın üstünde arama kutusu çıkar. */
+const SEARCH_FROM = 15
+/** Ağaçta aynı anda gösterilen en çok mükellef. */
+const TREE_LIMIT = 100
 
 interface MonthNode {
   period: string
@@ -84,6 +89,15 @@ export function ClientTree({
   onManage: () => void
 }) {
   const tree = useMemo(() => buildTree(rows, clients), [rows, clients])
+  const [query, setQuery] = useState('')
+  // Binlerce mükellefte ağaç kısa kalsın: aramasız yalnız belgesi olanlar (ve seçili olan), en çok TREE_LIMIT kadar
+  const list = useMemo(() => {
+    const q = query.trim()
+    if (q) return tree.nodes.filter((n) => clientMatches(n.client, q))
+    if (tree.nodes.length <= TREE_LIMIT) return tree.nodes
+    return tree.nodes.filter((n) => n.total > 0 || n.client.id === filters.client)
+  }, [tree.nodes, query, filters.client])
+  const shown = list.slice(0, TREE_LIMIT)
   const [open, setOpen] = useState<Set<string>>(() => new Set())
   const [openYears, setOpenYears] = useState<Set<string>>(() => new Set())
 
@@ -123,6 +137,18 @@ export function ClientTree({
           <IconPlus size={14} />
         </button>
       </div>
+      {clients.length > SEARCH_FROM && (
+        <div className="tree-search">
+          <IconSearch size={13} />
+          <input
+            value={query}
+            placeholder="Mükellef ara…"
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => e.key === 'Escape' && setQuery('')}
+            aria-label="Mükellef ara"
+          />
+        </div>
+      )}
       <div className="tree-scroll">
         <button type="button" className={`tree-item ${active('all', 'all') ? 'active' : ''}`} onClick={() => onPick('all', 'all')}>
           <span className="tree-label">Tüm belgeler</span>
@@ -134,7 +160,7 @@ export function ClientTree({
             <span className="tree-count tree-count-warn">{tree.unassigned}</span>
           </button>
         )}
-        {tree.nodes.map((n) => {
+        {shown.map((n) => {
           const id = n.client.id
           const expanded = open.has(id)
           return (
@@ -218,6 +244,14 @@ export function ClientTree({
             </div>
           )
         })}
+        {query.trim() && !list.length && <div className="tree-more">“{query.trim()}” ile eşleşen mükellef yok</div>}
+        {query.trim()
+          ? list.length > shown.length && <div className="tree-more">+{list.length - shown.length} sonuç daha: aramayı daraltın</div>
+          : tree.nodes.length > shown.length && (
+              <div className="tree-more">
+                +{(tree.nodes.length - shown.length).toLocaleString('tr-TR')} mükellef daha: bulmak için adını ya da numarasını yazın
+              </div>
+            )}
         {!clients.length && (
           <button type="button" className="tree-empty" onClick={onManage}>
             Henüz mükellef yok. Eklemek için tıklayın.

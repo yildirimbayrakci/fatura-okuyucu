@@ -1,0 +1,2 @@
+# OCR modelleri ve sözlüğü olduğu gibi kalsın (Windows'ta autocrlf sözlüğü CRLF yapıyordu)
+resources/ocr/** -text

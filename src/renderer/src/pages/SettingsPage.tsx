@@ -3,14 +3,16 @@ import { normalizeDb } from '../../../core/db'
 import type { AppInfo } from '../../../shared/api'
 import { api } from '../api'
 import { Button, PageHeader, Segmented } from '../components/ui'
-import { IconFolder, IconTrash, IconUpload } from '../icons'
+import { IconFolder, IconRefresh, IconTrash, IconUpload } from '../icons'
 import { useStore } from '../store'
 import { setThemePref, useTheme, type ThemePref } from '../theme'
+import { updateText, useUpdateStatus } from '../update'
 
 export function SettingsPage() {
   const { db, update, replaceDb, toast } = useStore()
   const [info, setInfo] = useState<AppInfo>()
   const theme = useTheme()
+  const upd = useUpdateStatus()
 
   useEffect(() => {
     api.appInfo().then(setInfo)
@@ -114,10 +116,42 @@ export function SettingsPage() {
       </div>
 
       <div className="panel">
+        <h3 className="panel-title">Güncelleme</h3>
+        <p className="muted">
+          Yeni sürümler GitHub'dan indirilir. Denetlerken yalnız sürüm bilgisi indirilir; hiçbir veri gönderilmez. Kurulu sürümde yeni sürüm arka planda iner
+          ve yeniden başlatınca kurulur; verileriniz korunur.
+        </p>
+        <div className="btn-row">
+          <Button
+            icon={<IconRefresh />}
+            onClick={() => void api.updateCheck()}
+            disabled={upd.state === 'checking' || upd.state === 'downloading' || upd.state === 'ready'}
+          >
+            Güncellemeleri denetle
+          </Button>
+          {upd.state === 'ready' && (
+            <Button variant="primary" onClick={() => void api.updateInstall()}>
+              Yeniden başlat ve güncelle
+            </Button>
+          )}
+          {upd.state === 'available' && upd.portable && <Button onClick={() => void api.openReleasesPage()}>İndirme sayfasını aç</Button>}
+          <span className={`muted small ${upd.state === 'error' ? 'error-text' : ''}`}>{updateText(upd, info?.version ?? '')}</span>
+        </div>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={db.settings.updateCheck !== 'manual'}
+            onChange={(e) => update((d) => ({ ...d, settings: { ...d.settings, updateCheck: e.target.checked ? undefined : 'manual' } }))}
+          />
+          Açılışta yeni sürüm var mı bak
+        </label>
+      </div>
+
+      <div className="panel">
         <h3 className="panel-title">Hakkında</h3>
         <p className="muted">
-          Aphos {info?.version} · e-Fatura / e-Arşiv karekodu (GİB Karekod Standardı), PDF metni, UBL-TR XML ve yazar kasa fişi fotoğraflarını okur. İnternet bağlantısı
-          gerektirmez.
+          Aphos {info?.version} · e-Fatura / e-Arşiv karekodu (GİB Karekod Standardı), PDF metni, UBL-TR XML ve yazar kasa fişi fotoğraflarını okur. Güncelleme
+          denetimi dışında internet bağlantısı gerektirmez.
         </p>
       </div>
     </div>

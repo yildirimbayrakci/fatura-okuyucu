@@ -1,9 +1,9 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import type { DocStatus } from '../../../core/types'
 import { STATUS_LABEL } from '../../../core/work'
 import { api } from '../api'
-import { IconCheck, IconCopy, IconInfo, IconWarn, IconX } from '../icons'
+import { IconCheck, IconCopy, IconInfo, IconLeft, IconRight, IconWarn, IconX } from '../icons'
 import { useStore } from '../store'
 
 type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & {
@@ -161,6 +161,48 @@ export function Field({ label, children, hint }: { label: string; children: Reac
       <span className="field-label">{label}</span>
       {children}
       {hint && <span className="field-hint">{hint}</span>}
+    </div>
+  )
+}
+
+/**
+ * Uzun listeler için sayfalama (binlerce mükellef). resetKey değişince (ör. arama/süzgeç) ilk sayfaya döner;
+ * liste kısalırsa sayfa son sayfaya çekilir.
+ */
+export function usePaged<T>(items: T[], pageSize: number, resetKey: unknown) {
+  const [state, setState] = useState({ page: 0, key: resetKey })
+  const pageCount = Math.max(1, Math.ceil(items.length / pageSize))
+  const page = state.key === resetKey ? Math.min(state.page, pageCount - 1) : 0
+  return {
+    page,
+    pageCount,
+    setPage: (p: number) => setState({ page: Math.max(0, Math.min(p, pageCount - 1)), key: resetKey }),
+    slice: items.slice(page * pageSize, (page + 1) * pageSize),
+    from: items.length ? page * pageSize + 1 : 0,
+    to: Math.min(items.length, (page + 1) * pageSize),
+    total: items.length,
+  }
+}
+
+export function Pager({ paged }: { paged: ReturnType<typeof usePaged> }) {
+  if (paged.pageCount <= 1) return null
+  return (
+    <div className="pager">
+      <span className="muted small">
+        {paged.from.toLocaleString('tr-TR')}–{paged.to.toLocaleString('tr-TR')} / {paged.total.toLocaleString('tr-TR')}
+      </span>
+      <Button size="sm" variant="ghost" icon={<IconLeft size={14} />} disabled={paged.page === 0} onClick={() => paged.setPage(paged.page - 1)} aria-label="Önceki sayfa" />
+      <span className="small">
+        Sayfa {paged.page + 1} / {paged.pageCount}
+      </span>
+      <Button
+        size="sm"
+        variant="ghost"
+        icon={<IconRight size={14} />}
+        disabled={paged.page >= paged.pageCount - 1}
+        onClick={() => paged.setPage(paged.page + 1)}
+        aria-label="Sonraki sayfa"
+      />
     </div>
   )
 }

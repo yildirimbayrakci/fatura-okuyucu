@@ -1,16 +1,18 @@
-// Electron ana süreç: pencere, yerel app:// protokolü, dosya işlemleri, veritabanı ve Excel.
+// Electron ana süreç: pencere, yerel app:// protokolü, dosya işlemleri, veritabanı, Excel ve güncelleme.
 
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, protocol, shell } from 'electron'
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, extname, join, resolve, sep } from 'node:path'
 import { readFileSync } from 'node:fs'
 import type { ExportPayload } from '../core/exportPayload'
+import { isValidVkn } from '../core/ids'
 import type { ReportPayload } from '../core/reports'
-import { IPC, type AppInfo, type PhoneClient, type SelfTestConfig } from '../shared/api'
-import { writeReportWorkbook, writeWorkbook } from './excel'
+import { IPC, type AppInfo, type ClientSheet, type PhoneClient, type SelfTestConfig } from '../shared/api'
+import { readSheetRows, writeReportWorkbook, writeSheetRows, writeWorkbook } from './excel'
 import { runOcr, runOcrRegions, stopOcr } from './ocrHost'
 import { phoneInfo, startPhoneServer, stopPhoneServer } from './phoneServer'
 import { dataFilePath, loadDb, migrateLegacyData, saveDb } from './store'
+import { checkForUpdates, initUpdater, installUpdate, openReleasesPage, updateStatus } from './updater'
 
 const SUPPORTED = new Set(['.pdf', '.xml', '.zip', '.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tif', '.tiff', '.heic', '.heif'])
 
@@ -207,6 +209,36 @@ function registerIpc() {
     await writeReportWorkbook(payload, path)
     return path
   })
+  ipcMain.handle(IPC.pickClientSheet, async (): Promise<ClientSheet | null> => {
+    let path: string
+    if (selfTestOut) {
+      // Otomatik test: pencere açmadan örnek liste yazılıp okunur (yeni, güncelleme, sıfırı silinmiş VKN, geçersiz numara)
+      // + sayfalama ve arama için 2500 mükellef
+      path = join(selfTestOut, 'mukellefler.xlsx')
+      const many = Array.from({ length: 2500 }, (_, i) => {
+        const first9 = String(200000000 + i * 7919)
+        const check = [...'0123456789'].find((d) => isValidVkn(first9 + d))
+        return [`Örnek Mükellef ${String(i + 1).padStart(4, '0')} Ltd. Şti.`, '', first9 + check]
+      })
+      await writeSheetRows(path, [
+        ['Unvan', 'TCKN', 'VKN'],
+        ['Örnek İnşaat Ltd. Şti.', '', '1270705309'],
+        ['Ayşe Yılmaz', '10000000146', 690043212],
+        ['ÖRNEK İNŞAAT LİMİTED ŞİRKETİ', '', '1270705309'],
+        ['Hatalı Kayıt', '', '1270705308'],
+        ...many,
+      ])
+    } else {
+      const r = await dialog.showOpenDialog(mainWindow!, {
+        title: 'Mükellef listesini seçin (Excel)',
+        properties: ['openFile'],
+        filters: [{ name: 'Excel', extensions: ['xlsx'] }],
+      })
+      if (r.canceled || !r.filePaths[0]) return null
+      path = r.filePaths[0]
+    }
+    return { fileName: basename(path), rows: await readSheetRows(path) }
+  })
   ipcMain.handle(IPC.setTheme, async (_e, theme: string) => {
     const t = theme === 'dark' || theme === 'light' ? theme : 'system'
     nativeTheme.themeSource = t
@@ -232,12 +264,21 @@ function registerIpc() {
     if (r.canceled || !r.filePaths[0]) return null
     return JSON.parse(await readFile(r.filePaths[0], 'utf8'))
   })
+  initUpdater((s) => mainWindow?.webContents.send(IPC.updateEvent, s))
+  ipcMain.handle(IPC.updateCheck, () => checkForUpdates())
+  ipcMain.handle(IPC.updateStatus, () => updateStatus())
+  ipcMain.handle(IPC.updateInstall, () => installUpdate())
+  ipcMain.handle(IPC.openReleasesPage, () => openReleasesPage())
   ipcMain.handle(IPC.appInfo, (): AppInfo => ({ version: app.getVersion(), dataFile: dataFilePath(), selfTest: !!selfTestOut }))
   ipcMain.handle(IPC.openDataFolder, () => shell.openPath(app.getPath('userData')))
 
   ipcMain.handle(IPC.selfTestConfig, async (): Promise<SelfTestConfig | null> => {
     if (!selfTestOut) return null
-    return { paths: selfTestInput ? await expandPaths([selfTestInput]) : [], excelPath: join(selfTestOut, 'rapor.xlsx') }
+    return {
+      paths: selfTestInput ? await expandPaths([selfTestInput]) : [],
+      excelPath: join(selfTestOut, 'rapor.xlsx'),
+      updateTest: !!process.env.APHOS_UPDATE_TEST_CONFIG,
+    }
   })
   ipcMain.handle(IPC.selfTestShot, async (_e, name: string) => {
     if (!selfTestOut || !mainWindow) return

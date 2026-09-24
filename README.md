@@ -23,6 +23,9 @@ Everything runs offline on this PC; no server, no paid service, no data leaves t
 - Drop JPG/PNG photos like any other file, or click **Telefondan**: the app shows a QR code, the phone (same Wi-Fi, Android or iOS, no app install)
   opens a page, picks the client, takes or picks photos and sends them. Photos are shrunk to JPEG on the phone and saved under
   `Documents\Aphos\Telefondan Gelenler\<client>\<date>\`; each one is read automatically in the background.
+- A photo taken with **Fotoğraf çek** opens a crop screen first: drag the corners (or the frame) around the receipts, **Döndür** turns it
+  90°, then **Gönder** or **Yeniden çek**. Cropping happens at full resolution before the photo is shrunk, so the receipt keeps more detail
+  for OCR. Photos picked with **Galeriden seç** are sent directly.
 - **OCR** is PaddleOCR PP-OCRv6 (multilingual, Apache-2.0) run locally with ONNX Runtime in a separate Electron utility process —
   no internet, no paid service. About 10–15 s per photo on a normal office PC.
 - **Several receipts per photo**: each receipt's `TOPLAM` line is an anchor; its column and its header block (tax-office / VKN line and the
@@ -52,6 +55,13 @@ on new receipt layouts until more samples are added to the truth file.
 ## Clients and workflow (for the accountant)
 
 - **Mükellefler** page: add clients with a name, any number of VKN/TCKNs and a note. Numbers seen often on unassigned documents are suggested.
+- **Excel'den yükle** (Mükellefler page): an `.xlsx` with the columns *Unvan*, *TCKN*, *VKN* (header row optional, recognized by name in
+  any order). A client found by its TCKN or VKN gets the new title and any missing number (existing numbers are never removed); rows
+  with no match become new clients. A preview shows new / updated / unchanged / skipped rows (invalid check digit, missing title, numbers
+  belonging to two different clients) before anything is saved. A VKN whose leading zero Excel dropped is restored.
+- **Many clients (thousands)**: the Mükellefler page and the import preview show 100 rows per page with search (title words or any
+  part of a VKN/TCKN). Once there are more than 15 clients the sidebar gets a search box, and above 100 it lists only clients that have
+  documents (plus the selected one); the rest are found by typing. The phone page also gets a search box above its client list.
   Data from 0.3 ("Firmalarım") is converted automatically; receipts keep the company they belonged to.
 - **Receipts** show only the shop's number, not the buyer's, so they go to the client chosen when importing: the client selected in the
   sidebar tree (drag & drop, *Dosya ekle*), or the client picked on the phone page. A receipt that prints a client's VKN/TCKN is matched to it;
@@ -89,6 +99,12 @@ Install with `release/Aphos-Kurulum-<version>.exe` or run the portable `release/
 The installer upgrades an existing "Fatura Okuyucu" installation (the program's earlier name) in place.
 The executables are not code-signed, so Windows SmartScreen may warn on first launch: *More info → Run anyway*.
 
+**Updates**: the installed version checks GitHub (`yildirimbayrakci/aphos-releases`, a public repo that holds only the installers; the
+source repo stays private) a few seconds after start, or with *Ayarlar › Güncelleme › Güncellemeleri denetle*. Only the version file is
+downloaded; no data is sent. A new version downloads in the background, is verified against its SHA-512, and installs on
+*Yeniden başlat ve güncelle* (sidebar button) or when the app is closed. Data in `%APPDATA%\Aphos` is kept. The startup check can be turned
+off in *Ayarlar*. The portable exe cannot update itself; it only reports a new version and opens the download page.
+
 Drag PDF / XML / ZIP files, photos or whole folders onto the window (or use *Dosya ekle* / *Klasör ekle*). If a client is selected in the
 sidebar, receipts and unmatched documents are assigned to it.
 
@@ -111,8 +127,13 @@ npm install
 npm run dev        # Electron + Vite with hot reload
 npm test           # unit tests + end-to-end test on the sample PDFs in the parent folder (skipped if absent)
 npm run typecheck
-npm run dist       # builds release/*.exe (NSIS installer + portable)
+npm run dist       # builds release/*.exe (NSIS installer + portable), no upload
+npm run release    # same, then uploads to the aphos-releases GitHub repo as a published release (needs GH_TOKEN)
 ```
+
+Publishing an update: bump `version` in `package.json`, then `npm run release` with `GH_TOKEN` set to a fine-grained GitHub token that
+has *Contents: Read and write* on `aphos-releases` only. electron-builder creates the `v<version>` release and uploads the installer,
+`latest.yml` and the blockmap; installed apps pick it up on their next check.
 
 Automated UI smoke test (imports a folder, saves screenshots of every screen, writes an Excel file, quits):
 
@@ -146,7 +167,7 @@ src/core/        pure TypeScript domain logic (shared by app and tests; reusable
   receipt/         receipt photo pipeline: layout (segmentation), parse (fields + checks), toInvoice, photo
 src/ocr/         PaddleOCR port to TypeScript (DB detection, orientation, CTC recognition) on onnxruntime-node + sharp
 src/main/        Electron main process (window, app:// protocol, files, JSON store, Excel via ExcelJS,
-                 OCR utility process, phone upload server)
+                 OCR utility process, phone upload server, auto-update via electron-updater)
 src/preload/     safe bridge (contextIsolation + sandbox)
 src/renderer/    React UI + engine worker
 tests/           Vitest tests

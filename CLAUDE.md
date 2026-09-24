@@ -6,7 +6,10 @@ Written by the owner (a Java/React full-stack developer working alone) with Clau
 
 ## Working agreements (from the owner)
 
-- **Free and local only.** No paid services, no cloud OCR/AI, nothing leaves the PC. One user, not published.
+- **Free and local only.** No paid services, no cloud OCR/AI, nothing leaves the PC. One user, not published. The one exception is the
+  update check: it only downloads `latest.yml`/installers from the public `aphos-releases` GitHub repo (installers only; source stays private).
+- **No release builds unless asked.** Don't bump the version or run `npm run dist` / `npm run release` until the owner says to pack. For
+  checks use `npx electron-vite build` + the self-test. `npm run release` publishes to GitHub, so it is always the owner's call.
 - **UI text is Turkish**; code comments are Turkish; README and this file are English. The owner writes to Claude in English.
 - **Slower features go behind a setting, default off** (e.g. *Ayarlar › Fiş okuma* defaults to *Hızlı*).
 - When given a batch of tasks, run the full test suite + screenshot self-test **once at the end**, not after every step.
@@ -28,13 +31,16 @@ OCR: PaddleOCR PP-OCRv6 small (det + multilingual rec) + ch_ppocr v2 cls, ONNX m
   - `qr.ts`, `pdfText.ts`, `pdfium.ts`, `pdfPipeline.ts`, `ubl.ts` — invoice readers
   - `categorize.ts` client assignment (`assignClients`) + direction + category · `report.ts` rows (`buildRows`), summaries
   - `work.ts` per-client status / booking period / closed months · `reports.ts` VAT summary, Ba/Bs, invoice-number gaps
+  - `clientImport.ts` client list from Excel (`planClientImport`: match by TCKN/VKN, rename + add numbers, create, skip)
+- Renderer extras: `ui.tsx` has `usePaged` + `Pager` (100 rows/page); `filters.ts` `clientMatches`; `update.ts` update-status hook.
   - `receipt/` — `layout.ts` segmentation, `parse.ts` fields + checks (`validate`, `revalidate`), `photo.ts` photo → invoices,
     `refine.ts` second-read selection, `toInvoice.ts` receipt → Invoice, edits, re-read merge
 - `src/ocr/` — `paddle.ts` (PaddleOcr, `loadImage` caps at 2000 px, `cropForOcr`, `recognizeCrop`), `enhance.ts` (shadow
   flattening + faded-ink darkening), `refineRegions.ts` (second read with early stop), `geometry.ts`, `image.ts`
 - `src/main/` — `index.ts` window, `app://` protocol + CSP, IPC, self-test hooks · `store.ts` JSON DB (atomic write + `.bak`,
   legacy migration from `%APPDATA%\Fatura Okuyucu`) · `ocrHost.ts`/`ocrWorker.ts` OCR utility process · `phoneServer.ts`/
-  `phonePage.ts` phone upload page · `excel.ts` list export + period report workbook
+  `phonePage.ts` phone upload page (client search, crop editor after camera) · `excel.ts` list export + period report workbook +
+  `readSheetRows` · `updater.ts` electron-updater (GitHub feed, status events, portable = notify only)
 - `src/preload/index.ts` — sandboxed contextBridge API; contract in `src/shared/api.ts` (IPC names + types)
 - `src/renderer/src/` — React app. `store.tsx` (db + rows + toasts), `importer.tsx` (import queue, photo OCR + second read),
   `filters.ts`, `workActions.ts` (Db→Db status/assign/period/close), `theme.ts`, `engine/` (Web Worker: PDF/QR/XML/ZIP,
@@ -68,7 +74,8 @@ npm install            # if Electron's binary is missing afterwards: node node_m
 npm run dev            # hot reload
 npm run typecheck
 npm test               # ~40 s; e2e parts need the sample folders
-npm run dist           # release/Aphos-Kurulum-<v>.exe + Aphos-Tasinabilir-<v>.exe (bump package.json version first)
+npm run dist           # release/Aphos-Kurulum-<v>.exe + Aphos-Tasinabilir-<v>.exe (bump package.json version first; only when asked)
+npm run release        # dist + upload to github.com/yildirimbayrakci/aphos-releases (GH_TOKEN; only when the owner says so)
 APHOS_BENCH=1 npx vitest run tests/receipts.refine.bench.test.ts   # second-read benchmark (~3 min per variant set)
 ```
 
@@ -77,6 +84,9 @@ APHOS_BENCH=1 npx vitest run tests/receipts.refine.bench.test.ts   # second-read
 It imports the samples into a separate userData, walks the screens (list, drawer, viewer, resize, client/month, processing
 mode keys, clients, reports, dark theme, settings, phone dialog), writes PNGs + `summary.json` (DOM/canvas checks, re-read
 counts) + `rapor.xlsx`, then quits. Steps live in `App.tsx`. Always read `summary.json`, not only the PNGs.
+The self-test also imports a generated 2500-client Excel list (paging/search timings in `summary.clientImport` etc.). With
+`APHOS_UPDATE_TEST_CONFIG=<app-update.yml pointing to a local generic feed>` it also checks, downloads and verifies an update
+(`summary.update`) without installing it; the updater cache then sits in `%LOCALAPPDATA%\<updaterCacheDirName>`.
 
 ## Pitfalls learned the hard way
 
@@ -92,6 +102,12 @@ counts) + `rapor.xlsx`, then quits. Steps live in `App.tsx`. Always read `summar
 - The receipt parser was tuned on only 4 photos / 22 receipts (22/22 there) — expect lower accuracy on new layouts; add new samples
   to `tests/receipts.truth.ts` before tuning.
 - OCR first pass sees at most 2000 px; the phone page uploads 2600 px (4000 px when second read is on).
+- Git for Windows defaults to `core.autocrlf=true`: runtime-read text files arrive with CRLF on a fresh checkout. Split on `/\r?\n/`;
+  `.gitattributes` keeps `resources/ocr/**` byte-exact.
+- Phone page never loads = Windows Firewall (a Block rule from a cancelled prompt, or allowed only for *Private* while the Wi-Fi is
+  *Public*). Fix: remove Aphos block rules + inbound TCP 47800-47810 from `LocalSubnet`, all profiles.
+- Smart App Control (Windows 11) can block `npm run dist` (it runs the unsigned installer) and Electron's `dxcompiler.dll`; rerun dist,
+  and pass `--disable-gpu` to the screenshot self-test.
 - `electron-builder.yml` keeps appId `tr.local.faturaokuyucu` so installs upgrade the old "Fatura Okuyucu" in place.
 - `tests/receipts.truth.ts` contains real VKNs from the owner's receipts — keep any remote repo private.
 
@@ -100,7 +116,10 @@ counts) + `rapor.xlsx`, then quits. Steps live in `App.tsx`. Always read `summar
 0.1–0.2 invoice PDFs/QR/XML, categories, Excel, receipt OCR · 0.3 rename to Aphos, phone QR fix · 0.3.1 in-app viewer,
 resizable drawer · 0.4 clients, per-client status/period, closed months, sidebar tree, bulk actions, processing mode, copy buttons,
 hand tool · 0.5 Reports (VAT summary, Ba/Bs, number gaps, checklist, Excel), dark theme, undated ("Tarihsiz") fix ·
-0.6 optional second read for hard receipts + per-receipt "Yüksek kalitede yeniden oku".
+0.6 optional second read for hard receipts + per-receipt "Yüksek kalitede yeniden oku" · 0.6.1 OCR dictionary CRLF fix (git autocrlf
+broke all receipt reading on a fresh checkout), phone firewall hint · 0.7 client list import from Excel (Mükellefler › Excel'den yükle) ·
+0.8 paging/search for thousands of clients (page, sidebar, phone), phone crop editor after the camera, auto-update from GitHub
+(`aphos-releases`).
 
 ## Open items
 
