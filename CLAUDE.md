@@ -119,7 +119,7 @@ hand tool · 0.5 Reports (VAT summary, Ba/Bs, number gaps, checklist, Excel), da
 0.6 optional second read for hard receipts + per-receipt "Yüksek kalitede yeniden oku" · 0.6.1 OCR dictionary CRLF fix (git autocrlf
 broke all receipt reading on a fresh checkout), phone firewall hint · 0.7 client list import from Excel (Mükellefler › Excel'den yükle) ·
 0.8 paging/search for thousands of clients (page, sidebar, phone), phone crop editor after the camera, auto-update from GitHub
-(`aphos-releases`).
+(`aphos-releases`) · 0.8.1 bulk-action bar button/select text readable in the light theme (self-test step `03a-toplu-secim`).
 
 ## Open items
 

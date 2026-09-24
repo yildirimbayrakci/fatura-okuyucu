@@ -2379,6 +2379,13 @@ button.url-line.active {
   font-size: 13px;
 }
 
+/* Çubuğun açık renkli yazısı açık zeminli düğme/kutulara geçmesin (açık temada yazılar görünmüyordu) */
+.bulk-bar .btn,
+.bulk-bar select,
+.bulk-bar input {
+  color: var(--text);
+}
+
 .bulk-bar .link-btn {
   color: #9cc0ff;
   margin-left: auto;

@@ -199,6 +199,19 @@ export function App() {
         await sleep(500)
         await api.selfTestShot('03-faturalar')
         summary.unassigned = storeRef.current.rows.filter((r) => !r.clientId).length
+        // Toplu işlem çubuğu: tümünü seç; düğme yazısı zeminden ayrışıyor mu (açık temada görünmüyordu)
+        const selectAll = document.querySelector<HTMLInputElement>('.grid thead input[type="checkbox"]')
+        if (selectAll) {
+          selectAll.click()
+          await sleep(400)
+          await api.selfTestShot('03a-toplu-secim')
+          const btn = document.querySelector<HTMLElement>('.bulk-bar .btn')
+          const sel = document.querySelector<HTMLElement>('.bulk-bar select')
+          const colors = (el: HTMLElement | null) => el && { color: getComputedStyle(el).color, background: getComputedStyle(el).backgroundColor }
+          summary.bulkBar = { text: btn?.textContent, button: colors(btn), select: colors(sel) }
+          document.querySelector<HTMLInputElement>('.grid thead input[type="checkbox"]')?.click()
+          await sleep(200)
+        }
         const first = storeRef.current.rows.find((r) => r.inv.otherTaxes) ?? storeRef.current.rows[0]
         if (first) {
           setSelectedKey(first.key)
