@@ -1,0 +1,37 @@
+// Renderer'a güvenli API (contextIsolation + sandbox).
+
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import { IPC, type AppApi } from '../shared/api'
+
+const api: AppApi = {
+  loadDb: () => ipcRenderer.invoke(IPC.loadDb),
+  saveDb: (db) => ipcRenderer.invoke(IPC.saveDb, db),
+  pickFiles: () => ipcRenderer.invoke(IPC.pickFiles),
+  pickFolder: () => ipcRenderer.invoke(IPC.pickFolder),
+  expandPaths: (paths) => ipcRenderer.invoke(IPC.expandPaths, paths),
+  readFile: (path) => ipcRenderer.invoke(IPC.readFile, path),
+  ocrImage: (path) => ipcRenderer.invoke(IPC.ocrImage, path),
+  ocrRegions: (path, regions) => ipcRenderer.invoke(IPC.ocrRegions, path, regions),
+  phoneStart: (clients, defaultClientId, opts) => ipcRenderer.invoke(IPC.phoneStart, clients, defaultClientId, opts),
+  phoneStop: () => ipcRenderer.invoke(IPC.phoneStop),
+  phoneStatus: () => ipcRenderer.invoke(IPC.phoneStatus),
+  onPhoneFile: (cb) => {
+    ipcRenderer.on(IPC.phoneFile, (_e, path: string, clientId?: string) => cb(path, clientId))
+  },
+  copyText: (text) => ipcRenderer.invoke(IPC.copyText, text),
+  openPath: (path) => ipcRenderer.invoke(IPC.openPath, path),
+  showInFolder: (path) => ipcRenderer.invoke(IPC.showInFolder, path),
+  exportExcel: (payload, suggestedName, targetPath) => ipcRenderer.invoke(IPC.exportExcel, payload, suggestedName, targetPath),
+  exportReport: (payload, suggestedName, targetPath) => ipcRenderer.invoke(IPC.exportReport, payload, suggestedName, targetPath),
+  setTheme: (theme) => ipcRenderer.invoke(IPC.setTheme, theme),
+  exportBackup: (db) => ipcRenderer.invoke(IPC.exportBackup, db),
+  importBackup: () => ipcRenderer.invoke(IPC.importBackup),
+  appInfo: () => ipcRenderer.invoke(IPC.appInfo),
+  openDataFolder: () => ipcRenderer.invoke(IPC.openDataFolder),
+  getPathForFile: (file) => webUtils.getPathForFile(file),
+  selfTestConfig: () => ipcRenderer.invoke(IPC.selfTestConfig),
+  selfTestShot: (name) => ipcRenderer.invoke(IPC.selfTestShot, name),
+  selfTestDone: (summary) => ipcRenderer.invoke(IPC.selfTestDone, summary),
+}
+
+contextBridge.exposeInMainWorld('api', api)

@@ -1,0 +1,117 @@
+# Aphos — context for Claude
+
+Windows desktop app (Electron) for a Turkish **accountant (mali müşavir)** who processes clients' e-Fatura / e-Arşiv invoices
+and photographed cash-register receipts (yazar kasa fişi), then enters them into accounting / integrator software.
+Written by the owner (a Java/React full-stack developer working alone) with Claude. README.md has the user-facing feature list.
+
+## Working agreements (from the owner)
+
+- **Free and local only.** No paid services, no cloud OCR/AI, nothing leaves the PC. One user, not published.
+- **UI text is Turkish**; code comments are Turkish; README and this file are English. The owner writes to Claude in English.
+- **Slower features go behind a setting, default off** (e.g. *Ayarlar › Fiş okuma* defaults to *Hızlı*).
+- When given a batch of tasks, run the full test suite + screenshot self-test **once at the end**, not after every step.
+- **Commit only when asked.** Old installers in `release/` are removed by moving them to the Recycle Bin (keep the latest).
+- Before building features that depend on the accountant's answers (see *Open items*), ask; don't guess formats.
+- Tax logic (KDV, Ba/Bs) is presented as a cross-check with explicit caveats, never as the official return.
+
+## Stack
+
+Electron 44 · electron-vite 5 · Vite 7 · React 19 · TypeScript ~5.9 · vitest 5 · electron-builder 26 (NSIS + portable).
+PDF: PDFium WASM (`@embedpdf/pdfium`). QR: `zxing-wasm`. XML: `fast-xml-parser`. ZIP: `jszip`. Excel: `exceljs`.
+OCR: PaddleOCR PP-OCRv6 small (det + multilingual rec) + ch_ppocr v2 cls, ONNX models in `resources/ocr`, run with
+`onnxruntime-node` in an Electron **utility process**; images via `sharp`.
+
+## Layout
+
+- `src/core/` — pure logic shared by renderer, main and tests (no DOM, no Electron).
+  - `types.ts` data model · `db.ts` defaults, `normalizeDb` (migrations!), merge · `build.ts` invoice finalize/merge
+  - `qr.ts`, `pdfText.ts`, `pdfium.ts`, `pdfPipeline.ts`, `ubl.ts` — invoice readers
+  - `categorize.ts` client assignment (`assignClients`) + direction + category · `report.ts` rows (`buildRows`), summaries
+  - `work.ts` per-client status / booking period / closed months · `reports.ts` VAT summary, Ba/Bs, invoice-number gaps
+  - `receipt/` — `layout.ts` segmentation, `parse.ts` fields + checks (`validate`, `revalidate`), `photo.ts` photo → invoices,
+    `refine.ts` second-read selection, `toInvoice.ts` receipt → Invoice, edits, re-read merge
+- `src/ocr/` — `paddle.ts` (PaddleOcr, `loadImage` caps at 2000 px, `cropForOcr`, `recognizeCrop`), `enhance.ts` (shadow
+  flattening + faded-ink darkening), `refineRegions.ts` (second read with early stop), `geometry.ts`, `image.ts`
+- `src/main/` — `index.ts` window, `app://` protocol + CSP, IPC, self-test hooks · `store.ts` JSON DB (atomic write + `.bak`,
+  legacy migration from `%APPDATA%\Fatura Okuyucu`) · `ocrHost.ts`/`ocrWorker.ts` OCR utility process · `phoneServer.ts`/
+  `phonePage.ts` phone upload page · `excel.ts` list export + period report workbook
+- `src/preload/index.ts` — sandboxed contextBridge API; contract in `src/shared/api.ts` (IPC names + types)
+- `src/renderer/src/` — React app. `store.tsx` (db + rows + toasts), `importer.tsx` (import queue, photo OCR + second read),
+  `filters.ts`, `workActions.ts` (Db→Db status/assign/period/close), `theme.ts`, `engine/` (Web Worker: PDF/QR/XML/ZIP,
+  viewer rendering). Pages: Invoices (list, drawer, bulk bar, month bar), Clients, Reports, Categories, Parties, Settings.
+  Components: `ClientTree` (sidebar), `InvoiceDetail` (drawer), `DocViewer` (PDF/photo/XML, hand tool, zoom),
+  `WorkPanel`, `ProcessMode` (keyboard processing), `ReceiptPanel` (crop + editor + high-quality re-read), `PhoneDialog`.
+- `tests/` — unit tests + e2e tests on the sample files (skipped if the samples are missing).
+
+The project folder must stay **inside `yıldoş/`**: tests read `../Örnek YKF foto`, `../Örnek faturalar PDF`,
+`../Gelen E-Arşivler.pdf`.
+
+## Data model essentials
+
+- `Db = { version: 1, invoices, categories, settings: { clients, parties, babsLimit?, receiptOcr? } }`, stored in
+  `%APPDATA%\Aphos\fatura-veritabani.json`. `normalizeDb` migrates older data (0.3 `settings.companies` → `clients`,
+  `Invoice.companyId` → `clientId`). Any schema change needs a migration there + a test in `tests/clients.test.ts`.
+- **Client (mükellef)** has several `taxIds` (VKN and/or TCKN). Assignment: invoice buyer/seller number → client (purchase/sale;
+  an invoice between two clients yields two rows). Receipts have no buyer: explicit `clientId` (import context / phone page),
+  else a client number printed on the receipt, else the only client, else unassigned. ID match beats explicit `clientId` for invoices.
+- **Row** = one invoice seen from one client; key `${inv.key}|${clientId ?? '_'}`. Use `findRow` when a key may change.
+- **Per-client work** in `inv.work[clientId]` (`'_'` = unassigned, used as fallback): status `new|checked|ask|done|excluded`,
+  booking `period` (YYYY-MM, default invoice month; empty date → undated, "Tarihsiz" in the tree), `question`, manual `categoryId`.
+  Legacy `inv.categoryId` is a fallback. Closed months: `client.closed[period] = ISO`; rows get `locked` / `late`.
+- Category priority: manual → counterparty default → keywords (items/notes first, then counterparty name; Turkish folding + softening).
+- Documents store **absolute source file paths**; the viewer needs the files at the same path.
+
+## Commands
+
+```bash
+npm install            # if Electron's binary is missing afterwards: node node_modules/electron/install.js
+npm run dev            # hot reload
+npm run typecheck
+npm test               # ~40 s; e2e parts need the sample folders
+npm run dist           # release/Aphos-Kurulum-<v>.exe + Aphos-Tasinabilir-<v>.exe (bump package.json version first)
+APHOS_BENCH=1 npx vitest run tests/receipts.refine.bench.test.ts   # second-read benchmark (~3 min per variant set)
+```
+
+**Screenshot self-test** (run after `npx electron-vite build`, or with `release/win-unpacked/Aphos.exe`):
+`APHOS_PHONE_HOST=127.0.0.1 APHOS_SELFTEST_OUT=<dir> APHOS_SELFTEST_INPUT=<yıldoş folder> npx electron .`
+It imports the samples into a separate userData, walks the screens (list, drawer, viewer, resize, client/month, processing
+mode keys, clients, reports, dark theme, settings, phone dialog), writes PNGs + `summary.json` (DOM/canvas checks, re-read
+counts) + `rapor.xlsx`, then quits. Steps live in `App.tsx`. Always read `summary.json`, not only the PNGs.
+
+## Pitfalls learned the hard way
+
+- **Editing:** backslashes and regexes get mangled by Bash heredocs / inline Python; some heredocs make the Bash tool fail to
+  parse. Use the Edit/Write tools for code with backslashes; for scripted edits write the script to a file first.
+- Paths contain Turkish characters (`yıldoş`): Node's `fs.cpSync` crashes on them; PDFium needs `thisProgram: 'pdfium'` in Node.
+- Hidden-window screenshots can be a stale frame: the self-test invalidates + captures twice. Verify via DOM data in the summary.
+- React StrictMode double-registers listeners → module-level "registered" flags (`App.tsx`).
+- Clipboard goes through IPC (`copyText`); the sandboxed preload has no clipboard module.
+- **Theme:** colors are CSS variables in `:root` with a dark set under `:root[data-theme='dark']` (resolved in `theme.ts`, also
+  saved to `userData/arayuz.json` for the window background). Add new colors as tokens, never literals. PDF pages and the phone QR
+  box stay white (`--paper`).
+- The receipt parser was tuned on only 4 photos / 22 receipts (22/22 there) — expect lower accuracy on new layouts; add new samples
+  to `tests/receipts.truth.ts` before tuning.
+- OCR first pass sees at most 2000 px; the phone page uploads 2600 px (4000 px when second read is on).
+- `electron-builder.yml` keeps appId `tr.local.faturaokuyucu` so installs upgrade the old "Fatura Okuyucu" in place.
+- `tests/receipts.truth.ts` contains real VKNs from the owner's receipts — keep any remote repo private.
+
+## History (versions)
+
+0.1–0.2 invoice PDFs/QR/XML, categories, Excel, receipt OCR · 0.3 rename to Aphos, phone QR fix · 0.3.1 in-app viewer,
+resizable drawer · 0.4 clients, per-client status/period, closed months, sidebar tree, bulk actions, processing mode, copy buttons,
+hand tool · 0.5 Reports (VAT summary, Ba/Bs, number gaps, checklist, Excel), dark theme, undated ("Tarihsiz") fix ·
+0.6 optional second read for hard receipts + per-receipt "Yüksek kalitede yeniden oku".
+
+## Open items
+
+- **Phase D (agreed, not started):** watched folder per client (auto-import + assign); optional tidy archive copy
+  (`Arşiv\<Client>\<YYYY-MM>\<Alış|Satış>\<date>_<party>_<no>.pdf`).
+- **Relink files** after moving to another machine / folder (documents keep absolute paths).
+- **Waiting for the accountant's answers:** which accounting program(s) (Luca, Zirve, Logo, Mikro, ETA…) and their import template
+  → journal/voucher export with account-code mapping; which integrators the clients use → connectors via official web services only
+  (credentials encrypted with Electron `safeStorage`, no scraping); how documents arrive (e-mail → IMAP intake?); client count/volume.
+- **Waiting for the owner:** 10–20 photos of problem receipts in `yıldoş\Kötü Fişler` → rerun the benchmark, extend the truth file;
+  feedback on the invoice (app 1) side.
+- Ideas not started: e-Fatura registered-user list check, TCMB exchange rates for foreign-currency invoices, text selection in the
+  PDF viewer, per-field confidence highlighting in the receipt editor, blur/glare check on the phone page, POS slip as fallback for
+  receipt total/date, remembering shop name/rate by VKN, configurable copy format (now `1234,56` / `10.07.2026`).

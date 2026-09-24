@@ -1,0 +1,39 @@
+{
+  "name": "aphos",
+  "productName": "Aphos",
+  "version": "0.6.0",
+  "private": true,
+  "description": "Aphos: e-Fatura / e-Arşiv ve yazar kasa fişi okuyucu ve raporlayıcı",
+  "main": "./out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "dist": "electron-vite build && electron-builder --win"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0",
+    "onnxruntime-node": "^1.30.0",
+    "sharp": "^0.35.4"
+  },
+  "devDependencies": {
+    "@embedpdf/pdfium": "^2.15.1",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^5.2.0",
+    "electron": "^44.4.5",
+    "electron-builder": "^26.15.3",
+    "electron-vite": "^5.0.0",
+    "fast-xml-parser": "^5.11.1",
+    "jszip": "^3.10.2",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "typescript": "~5.9.3",
+    "vite": "^7.3.6",
+    "vitest": "^5.0.1",
+    "zxing-wasm": "^3.1.4"
+  }
+}

@@ -1,0 +1,275 @@
+// Electron ana süreç: pencere, yerel app:// protokolü, dosya işlemleri, veritabanı ve Excel.
+
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, protocol, shell } from 'electron'
+import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { basename, extname, join, resolve, sep } from 'node:path'
+import { readFileSync } from 'node:fs'
+import type { ExportPayload } from '../core/exportPayload'
+import type { ReportPayload } from '../core/reports'
+import { IPC, type AppInfo, type PhoneClient, type SelfTestConfig } from '../shared/api'
+import { writeReportWorkbook, writeWorkbook } from './excel'
+import { runOcr, runOcrRegions, stopOcr } from './ocrHost'
+import { phoneInfo, startPhoneServer, stopPhoneServer } from './phoneServer'
+import { dataFilePath, loadDb, migrateLegacyData, saveDb } from './store'
+
+const SUPPORTED = new Set(['.pdf', '.xml', '.zip', '.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tif', '.tiff', '.heic', '.heif'])
+
+// Otomatik test modu: APHOS_SELFTEST_OUT=<çıktı klasörü> APHOS_SELFTEST_INPUT=<örnek klasör>
+const selfTestOut = process.env.APHOS_SELFTEST_OUT
+const selfTestInput = process.env.APHOS_SELFTEST_INPUT
+if (selfTestOut) app.setPath('userData', join(selfTestOut, 'userdata'))
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
+])
+
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript',
+  '.mjs': 'text/javascript',
+  '.css': 'text/css',
+  '.wasm': 'application/wasm',
+  '.json': 'application/json',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+}
+
+const CSP =
+  "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self'"
+
+function registerAppProtocol() {
+  const root = resolve(join(__dirname, '../renderer'))
+  protocol.handle('app', async (req) => {
+    const url = new URL(req.url)
+    let p = decodeURIComponent(url.pathname)
+    if (!p || p === '/') p = '/index.html'
+    const file = resolve(join(root, p))
+    if (file !== root && !file.startsWith(root + sep)) return new Response('Forbidden', { status: 403 })
+    try {
+      const data = await readFile(file)
+      const headers: Record<string, string> = { 'Content-Type': MIME[extname(file).toLowerCase()] ?? 'application/octet-stream' }
+      if (extname(file) === '.html') headers['Content-Security-Policy'] = CSP
+      return new Response(new Uint8Array(data), { headers })
+    } catch {
+      return new Response('Not found', { status: 404 })
+    }
+  })
+}
+
+async function walk(dir: string, out: string[], depth = 0): Promise<void> {
+  if (depth > 8) return
+  let entries
+  try {
+    entries = await readdir(dir, { withFileTypes: true })
+  } catch {
+    return
+  }
+  for (const e of entries) {
+    const full = join(dir, e.name)
+    if (e.isDirectory()) {
+      if (e.name === 'node_modules' || e.name.startsWith('.')) continue
+      await walk(full, out, depth + 1)
+    } else if (SUPPORTED.has(extname(e.name).toLowerCase())) {
+      out.push(full)
+    }
+  }
+}
+
+async function expandPaths(paths: string[]): Promise<string[]> {
+  const out: string[] = []
+  for (const p of paths) {
+    try {
+      const s = await stat(p)
+      if (s.isDirectory()) await walk(p, out)
+      else if (SUPPORTED.has(extname(p).toLowerCase())) out.push(p)
+    } catch {
+      // erişilemeyen yol: atla
+    }
+  }
+  return [...new Set(out)].sort((a, b) => a.localeCompare(b, 'tr'))
+}
+
+let mainWindow: BrowserWindow | null = null
+
+// Tema tercihi renderer'da tutulur; açılışta pencere rengi doğru olsun diye burada da saklanır.
+const uiPrefsPath = () => join(app.getPath('userData'), 'arayuz.json')
+
+function applySavedTheme() {
+  try {
+    const t = JSON.parse(readFileSync(uiPrefsPath(), 'utf8')).theme
+    if (t === 'light' || t === 'dark' || t === 'system') nativeTheme.themeSource = t
+  } catch {
+    // tercih yok: varsayılan (açık)
+    nativeTheme.themeSource = 'light'
+  }
+}
+
+function createWindow() {
+  const win = new BrowserWindow({
+    width: 1440,
+    height: 900,
+    minWidth: 1100,
+    minHeight: 680,
+    show: false,
+    title: 'Aphos',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0f141b' : '#f4f5f7',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      backgroundThrottling: !selfTestOut,
+    },
+  })
+  mainWindow = win
+  win.on('ready-to-show', () => {
+    if (!selfTestOut) win.show()
+  })
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  win.webContents.on('will-navigate', (e, url) => {
+    if (!url.startsWith('app://') && !url.startsWith(process.env.ELECTRON_RENDERER_URL ?? '\u0000')) e.preventDefault()
+  })
+  if (selfTestOut) {
+    win.webContents.on('console-message', (event) => {
+      void writeFile(join(selfTestOut, 'console.log'), `[${event.level}] ${event.message}\n`, { flag: 'a' })
+    })
+  }
+  if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL)
+  else void win.loadURL('app://bundle/index.html')
+}
+
+function registerIpc() {
+  ipcMain.handle(IPC.loadDb, () => loadDb())
+  ipcMain.handle(IPC.saveDb, (_e, db: unknown) => saveDb(db))
+  ipcMain.handle(IPC.pickFiles, async () => {
+    const r = await dialog.showOpenDialog(mainWindow!, {
+      title: 'Fatura dosyalarını seçin',
+      properties: ['openFile', 'multiSelections'],
+      filters: [
+        { name: 'Fatura ve fiş (PDF, XML, ZIP, fotoğraf)', extensions: ['pdf', 'xml', 'zip', 'jpg', 'jpeg', 'png', 'webp', 'heic'] },
+        { name: 'Tüm dosyalar', extensions: ['*'] },
+      ],
+    })
+    return r.canceled ? [] : r.filePaths
+  })
+  ipcMain.handle(IPC.pickFolder, async () => {
+    const r = await dialog.showOpenDialog(mainWindow!, { title: 'Fatura klasörünü seçin', properties: ['openDirectory'] })
+    return r.canceled ? [] : expandPaths(r.filePaths)
+  })
+  ipcMain.handle(IPC.expandPaths, (_e, paths: string[]) => expandPaths(paths))
+  ipcMain.handle(IPC.readFile, async (_e, path: string) => new Uint8Array(await readFile(path)))
+  ipcMain.handle(IPC.ocrImage, (_e, path: string) => runOcr(path))
+  ipcMain.handle(IPC.ocrRegions, (_e, path: string, regions: { x: number; y: number; w: number; h: number }[]) =>
+    runOcrRegions(path, Array.isArray(regions) ? regions : []),
+  )
+  ipcMain.handle(IPC.phoneStart, (_e, clients: PhoneClient[], defaultClientId?: string, opts?: { maxSide?: number }) =>
+    startPhoneServer(
+      join(app.getPath('documents'), 'Aphos', 'Telefondan Gelenler'),
+      (path, clientId) => mainWindow?.webContents.send(IPC.phoneFile, path, clientId),
+      Array.isArray(clients) ? clients : [],
+      defaultClientId,
+      opts,
+    ),
+  )
+  ipcMain.handle(IPC.copyText, (_e, text: string) => clipboard.writeText(String(text)))
+  ipcMain.handle(IPC.phoneStop, () => stopPhoneServer())
+  ipcMain.handle(IPC.phoneStatus, () => phoneInfo())
+  ipcMain.handle(IPC.openPath, (_e, path: string) => shell.openPath(path))
+  ipcMain.handle(IPC.showInFolder, (_e, path: string) => shell.showItemInFolder(path))
+  ipcMain.handle(IPC.exportExcel, async (_e, payload: ExportPayload, suggestedName: string, targetPath?: string) => {
+    let path = selfTestOut ? targetPath : undefined
+    if (!path) {
+      const r = await dialog.showSaveDialog(mainWindow!, {
+        title: 'Excel raporunu kaydet',
+        defaultPath: join(app.getPath('documents'), suggestedName),
+        filters: [{ name: 'Excel', extensions: ['xlsx'] }],
+      })
+      if (r.canceled || !r.filePath) return null
+      path = r.filePath
+    }
+    await writeWorkbook(payload, path)
+    return path
+  })
+  ipcMain.handle(IPC.exportReport, async (_e, payload: ReportPayload, suggestedName: string, targetPath?: string) => {
+    let path = selfTestOut ? targetPath : undefined
+    if (!path) {
+      const r = await dialog.showSaveDialog(mainWindow!, {
+        title: 'Dönem raporunu kaydet',
+        defaultPath: join(app.getPath('documents'), suggestedName),
+        filters: [{ name: 'Excel', extensions: ['xlsx'] }],
+      })
+      if (r.canceled || !r.filePath) return null
+      path = r.filePath
+    }
+    await writeReportWorkbook(payload, path)
+    return path
+  })
+  ipcMain.handle(IPC.setTheme, async (_e, theme: string) => {
+    const t = theme === 'dark' || theme === 'light' ? theme : 'system'
+    nativeTheme.themeSource = t
+    await writeFile(uiPrefsPath(), JSON.stringify({ theme: t }), 'utf8').catch(() => undefined)
+  })
+  ipcMain.handle(IPC.exportBackup, async (_e, db: unknown) => {
+    const stamp = new Date().toISOString().slice(0, 10)
+    const r = await dialog.showSaveDialog(mainWindow!, {
+      title: 'Yedeği kaydet',
+      defaultPath: join(app.getPath('documents'), `fatura-yedek-${stamp}.json`),
+      filters: [{ name: 'JSON', extensions: ['json'] }],
+    })
+    if (r.canceled || !r.filePath) return null
+    await writeFile(r.filePath, JSON.stringify(db, null, 1), 'utf8')
+    return r.filePath
+  })
+  ipcMain.handle(IPC.importBackup, async () => {
+    const r = await dialog.showOpenDialog(mainWindow!, {
+      title: 'Yedek dosyasını seçin',
+      properties: ['openFile'],
+      filters: [{ name: 'JSON', extensions: ['json'] }],
+    })
+    if (r.canceled || !r.filePaths[0]) return null
+    return JSON.parse(await readFile(r.filePaths[0], 'utf8'))
+  })
+  ipcMain.handle(IPC.appInfo, (): AppInfo => ({ version: app.getVersion(), dataFile: dataFilePath(), selfTest: !!selfTestOut }))
+  ipcMain.handle(IPC.openDataFolder, () => shell.openPath(app.getPath('userData')))
+
+  ipcMain.handle(IPC.selfTestConfig, async (): Promise<SelfTestConfig | null> => {
+    if (!selfTestOut) return null
+    return { paths: selfTestInput ? await expandPaths([selfTestInput]) : [], excelPath: join(selfTestOut, 'rapor.xlsx') }
+  })
+  ipcMain.handle(IPC.selfTestShot, async (_e, name: string) => {
+    if (!selfTestOut || !mainWindow) return
+    // Gizli pencere yalnızca yakalama istenince çizilir; ilk yakalama bir önceki kareyi döndürebilir.
+    mainWindow.webContents.invalidate()
+    await mainWindow.webContents.capturePage(undefined, { stayHidden: true })
+    await new Promise((r) => setTimeout(r, 150))
+    const img = await mainWindow.webContents.capturePage(undefined, { stayHidden: true })
+    await mkdir(selfTestOut, { recursive: true })
+    await writeFile(join(selfTestOut, `${basename(name)}.png`), img.toPNG())
+  })
+  ipcMain.handle(IPC.selfTestDone, async (_e, summary: unknown) => {
+    if (!selfTestOut) return
+    await writeFile(join(selfTestOut, 'summary.json'), JSON.stringify(summary, null, 2), 'utf8')
+    setTimeout(() => app.quit(), 200)
+  })
+}
+
+app.whenReady().then(async () => {
+  // Program adı "Fatura Okuyucu"dan "Aphos"a değişti: eski veri klasöründeki kayıtlar bir kez kopyalanır.
+  // APHOS_LEGACY_DIR: yalnız testte, gerçek veriye dokunmadan taşımayı denemek için
+  const legacyDir = process.env.APHOS_LEGACY_DIR
+  if (!selfTestOut || legacyDir) await migrateLegacyData(legacyDir).catch((err) => console.error('Eski veri taşınamadı', err))
+  registerAppProtocol()
+  registerIpc()
+  applySavedTheme()
+  createWindow()
+  if (selfTestOut) setTimeout(() => app.quit(), 180_000)
+})
+
+app.on('window-all-closed', () => app.quit())
+app.on('will-quit', () => {
+  stopOcr()
+  void stopPhoneServer()
+})

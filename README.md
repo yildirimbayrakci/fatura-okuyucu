@@ -1,0 +1,165 @@
+# Aphos
+
+A Windows desktop app that reads Turkish **e-Fatura / e-Arşiv** invoices and **photographed cash-register receipts (yazar kasa fişi)**, categorizes them by keyword rules and exports Excel reports.
+Everything runs offline on this PC; no server, no paid service, no data leaves the machine.
+
+## Invoices (e-Fatura / e-Arşiv)
+
+- **PDF with QR (karekod)** — decodes the GİB *Karekod Standardı* JSON (seller/buyer VKN-TCKN, type, date, number, ETTN, totals, VAT per rate).
+  The parser tolerates the variants seen in the wild: `vkntckn` / `VknTckn`, `malhizmettoplam` / `MalHizmet`, `kdvmatrah(20.00)` / `KdvMatrahi(20)`, broken JSON, extra URL QR codes on the same page, etc.
+- **PDF without QR** (e.g. e-Arşiv printouts from the GİB portal, several invoices in one PDF) — all fields are read from the PDF text layer.
+- **Seller / buyer names, invoice time, withholding (tevkifat), item descriptions** — taken from the PDF text (not in the QR). Names can be corrected once per VKN in *Cariler* and are remembered.
+- **XML (UBL-TR)** and **ZIP** files containing PDFs/XMLs. XML is the richest source (line items); if the same invoice arrives as PDF and XML, the XML version wins and user edits are kept.
+- **Duplicate protection** by ETTN (fallback: seller VKN + invoice number).
+- **Consistency checks** — VKN/TCKN check digits, ETTN format, VAT = base × rate, totals, payable vs. tax-inclusive (withholding / rounding / other taxes such as energy consumption tax).
+- **Clients (mükellefler)** — each client has one or more VKN/TCKNs (sole proprietors often have both). An invoice belongs to the client
+  whose number is the buyer (→ *Alış*) or the seller (→ *Satış*); an invoice between two clients shows up under both. See *Clients and workflow* below.
+- **Categories** — ordered rules. Priority: manual choice on the invoice → default category of the counterparty → keywords.
+  Keywords are matched against item descriptions/notes first, then the counterparty name; case- and Turkish-character-insensitive (`nakliye` = `NAKLİYE`), with consonant softening (`toprak` matches `TOPRAĞI`).
+- **Excel export** of the filtered list: *Faturalar* (one row per invoice, a base/VAT column pair per rate, SUBTOTAL totals that follow Excel filters), *Kategori Özeti*, *KDV Özeti*, *Kalemler* (when XML lines exist). Return (İADE) invoices are summed on their own row, not mixed into categories.
+
+## Receipt photos (yazar kasa fişleri)
+
+- Drop JPG/PNG photos like any other file, or click **Telefondan**: the app shows a QR code, the phone (same Wi-Fi, Android or iOS, no app install)
+  opens a page, picks the client, takes or picks photos and sends them. Photos are shrunk to JPEG on the phone and saved under
+  `Documents\Aphos\Telefondan Gelenler\<client>\<date>\`; each one is read automatically in the background.
+- **OCR** is PaddleOCR PP-OCRv6 (multilingual, Apache-2.0) run locally with ONNX Runtime in a separate Electron utility process —
+  no internet, no paid service. About 10–15 s per photo on a normal office PC.
+- **Several receipts per photo**: each receipt's `TOPLAM` line is an anchor; its column and its header block (tax-office / VKN line and the
+  dense lines above it) give the receipt's boundaries. Bank-slip "TOPLAM … TL" lines and folded receipts are handled.
+- **Fields**: business name, VKN/TCKN (validated by check digit; a single misread digit is repaired when exactly one digit fits), date, time,
+  fiş no, Z no, EKÜ no, device serial, items with VAT rate, discount, KDV, TOPLAM, payment type.
+  Cross-checks (items vs. TOPLAM vs. payment, KDV vs. rates) produce a confidence score.
+- Receipts with a QR code (fuel receipts, e-Arşiv slips) use the QR values; a photographed e-Fatura/e-Arşiv with the GİB QR is read from the QR.
+- Every receipt is marked **kontrol bekliyor** until approved: the detail panel shows the receipt cut out of the photo next to editable fields.
+- Receipts are purchases (Alış) of the client they are assigned to (see below), share categories/keywords/Cariler with invoices and appear in
+  the Excel export with `Belge Türü = Yazar kasa fişi`.
+
+- **Second read for hard receipts** (*Ayarlar › Fiş okuma*, default *Hızlı* = off): the first pass reads the whole photo shrunk to
+  2000 px, so with several receipts per photo each receipt is small. The second read cuts the receipt out of the full-resolution photo,
+  reads it at ~960 px width and, if it still fails a check, once more after flattening shadows and darkening faded print; the reading that
+  passes the most checks wins, and missing ID/date fields are filled from the other readings. *Şüpheli fişleri yeniden oku* re-reads only
+  receipts that fail a check (no extra time for clean receipts); *Tüm fişleri* re-reads every receipt (≈2.5× slower). With re-reading on,
+  the phone page sends larger photos (4000 px). Every receipt also has a **Yüksek kalitede yeniden oku** button.
+  Measured on the sample photos (`APHOS_BENCH=1 npx vitest run tests/receipts.refine.bench.test.ts`): original photos 22/22 in every mode
+  (suspicious +8 % time); artificially very faded: fiş no 21 → 22/22 (+31 % time); far away + shadow: KDV 21 → 22/22.
+  The gain is larger with full-resolution photos than with WhatsApp-compressed ones.
+
+Accuracy on the 22 sample receipts (4 photos, incl. photocopies and a tilted/folded receipt): 22/22 found, VKN, date, fiş no, total and KDV
+all correct (`tests/receipts.e2e.test.ts`, truth in `tests/receipts.truth.ts`). The rules were tuned on these samples, so expect lower accuracy
+on new receipt layouts until more samples are added to the truth file.
+
+## Clients and workflow (for the accountant)
+
+- **Mükellefler** page: add clients with a name, any number of VKN/TCKNs and a note. Numbers seen often on unassigned documents are suggested.
+  Data from 0.3 ("Firmalarım") is converted automatically; receipts keep the company they belonged to.
+- **Receipts** show only the shop's number, not the buyer's, so they go to the client chosen when importing: the client selected in the
+  sidebar tree (drag & drop, *Dosya ekle*), or the client picked on the phone page. A receipt that prints a client's VKN/TCKN is matched to it;
+  with a single client everything goes to that client. Anything else lands in **Atanmamış** and can be assigned in the drawer or in bulk.
+- **Sidebar tree**: client › year › month (booking period) with processed / total counts; a lock marks closed months.
+- **Status per client**: *Yeni → Kontrol edildi → İşlendi*, plus *Sorulacak* (with the question text) and *Hariç* (left out of totals and
+  exports). Tabs above the list filter by status; checkboxes allow bulk status change, client assignment and moving to another period.
+- **Booking period** defaults to the invoice month and can be changed per document (late invoices booked in a later month).
+- **Closing a month** (*Dönemi kapat*) locks its documents. Documents imported later for a closed month are flagged, with a one-click move
+  to the next open month. *Soruları kopyala* puts the month's questions on the clipboard as text for WhatsApp / e-mail.
+- **İşleme modu** (processing mode): the filtered list one document at a time, document on the left, values on the right.
+  Keys `1`–`9` copy a value (amounts as `1234,56`, dates as `10.07.2026`) for pasting into the accounting program;
+  `Enter` marks it *İşlendi* and moves on, `K` / `S` / `H` / `Y` set the other statuses, `↑` / `↓` navigate, `Esc` exits.
+  The detail drawer also has copy buttons next to each value.
+
+## Reports (Raporlar)
+
+Per client and month (open from the sidebar, or *Dönem raporu* on the month bar). *Excel'e aktar* writes all of it to one workbook
+(*Özet*, *Form Ba*, *Form Bs*, *Numara Boşlukları*). Documents marked *Hariç* and documents in other currencies are left out (and counted).
+
+- **Dönem durumu** — documents, processed, waiting, questions, uncategorized, warnings, receipts awaiting review; each opens the filtered list.
+- **KDV özeti** — output VAT (sales) and deductible VAT (purchases, receipts included) by rate; sales VAT − VAT withheld by the buyer −
+  deductible VAT = this month's difference (payable or carried forward, *without* the previous month's carry-over); withholding on purchases
+  is shown separately for KDV-2. It is a cross-check for the return, not the return itself.
+- **Ba / Bs** — counterparties whose monthly total (VAT excluded) with the client reaches the limit (default 5,000 TL, editable on the page),
+  with document counts. Cash-register receipts are left out unless ticked. Check the limit and scope against current rules.
+- **Numara boşlukları** — gaps in the client's own sales invoice series (GİB numbering: series + year + sequence) for the selected year; a gap
+  may be a cancelled invoice or one not imported yet.
+
+Documents whose date could not be read have no month; they are listed under **Tarihsiz** in the sidebar tree until a date or period is set.
+
+## Using it
+
+Install with `release/Aphos-Kurulum-<version>.exe` or run the portable `release/Aphos-Tasinabilir-<version>.exe`.
+The installer upgrades an existing "Fatura Okuyucu" installation (the program's earlier name) in place.
+The executables are not code-signed, so Windows SmartScreen may warn on first launch: *More info → Run anyway*.
+
+Drag PDF / XML / ZIP files, photos or whole folders onto the window (or use *Dosya ekle* / *Klasör ekle*). If a client is selected in the
+sidebar, receipts and unmatched documents are assigned to it.
+
+Clicking a row opens the detail drawer on the right. Its **Belge** tab shows the source document inside the app
+(PDF pages rendered with PDFium, receipt photos with the receipt's region outlined, XML as indented text; zoom with
+the toolbar or Ctrl + mouse wheel). Drag the drawer's left edge to resize it (double-click the edge to reset); once it
+is wide enough the document and the details are shown side by side. The width is remembered. In the viewer, hold the left mouse
+button on the page and drag to move around (hand tool).
+
+**Dark theme**: *Ayarlar › Görünüm* (Açık / Koyu / Sistem) or the moon / sun button at the bottom of the sidebar. Document pages stay white.
+Data is stored in `%APPDATA%\Aphos\fatura-veritabani.json` (a `.bak` of the previous save is kept). *Ayarlar* has backup / restore.
+On first start, data from the old `%APPDATA%\Fatura Okuyucu\` folder is copied over automatically (the old folder is left untouched).
+
+## Development
+
+Requires Node.js 22.12+ (developed with Node 24).
+
+```bash
+npm install
+npm run dev        # Electron + Vite with hot reload
+npm test           # unit tests + end-to-end test on the sample PDFs in the parent folder (skipped if absent)
+npm run typecheck
+npm run dist       # builds release/*.exe (NSIS installer + portable)
+```
+
+Automated UI smoke test (imports a folder, saves screenshots of every screen, writes an Excel file, quits):
+
+```bash
+APHOS_SELFTEST_OUT=<output folder> APHOS_SELFTEST_INPUT=<folder with invoices> npx electron .
+```
+
+## How PDF reading works
+
+1. **PDFium** (WebAssembly, `@embedpdf/pdfium`) renders each page at 200 dpi; **zxing-cpp** (WebAssembly, `zxing-wasm`) decodes QR codes.
+2. If no invoice QR is found, the page's embedded images are decoded at native resolution with a sharp (nearest-neighbour) upscale —
+   many issuers embed a small 140×140 QR image that blurs when the page is rendered — then 300 and 108 dpi renders are tried.
+3. The page text (PDFium text layer) supplies names, time, withholding and item text; without a QR it supplies everything.
+4. Continuation pages (no invoice header) are attached to the previous invoice and not rendered, which keeps imports fast (~0.15 s per page).
+
+The heavy work runs in a Web Worker so the UI stays responsive.
+
+## Project layout
+
+```
+src/core/        pure TypeScript domain logic (shared by app and tests; reusable for a future mobile app)
+  qr.ts            GİB karekod JSON parser
+  pdfText.ts       text-layer parser (header fields, parties, totals, items)
+  ubl.ts           UBL-TR XML parser
+  build.ts         merges sources into an Invoice + consistency checks
+  pdfium.ts        thin PDFium wrapper (text, render, embedded images)
+  pdfPipeline.ts   page scanning and page → invoice grouping
+  categorize.ts    direction, counterparty, category rules
+  report.ts        rows, totals, category / VAT summaries
+  exportPayload.ts data handed to the Excel writer
+  receipt/         receipt photo pipeline: layout (segmentation), parse (fields + checks), toInvoice, photo
+src/ocr/         PaddleOCR port to TypeScript (DB detection, orientation, CTC recognition) on onnxruntime-node + sharp
+src/main/        Electron main process (window, app:// protocol, files, JSON store, Excel via ExcelJS,
+                 OCR utility process, phone upload server)
+src/preload/     safe bridge (contextIsolation + sandbox)
+src/renderer/    React UI + engine worker
+tests/           Vitest tests
+```
+
+## Environment notes
+
+- Node 24's `fs.cpSync` crashes on Windows paths containing Turkish characters (such as `yıldoş`); the code avoids it.
+- The PDFium Emscripten runtime asserts on a non-ASCII script path in Node; tests pass `thisProgram: 'pdfium'`.
+
+## Not done yet / next steps
+
+- Excel template of your own (current layout is a default).
+- Structured line items from PDF text (currently item descriptions are extracted as text for keyword matching; XML gives full lines).
+- Real UBL-TR XML samples to test against (the parser is tested with a synthetic file).
+- Receipts: more real samples for the truth file; HEIC files dropped directly on the PC are not decoded (the phone page converts to JPEG).

@@ -1,0 +1,422 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { buildExportPayload } from '../../core/exportPayload'
+import { newId } from '../../core/db'
+import { suggestClients } from '../../core/report'
+import { api } from './api'
+import { ClientTree } from './components/ClientTree'
+import { ImportDialog } from './components/ImportDialog'
+import { PhoneDialog } from './components/PhoneDialog'
+import { ProcessMode } from './components/ProcessMode'
+import { Toasts } from './components/ui'
+import { DEFAULT_FILTERS, type InvoiceFilters } from './filters'
+import { sleep } from './format'
+import { IconBriefcase, IconChart, IconInvoices, IconMoon, IconSettings, IconSun, IconTag, IconUpload, IconUsers } from './icons'
+import { useImporter } from './importer'
+import { CategoriesPage } from './pages/CategoriesPage'
+import { ClientsPage } from './pages/ClientsPage'
+import { InvoicesPage } from './pages/InvoicesPage'
+import { PartiesPage } from './pages/PartiesPage'
+import { ReportsPage } from './pages/ReportsPage'
+import { SettingsPage } from './pages/SettingsPage'
+import { useStore } from './store'
+import { setThemePref, useTheme } from './theme'
+
+type Page = 'invoices' | 'clients' | 'reports' | 'categories' | 'parties' | 'settings'
+
+// StrictMode geliştirme modunda efektleri iki kez çalıştırır; dinleyiciler yalnızca bir kez kaydedilmeli.
+/** Otomatik test: çekmecedeki sekmeye tıklar. */
+function clickTab(label: string) {
+  const btn = [...document.querySelectorAll<HTMLButtonElement>('.drawer-head .segmented button')].find((b) => b.textContent === label)
+  btn?.click()
+}
+
+/** Otomatik test: tuvalin boyutu ve beyaz olmayan piksel oranı (sayfa gerçekten çizildi mi?). */
+function canvasInfo(selector: string) {
+  const c = document.querySelector<HTMLCanvasElement>(selector)
+  if (!c) return null
+  const ctx = c.getContext('2d')
+  const d = ctx && c.width && c.height ? ctx.getImageData(0, 0, c.width, c.height).data : undefined
+  let ink = 0
+  if (d) for (let i = 0; i < d.length; i += 4 * 97) if (d[i] < 200 || d[i + 1] < 200 || d[i + 2] < 200) ink++
+  return { w: c.width, h: c.height, ink, opacity: c.style.opacity, loading: !!c.parentElement?.querySelector('.page-loading') }
+}
+
+/** Otomatik test: çekmecenin kenarını verilen x konumuna sürükler. */
+function dragResizer(toX: number) {
+  const h = document.querySelector<HTMLElement>('.drawer-resizer')
+  if (!h) return
+  const r = h.getBoundingClientRect()
+  const opts = { bubbles: true, pointerId: 1, button: 0, isPrimary: true }
+  h.dispatchEvent(new PointerEvent('pointerdown', { ...opts, clientX: r.left + 2, clientY: 300 }))
+  h.dispatchEvent(new PointerEvent('pointermove', { ...opts, clientX: toX, clientY: 300 }))
+  h.dispatchEvent(new PointerEvent('pointerup', { ...opts, clientX: toX, clientY: 300 }))
+}
+
+let selfTestRegistered = false
+let phoneRegistered = false
+
+const NAV: { id: Page; label: string; icon: ReactNode }[] = [
+  { id: 'invoices', label: 'Belgeler', icon: <IconInvoices size={18} /> },
+  { id: 'clients', label: 'Mükellefler', icon: <IconBriefcase size={18} /> },
+  { id: 'reports', label: 'Raporlar', icon: <IconChart size={18} /> },
+  { id: 'categories', label: 'Kategoriler', icon: <IconTag size={18} /> },
+  { id: 'parties', label: 'Cariler', icon: <IconUsers size={18} /> },
+  { id: 'settings', label: 'Ayarlar', icon: <IconSettings size={18} /> },
+]
+
+export function App() {
+  const store = useStore()
+  const { db, rows, ready, loadError } = store
+  const { run, state: importState, close: closeImport } = useImporter()
+  const [page, setPage] = useState<Page>('invoices')
+  const [filters, setFilters] = useState<InvoiceFilters>(DEFAULT_FILTERS)
+  const [selectedKey, setSelectedKey] = useState<string | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const [phoneOpen, setPhoneOpen] = useState(false)
+  const [processing, setProcessing] = useState<{ queue: string[]; start: number; title: string } | null>(null)
+  const [reportCtx, setReportCtx] = useState<{ client?: string; period?: string }>({})
+  const theme = useTheme()
+  const dragDepth = useRef(0)
+  // Sürükle-bırak dinleyicisi bir kez kurulur; seçili mükellefi ref'ten okur.
+  const importClient = useRef<string | undefined>(undefined)
+  importClient.current = db.settings.clients.some((c) => c.id === filters.client) ? filters.client : undefined
+
+  // Telefondan gelen her fotoğraf arka planda (pencere açmadan) okunur; mükellef telefonda seçilir.
+  useEffect(() => {
+    if (phoneRegistered) return
+    phoneRegistered = true
+    api.onPhoneFile((path, clientId) => void run([path], { quiet: true, clientId }))
+  }, [run])
+
+  const pickClient = (client: string, period: string) => {
+    setFilters({ ...filters, client, period, status: filters.client === client ? filters.status : 'all' })
+    setSelectedKey(null)
+    setPage('invoices')
+  }
+
+  // Dosya/klasör sürükle-bırak (her sayfada).
+  useEffect(() => {
+    const onDragEnter = (e: DragEvent) => {
+      if (!e.dataTransfer?.types.includes('Files')) return
+      dragDepth.current++
+      setDragging(true)
+    }
+    const onDragLeave = () => {
+      dragDepth.current = Math.max(0, dragDepth.current - 1)
+      if (!dragDepth.current) setDragging(false)
+    }
+    const onDragOver = (e: DragEvent) => e.preventDefault()
+    const onDrop = (e: DragEvent) => {
+      e.preventDefault()
+      dragDepth.current = 0
+      setDragging(false)
+      const paths = [...(e.dataTransfer?.files ?? [])].map((f) => api.getPathForFile(f)).filter(Boolean)
+      if (paths.length) {
+        setPage('invoices')
+        void run(paths, { clientId: importClient.current })
+      }
+    }
+    window.addEventListener('dragenter', onDragEnter)
+    window.addEventListener('dragleave', onDragLeave)
+    window.addEventListener('dragover', onDragOver)
+    window.addEventListener('drop', onDrop)
+    return () => {
+      window.removeEventListener('dragenter', onDragEnter)
+      window.removeEventListener('dragleave', onDragLeave)
+      window.removeEventListener('dragover', onDragOver)
+      window.removeEventListener('drop', onDrop)
+    }
+  }, [run])
+
+  // Otomatik test modu: örnek klasörü içe aktarır, ekran görüntüleri alır, Excel yazar.
+  const storeRef = useRef(store)
+  storeRef.current = store
+  useEffect(() => {
+    if (selfTestRegistered) return
+    selfTestRegistered = true
+    void api.selfTestConfig().then(async (cfg) => {
+      if (!cfg) return
+      const summary: Record<string, unknown> = { files: cfg.paths.length }
+      try {
+        await sleep(300)
+        await api.selfTestShot('00-bos')
+        // İkinci okuma: yalnız kontrolleri geçmeyen fişler (Ayarlar › Fiş okuma)
+        storeRef.current.update((d) => ({ ...d, settings: { ...d.settings, receiptOcr: 'suspicious' } }))
+        await sleep(100)
+        const result = await run(cfg.paths)
+        summary.import = result && { stats: result.stats, outcomes: result.outcomes }
+        summary.rereadAtImport = result?.outcomes.reduce((s, o) => s + (o.reread ?? 0), 0)
+        summary.refined = storeRef.current.getDb().invoices.filter((i) => i.issues.some((x) => /yeniden okundu/.test(x.msg))).length
+        await sleep(600)
+        await api.selfTestShot('01-ice-aktarma')
+        closeImport()
+        const sugg = suggestClients(storeRef.current.getDb())
+        if (sugg[0]) {
+          await sleep(300)
+          await api.selfTestShot('02-mukellef-onerisi')
+          storeRef.current.update((d) => ({
+            ...d,
+            settings: { ...d.settings, clients: [{ id: newId('m'), name: sugg[0].name ?? sugg[0].id, taxIds: [sugg[0].id] }] },
+          }))
+        }
+        await sleep(500)
+        await api.selfTestShot('03-faturalar')
+        summary.unassigned = storeRef.current.rows.filter((r) => !r.clientId).length
+        const first = storeRef.current.rows.find((r) => r.inv.otherTaxes) ?? storeRef.current.rows[0]
+        if (first) {
+          setSelectedKey(first.key)
+          await sleep(1500)
+          await api.selfTestShot('04-detay')
+          clickTab('Belge')
+          await sleep(2000)
+          await api.selfTestShot('04a-belge')
+          summary.viewer = document.querySelectorAll('.drawer .pdf-page').length
+          dragResizer(0)
+          await sleep(2000)
+          await api.selfTestShot('04c-genis')
+          summary.split = !!document.querySelector('.drawer-split .drawer-doc')
+          summary.drawerWidth = document.querySelector('.drawer')?.clientWidth
+          setSelectedKey(null)
+        }
+        const fis = storeRef.current.rows.find((r) => r.inv.source.kind === 'photo' && r.inv.receipt?.rows?.length)
+        if (fis) {
+          setFilters({ ...DEFAULT_FILTERS, docType: 'fis' })
+          setSelectedKey(fis.key)
+          await sleep(2000)
+          await api.selfTestShot('04b-fis-detay')
+          // Elle "yüksek kalitede yeniden oku" yolu: OCR sürecinde bölge okuması
+          if (fis.inv.source.region) {
+            const t = performance.now()
+            const [variants] = await api.ocrRegions(fis.inv.source.file, [fis.inv.source.region])
+            summary.reread = { variants: variants?.length, lines: variants?.map((v) => v.lines.length), ms: Math.round(performance.now() - t) }
+          }
+          setSelectedKey(null)
+          setFilters(DEFAULT_FILTERS)
+        }
+        if (first) {
+          setSelectedKey(first.key)
+          await sleep(300)
+          document.querySelector('.drawer-resizer')?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+          await sleep(300)
+          clickTab('Bilgiler')
+          setSelectedKey(null)
+        }
+        // Mükellef + en kalabalık ay: dönem çubuğu ve işleme modu (Enter = işlendi, S = sorulacak)
+        const byMonth = new Map<string, number>()
+        for (const r of storeRef.current.rows) {
+          if (!r.clientId) continue
+          const k = `${r.clientId}|${r.period}`
+          byMonth.set(k, (byMonth.get(k) ?? 0) + 1)
+        }
+        const busiest = [...byMonth.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
+        if (busiest) {
+          const [cid, period] = busiest.split('|')
+          setFilters({ ...DEFAULT_FILTERS, client: cid, period })
+          setPage('invoices')
+          await sleep(800)
+          await api.selfTestShot('03b-mukellef-donem')
+          summary.at03b = { title: document.querySelector('.page-head h1')?.textContent, drawer: !!document.querySelector('.drawer') }
+          const queue = storeRef.current.rows.filter((r) => r.clientId === cid && r.period === period).map((r) => r.key)
+          setProcessing({ queue, start: 0, title: 'Otomatik test' })
+          await sleep(2000)
+          await api.selfTestShot('03c-isleme-modu')
+          summary.processCanvas = canvasInfo('.process .pdf-page canvas')
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+          await sleep(300)
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', bubbles: true }))
+          await sleep(1500)
+          await api.selfTestShot('03d-isleme-sorulacak')
+          const st = storeRef.current.rows.filter((r) => queue.includes(r.key))
+          summary.processed = { total: st.length, done: st.filter((r) => r.status === 'done').length, ask: st.filter((r) => r.status === 'ask').length }
+          setProcessing(null)
+          await sleep(300)
+          // Raporlar
+          setReportCtx({ client: cid, period })
+          setPage('reports')
+          await sleep(800)
+          await api.selfTestShot('09-raporlar')
+          summary.report = document.querySelectorAll('.report-card').length
+          // Koyu tema
+          setThemePref('dark')
+          setPage('invoices')
+          await sleep(600)
+          await api.selfTestShot('10-koyu-liste')
+          const fisRow = storeRef.current.rows.find((r) => r.clientId === cid && r.period === period && r.inv.source.kind === 'photo')
+          setSelectedKey((fisRow ?? storeRef.current.rows.find((r) => r.clientId === cid && r.period === period))?.key ?? null)
+          await sleep(1800)
+          await api.selfTestShot('10b-koyu-detay')
+          setSelectedKey(null)
+          setProcessing({ queue, start: 2, title: 'Otomatik test' })
+          await sleep(2000)
+          await api.selfTestShot('10c-koyu-isleme')
+          setProcessing(null)
+          setPage('reports')
+          await sleep(800)
+          await api.selfTestShot('10d-koyu-raporlar')
+          summary.darkBg = getComputedStyle(document.body).backgroundColor
+          setThemePref('light')
+          setPage('invoices')
+          setFilters(DEFAULT_FILTERS)
+        }
+        setPage('clients')
+        await sleep(500)
+        await api.selfTestShot('05a-mukellefler')
+        setPage('categories')
+        await sleep(500)
+        await api.selfTestShot('05-kategoriler')
+        setPage('parties')
+        await sleep(400)
+        await api.selfTestShot('06-cariler')
+        setPage('settings')
+        await sleep(400)
+        await api.selfTestShot('07-ayarlar')
+        setPage('invoices')
+        setPhoneOpen(true)
+        await sleep(2500)
+        await api.selfTestShot('08-telefon')
+        summary.phoneUrl = document.querySelector('.qr-box')?.getAttribute('data-url')
+        setPhoneOpen(false)
+        await api.phoneStop()
+        const s = storeRef.current
+        const payload = buildExportPayload(s.rows, s.getDb(), 'Tüm faturalar (otomatik test)')
+        summary.excel = await api.exportExcel(payload, 'rapor.xlsx', cfg.excelPath)
+        summary.rows = s.rows.map((r) => ({
+          no: r.inv.no,
+          client: r.clientId,
+          status: r.status,
+          direction: r.direction,
+          counterparty: r.counterparty.name,
+          category: r.categoryName,
+          source: r.inv.source.kind,
+          payable: r.inv.payable,
+        }))
+      } catch (err) {
+        summary.error = String((err as Error)?.stack ?? err)
+      }
+      await api.selfTestDone(summary)
+    })
+  }, [])
+
+  if (!ready) return <div className="splash">Yükleniyor…</div>
+
+  const uncategorized = rows.filter((r) => r.categoryId === null).length
+
+  return (
+    <div className="app">
+      <nav className="sidebar">
+        <div className="brand">
+          <div className="brand-logo">A</div>
+          <div>
+            <div className="brand-name">Aphos</div>
+            <div className="brand-sub">e-Fatura · e-Arşiv · Fiş</div>
+          </div>
+        </div>
+        {NAV.map((n) => (
+          <button
+            key={n.id}
+            type="button"
+            className={`nav-item ${page === n.id ? 'active' : ''}`}
+            onClick={() => {
+              if (n.id === 'reports') setReportCtx({ client: filters.client, period: filters.period })
+              setPage(n.id)
+            }}
+          >
+            {n.icon}
+            <span>{n.label}</span>
+            {n.id === 'invoices' && rows.length > 0 && <span className="nav-count">{db.invoices.length}</span>}
+            {n.id === 'categories' && uncategorized > 0 && (
+              <span className="nav-count nav-count-warn" title="Kategorisiz fatura">
+                {uncategorized}
+              </span>
+            )}
+          </button>
+        ))}
+        <ClientTree rows={rows} clients={db.settings.clients} filters={filters} onPick={pickClient} onManage={() => setPage('clients')} />
+        <div className="sidebar-foot">
+          <div className="app-version">Aphos v{__APP_VERSION__}</div>
+          <button
+            type="button"
+            className="theme-toggle"
+            onClick={() => setThemePref(theme.resolved === 'dark' ? 'light' : 'dark')}
+            title={theme.resolved === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç'}
+            aria-label={theme.resolved === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç'}
+          >
+            {theme.resolved === 'dark' ? <IconSun size={16} /> : <IconMoon size={16} />}
+          </button>
+        </div>
+      </nav>
+
+      <main className="content">
+        {loadError && <div className="banner banner-error">Veri dosyası okunamadı: {loadError}</div>}
+        {page === 'invoices' && (
+          <InvoicesPage
+            filters={filters}
+            setFilters={setFilters}
+            selectedKey={selectedKey}
+            setSelectedKey={setSelectedKey}
+            onOpenPhone={() => setPhoneOpen(true)}
+            onProcess={(queue, start, title) => setProcessing({ queue, start, title })}
+            onManageClients={() => setPage('clients')}
+            onOpenReport={(client, period) => {
+              setReportCtx({ client, period })
+              setPage('reports')
+            }}
+          />
+        )}
+        {page === 'reports' && (
+          <ReportsPage
+            key={`${reportCtx.client}|${reportCtx.period}`}
+            initialClient={reportCtx.client}
+            initialPeriod={reportCtx.period}
+            onShowList={(f) => {
+              setFilters({ ...DEFAULT_FILTERS, ...f })
+              setSelectedKey(null)
+              setPage('invoices')
+            }}
+          />
+        )}
+        {page === 'clients' && <ClientsPage onShowClient={(id) => pickClient(id, 'all')} />}
+        {page === 'categories' && (
+          <CategoriesPage
+            onShowInvoices={(categoryId) => {
+              setFilters({ ...DEFAULT_FILTERS, category: categoryId })
+              setPage('invoices')
+            }}
+          />
+        )}
+        {page === 'parties' && (
+          <PartiesPage
+            onShowParty={(id) => {
+              setFilters({ ...DEFAULT_FILTERS, search: id })
+              setPage('invoices')
+            }}
+          />
+        )}
+        {page === 'settings' && <SettingsPage />}
+      </main>
+
+      {dragging && !importState && (
+        <div className="drop-overlay">
+          <div className="drop-box">
+            <IconUpload size={44} />
+            <div>Bırakın — PDF, XML, ZIP, fotoğraf veya klasör</div>
+            {importClient.current && (
+              <div className="drop-client">Mükellef: {db.settings.clients.find((c) => c.id === importClient.current)?.name}</div>
+            )}
+          </div>
+        </div>
+      )}
+      <ImportDialog />
+      {phoneOpen && <PhoneDialog onClose={() => setPhoneOpen(false)} defaultClientId={importClient.current} />}
+      {processing && (
+        <ProcessMode queue={processing.queue} start={processing.start} title={processing.title} onClose={() => setProcessing(null)} />
+      )}
+      {importState?.running && importState.quiet && (
+        <div className="bg-task">
+          <span className="spinner" /> Telefondan gelen fotoğraf okunuyor… ({importState.done + 1}/{importState.total})
+        </div>
+      )}
+      <Toasts />
+    </div>
+  )
+}

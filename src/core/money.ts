@@ -1,0 +1,58 @@
+// Tutar ayrıştırma ve biçimlendirme.
+
+export function round2(n: number): number {
+  return Math.round((n + Number.EPSILON) * 100) / 100
+}
+
+/** Makine biçimi sayı ("1500.00", "505000", "20,5"). Karekod ve XML için. */
+export function parseMachineNumber(input: unknown): number | undefined {
+  if (typeof input === 'number') return Number.isFinite(input) ? input : undefined
+  if (typeof input !== 'string') return undefined
+  let s = input.trim().replace(/\s+/g, '').replace(/^%/, '')
+  if (!s) return undefined
+  const hasComma = s.includes(',')
+  const hasDot = s.includes('.')
+  if (hasComma && hasDot) {
+    // Son ayraç ondalık kabul edilir.
+    if (s.lastIndexOf(',') > s.lastIndexOf('.')) s = s.replace(/\./g, '').replace(',', '.')
+    else s = s.replace(/,/g, '')
+  } else if (hasComma) {
+    s = s.replace(',', '.')
+  }
+  if (!/^-?\d+(\.\d+)?$/.test(s)) return undefined
+  const n = Number(s)
+  return Number.isFinite(n) ? n : undefined
+}
+
+/** Türkçe metin biçimi tutar ("1.500,00 TL", "2.100", "7TL", "13.750,00TRY"). */
+export function parseTrAmount(input: string | undefined): number | undefined {
+  if (!input) return undefined
+  let s = input
+    .replace(/TL|TRY|₺|EUR|USD|GBP/gi, '')
+    .replace(/\s+/g, '')
+    .replace(/^%/, '')
+  if (!s) return undefined
+  if (s.includes(',')) {
+    s = s.replace(/\./g, '').replace(',', '.')
+  } else if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) {
+    s = s.replace(/\./g, '')
+  }
+  if (!/^-?\d+(\.\d+)?$/.test(s)) return undefined
+  const n = Number(s)
+  return Number.isFinite(n) ? n : undefined
+}
+
+const trFormatter = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+export function formatTr(n: number | undefined): string {
+  if (n === undefined || !Number.isFinite(n)) return ''
+  return trFormatter.format(n)
+}
+
+export function formatRate(rate: number): string {
+  return Number.isInteger(rate) ? String(rate) : String(rate).replace('.', ',')
+}
+
+export function nearlyEqual(a: number, b: number, tolerance = 0.05): boolean {
+  return Math.abs(a - b) <= tolerance
+}
