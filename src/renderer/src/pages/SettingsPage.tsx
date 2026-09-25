@@ -101,9 +101,16 @@ export function SettingsPage() {
         <p className="muted">
           Tüm veriler bu bilgisayarda tek bir dosyada tutulur: <span className="mono small">{info?.dataFile}</span>
         </p>
+        <p className="muted">
+          Telefondan ve portaldan gelen belgeler: <span className="mono small">{info?.incomingFolder}</span> (Belgeler klasörü değil: Windows'un
+          fidye yazılımı koruması oraya yazmayı engelleyebilir; bu klasör OneDrive'a da yüklenmez).
+        </p>
         <div className="btn-row">
           <Button icon={<IconFolder />} onClick={() => api.openDataFolder()}>
             Veri klasörünü aç
+          </Button>
+          <Button icon={<IconFolder />} onClick={() => info && void api.openPath(info.incomingFolder)} disabled={!info}>
+            Gelen belgeler klasörü
           </Button>
           <Button icon={<IconUpload />} onClick={backup}>
             Yedek al (JSON)

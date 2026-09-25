@@ -8,6 +8,8 @@ import type { OcrResult } from '../ocr/paddle'
 export interface AppInfo {
   version: string
   dataFile: string
+  /** Telefondan / portaldan gelen belgelerin klasörü (kullanıcı klasörü\Aphos) */
+  incomingFolder: string
   selfTest: boolean
 }
 

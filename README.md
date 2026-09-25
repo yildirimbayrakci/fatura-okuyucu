@@ -23,7 +23,9 @@ Everything runs offline on this PC; no server, no paid service, no data leaves t
 
 - Drop JPG/PNG photos like any other file, or click **Telefondan**: the app shows a QR code, the phone (same Wi-Fi, Android or iOS, no app install)
   opens a page, picks the client, takes or picks photos and sends them. Photos are shrunk to JPEG on the phone and saved under
-  `Documents\Aphos\Telefondan Gelenler\<client>\<date>\`; each one is read automatically in the background.
+  `%USERPROFILE%\Aphos\Telefondan Gelenler\<client>\<date>\`; each one is read automatically in the background. (Not in Documents:
+  Windows' ransomware protection, *Controlled Folder Access*, and most antivirus shields block unsigned apps from writing there; this
+  folder is also not synced to OneDrive. *Ayarlar › Veri › Gelen belgeler klasörü* opens it.)
 - A photo taken with **Fotoğraf çek** opens a crop screen first: drag the corners (or the frame) around the receipts, **Döndür** turns it
   90°, then **Gönder** or **Yeniden çek**. Cropping happens at full resolution before the photo is shrunk, so the receipt keeps more detail
   for OCR. Photos picked with **Galeriden seç** land in a *Seçilen fotoğraflar* tray: **Hepsini gönder** sends them at once, and any
@@ -66,7 +68,7 @@ on new receipt layouts until more samples are added to the truth file.
   İsteksoft, SmartDönüşüm, Uni-dox…; Trendyol e-Faturam; or any other address) with username and password. **Portalı aç** (client row,
   or the month bar when a client is selected) opens the portal in its own Aphos window with a remembered session per account; the
   saved username/password are filled into the login form (never submitted automatically, and only on the portal's own domain). Every
-  file downloaded there is saved under `Documents\Aphos\Portaldan Gelenler\<client>\<date>\`; XML / ZIP / PDF are imported for that
+  file downloaded there is saved under `%USERPROFILE%\Aphos\Portaldan Gelenler\<client>\<date>\`; XML / ZIP / PDF are imported for that
   client. Passwords are encrypted with Windows' own protection (`userData\portal-sifreleri.bin`); they are never in the database,
   backups or the UI. In the portals, pick the XML / UBL download (bulk ZIP for a month is fine), not PDF or Excel. Fully automatic
   fetching will only be built on the integrators' official web services.

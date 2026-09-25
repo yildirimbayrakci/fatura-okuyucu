@@ -2,7 +2,7 @@
 
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, protocol, shell } from 'electron'
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
-import { basename, extname, join, resolve, sep } from 'node:path'
+import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import { readFileSync } from 'node:fs'
 import type { ExportPayload } from '../core/exportPayload'
 import { isValidVkn } from '../core/ids'
@@ -101,6 +101,28 @@ let mainWindow: BrowserWindow | null = null
 // Tema tercihi renderer'da tutulur; açılışta pencere rengi doğru olsun diye burada da saklanır.
 const uiPrefsPath = () => join(app.getPath('userData'), 'arayuz.json')
 
+/**
+ * Gelen belgeler (telefon, portal) kullanıcı klasöründeki "Aphos" altına yazılır, Belgeler/Masaüstü'ne değil: Windows'un
+ * "Denetimli klasör erişimi" (fidye yazılımı koruması) ve çoğu antivirüs imzasız uygulamaların oraya yazmasını engeller.
+ * Bu klasör OneDrive ile de eşitlenmez (mükellef belgeleri buluta gitmez).
+ */
+const incomingRoot = () => join(app.getPath('home'), 'Aphos')
+
+/** Yazma izni hatasını anlaşılır hale getirir (kullanıcının seçtiği korumalı bir klasör olabilir). */
+async function writeGuarded(path: string, write: () => Promise<unknown>): Promise<void> {
+  try {
+    await write()
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code
+    if (code === 'EPERM' || code === 'EACCES') {
+      throw new Error(
+        `Windows bu klasöre yazmayı engelledi (${dirname(path)}). Fidye yazılımı koruması (Denetimli klasör erişimi) ya da antivirüs olabilir; İndirilenler gibi başka bir klasör seçin.`,
+      )
+    }
+    throw err
+  }
+}
+
 function applySavedTheme() {
   try {
     const t = JSON.parse(readFileSync(uiPrefsPath(), 'utf8')).theme
@@ -174,7 +196,7 @@ function registerIpc() {
   )
   ipcMain.handle(IPC.phoneStart, (_e, clients: PhoneClient[], defaultClientId?: string, opts?: { maxSide?: number }) =>
     startPhoneServer(
-      join(app.getPath('documents'), 'Aphos', 'Telefondan Gelenler'),
+      join(incomingRoot(), 'Telefondan Gelenler'),
       (path, clientId) => mainWindow?.webContents.send(IPC.phoneFile, path, clientId),
       Array.isArray(clients) ? clients : [],
       defaultClientId,
@@ -191,13 +213,14 @@ function registerIpc() {
     if (!path) {
       const r = await dialog.showSaveDialog(mainWindow!, {
         title: 'Excel raporunu kaydet',
-        defaultPath: join(app.getPath('documents'), suggestedName),
+        defaultPath: join(app.getPath('downloads'), suggestedName),
         filters: [{ name: 'Excel', extensions: ['xlsx'] }],
       })
       if (r.canceled || !r.filePath) return null
       path = r.filePath
     }
-    await writeWorkbook(payload, path)
+    const target = path
+    await writeGuarded(target, () => writeWorkbook(payload, target))
     return path
   })
   ipcMain.handle(IPC.exportReport, async (_e, payload: ReportPayload, suggestedName: string, targetPath?: string) => {
@@ -205,13 +228,14 @@ function registerIpc() {
     if (!path) {
       const r = await dialog.showSaveDialog(mainWindow!, {
         title: 'Dönem raporunu kaydet',
-        defaultPath: join(app.getPath('documents'), suggestedName),
+        defaultPath: join(app.getPath('downloads'), suggestedName),
         filters: [{ name: 'Excel', extensions: ['xlsx'] }],
       })
       if (r.canceled || !r.filePath) return null
       path = r.filePath
     }
-    await writeReportWorkbook(payload, path)
+    const target = path
+    await writeGuarded(target, () => writeReportWorkbook(payload, target))
     return path
   })
   ipcMain.handle(IPC.pickClientSheet, async (): Promise<ClientSheet | null> => {
@@ -253,11 +277,12 @@ function registerIpc() {
     const stamp = new Date().toISOString().slice(0, 10)
     const r = await dialog.showSaveDialog(mainWindow!, {
       title: 'Yedeği kaydet',
-      defaultPath: join(app.getPath('documents'), `fatura-yedek-${stamp}.json`),
+      defaultPath: join(app.getPath('downloads'), `fatura-yedek-${stamp}.json`),
       filters: [{ name: 'JSON', extensions: ['json'] }],
     })
     if (r.canceled || !r.filePath) return null
-    await writeFile(r.filePath, JSON.stringify(db, null, 1), 'utf8')
+    const target = r.filePath
+    await writeGuarded(target, () => writeFile(target, JSON.stringify(db, null, 1), 'utf8'))
     return r.filePath
   })
   ipcMain.handle(IPC.importBackup, async () => {
@@ -270,7 +295,7 @@ function registerIpc() {
     return JSON.parse(await readFile(r.filePaths[0], 'utf8'))
   })
   initPortals({
-    folder: selfTestOut ? join(selfTestOut, 'portal') : join(app.getPath('documents'), 'Aphos', 'Portaldan Gelenler'),
+    folder: selfTestOut ? join(selfTestOut, 'portal') : join(incomingRoot(), 'Portaldan Gelenler'),
     onFile: (path, clientId, importable) => mainWindow?.webContents.send(IPC.portalFile, path, clientId, importable),
     hidden: !!selfTestOut,
   })
@@ -288,7 +313,11 @@ function registerIpc() {
   ipcMain.handle(IPC.updateStatus, () => updateStatus())
   ipcMain.handle(IPC.updateInstall, () => installUpdate())
   ipcMain.handle(IPC.openReleasesPage, () => openReleasesPage())
-  ipcMain.handle(IPC.appInfo, (): AppInfo => ({ version: app.getVersion(), dataFile: dataFilePath(), selfTest: !!selfTestOut }))
+  ipcMain.handle(IPC.appInfo, async (): Promise<AppInfo> => {
+    // "Klasörü aç" çalışsın diye gelen belgeler klasörü yoksa oluşturulur
+    await mkdir(incomingRoot(), { recursive: true }).catch(() => undefined)
+    return { version: app.getVersion(), dataFile: dataFilePath(), incomingFolder: incomingRoot(), selfTest: !!selfTestOut }
+  })
   ipcMain.handle(IPC.openDataFolder, () => shell.openPath(app.getPath('userData')))
 
   ipcMain.handle(IPC.selfTestConfig, async (): Promise<SelfTestConfig | null> => {
