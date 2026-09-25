@@ -186,6 +186,43 @@ export class PdfDocument {
     return new PdfPage(this.m, p)
   }
 
+  /** PDF'e gömülü dosyalar (ör. e-SMM PDF'ine GİB kuralıyla eklenen XML). Çok büyükler atlanır. */
+  attachments(maxBytes = 20_000_000): { name: string; data: Uint8Array }[] {
+    const out: { name: string; data: Uint8Array }[] = []
+    const m = this.m
+    const n = m.FPDFDoc_GetAttachmentCount(this.handle)
+    for (let i = 0; i < n; i++) {
+      const att = m.FPDFDoc_GetAttachment(this.handle, i)
+      if (!att) continue
+      let name = ''
+      const nameBytes = m.FPDFAttachment_GetName(att, 0, 0)
+      if (nameBytes > 2) {
+        const buf = m.pdfium._malloc(nameBytes)
+        try {
+          m.FPDFAttachment_GetName(att, buf, nameBytes)
+          name = m.pdfium.UTF16ToString(buf)
+        } finally {
+          m.pdfium._free(buf)
+        }
+      }
+      const lenPtr = m.pdfium._malloc(4)
+      try {
+        if (!m.FPDFAttachment_GetFile(att, 0, 0, lenPtr)) continue
+        const size = m.pdfium.getValue(lenPtr, 'i32') >>> 0
+        if (!size || size > maxBytes) continue
+        const buf = m.pdfium._malloc(size)
+        try {
+          if (m.FPDFAttachment_GetFile(att, buf, size, lenPtr)) out.push({ name, data: m.pdfium.HEAPU8.slice(buf, buf + size) })
+        } finally {
+          m.pdfium._free(buf)
+        }
+      } finally {
+        m.pdfium._free(lenPtr)
+      }
+    }
+    return out
+  }
+
   close(): void {
     this.m.FPDF_CloseDocument(this.handle)
     this.m.pdfium._free(this.dataPtr)

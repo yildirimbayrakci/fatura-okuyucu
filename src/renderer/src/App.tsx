@@ -258,6 +258,23 @@ export function App() {
           setSelectedKey(null)
           setFilters(DEFAULT_FILTERS)
         }
+        // e-SMM: stopajlı + KDV tevkifatlı bir makbuzun ayrıntısı
+        const smmRows = storeRef.current.rows.filter((r) => docKind(r.inv) === 'smm')
+        const smm = smmRows.find((r) => r.inv.incomeTaxWithholding && r.inv.withholding) ?? smmRows[0]
+        if (smm) {
+          setFilters({ ...DEFAULT_FILTERS, docType: 'smm' })
+          setSelectedKey(smm.key)
+          await sleep(1500)
+          await api.selfTestShot('04d-esmm-detay')
+          summary.smm = {
+            count: smmRows.length,
+            listed: document.querySelectorAll('.grid tbody tr').length,
+            totals: [...document.querySelectorAll('.drawer .totals > div')].map((d) => d.textContent?.replace(/\s+/g, ' ').trim()),
+            warns: smmRows.filter((r) => r.inv.issues.some((i) => i.level === 'warn')).length,
+          }
+          setSelectedKey(null)
+          setFilters(DEFAULT_FILTERS)
+        }
         if (first) {
           setSelectedKey(first.key)
           await sleep(300)

@@ -8,8 +8,10 @@ import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader'
 import zxingWasmUrl from 'zxing-wasm/reader/zxing_reader.wasm?url'
 import { invoiceFromUbl } from '../../../core/build'
 import { PdfDocument } from '../../../core/pdfium'
-import { invoicesFromScans, scanPdf, type PdfEngine } from '../../../core/pdfPipeline'
+import { readPdf, type PdfEngine } from '../../../core/pdfPipeline'
 import { invoicesFromPhoto, type PhotoCode } from '../../../core/receipt/photo'
+import { invoicesFromSmmXml, isSmmXml } from '../../../core/smm'
+import { decodeXml } from '../../../core/text'
 import type { Invoice } from '../../../core/types'
 import { parseUblXml } from '../../../core/ubl'
 import type { WorkerRequest, WorkerResponse } from './protocol'
@@ -46,12 +48,6 @@ function post(msg: WorkerResponse, transfer: Transferable[] = []) {
   self.postMessage(msg, transfer)
 }
 
-function decodeXml(bytes: Uint8Array): string {
-  const head = new TextDecoder('ascii').decode(bytes.slice(0, 200))
-  const enc = /encoding=["']([^"']+)["']/i.exec(head)?.[1]?.toLowerCase()
-  const label = enc && /8859-9|1254|latin5/.test(enc) ? 'windows-1254' : 'utf-8'
-  return new TextDecoder(label).decode(bytes)
-}
 
 interface Ref {
   path: string
@@ -70,15 +66,19 @@ async function processOne(
   const prefix = ref.entry ? `${ref.entry}: ` : ''
   if (name.endsWith('.pdf')) {
     const engine = await getEngine()
-    const scans = await scanPdf(bytes, engine, {
+    const r = await readPdf(bytes, engine, { file: ref.path, fileName: ref.fileName, entry: ref.entry }, importedAt, {
       onPage: (page, total) => post({ type: 'progress', id, page, total, entry: ref.entry }),
     })
-    const r = invoicesFromScans(scans, { file: ref.path, fileName: ref.fileName, entry: ref.entry }, importedAt)
     return { invoices: r.invoices, problems: r.problems.map((p) => prefix + p) }
   }
   if (name.endsWith('.xml')) {
-    const list = parseUblXml(decodeXml(bytes))
-    if (!list.length) return { invoices: [], problems: [prefix + 'XML içinde UBL-TR fatura bulunamadı'] }
+    const xml = decodeXml(bytes)
+    if (isSmmXml(xml)) {
+      const invoices = invoicesFromSmmXml(xml, { kind: 'xml', file: ref.path, fileName: ref.fileName, entry: ref.entry, importedAt })
+      return { invoices, problems: invoices.length ? [] : [prefix + 'e-SMM XML içinde makbuz bilgisi okunamadı'] }
+    }
+    const list = parseUblXml(xml)
+    if (!list.length) return { invoices: [], problems: [prefix + 'XML içinde UBL-TR fatura ya da e-SMM bulunamadı'] }
     return {
       invoices: list.map((u) =>
         invoiceFromUbl(u, { kind: 'xml', file: ref.path, fileName: ref.fileName, entry: ref.entry, importedAt }),

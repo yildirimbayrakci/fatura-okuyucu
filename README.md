@@ -19,6 +19,19 @@ Everything runs offline on this PC; no server, no paid service, no data leaves t
   Keywords are matched against item descriptions/notes first, then the counterparty name; case- and Turkish-character-insensitive (`nakliye` = `NAKLİYE`), with consonant softening (`toprak` matches `TOPRAĞI`).
 - **Excel export** of the filtered list: *Faturalar* (one row per invoice, a base/VAT column pair per rate, SUBTOTAL totals that follow Excel filters), *Kategori Özeti*, *KDV Özeti*, *Kalemler* (when XML lines exist). Return (İADE) invoices are summed on their own row, not mixed into categories.
 
+## e-SMM (e-Serbest Meslek Makbuzu)
+
+- Read from a **PDF** (the e-SMM XML that GİB requires inside the PDF is used when present; otherwise the QR code plus the page text),
+  a **standalone e-SMM XML** (`eArsivVeri` › `serbestMeslekMakbuz`, e.g. downloaded from an integrator portal) or a ZIP of these.
+  Both QR variants are understood: the GİB standard (`brutucret`, `gvstopaj`, `kdvtevkifat`, `tahsilat`…) and the short one some
+  integrators print (`"tur":"e-SMM"`, `net`, `tahsilat`).
+- Amounts: *brüt ücret* (KDV hariç) + KDV = vergiler dahil; **G.V. stopajı** and **KDV tevkifatı** are each optional (either, both or
+  neither) and are deducted to give the *net tahsilat*. Stopaj is kept in its own field (drawer row, processing-mode copy field, Excel
+  column *G.V. Stopajı*) and never mixed into KDV; KDV tevkifatı goes to the usual *Tevkifat* column (KDV-2 cross-check on purchases).
+- Seller = the professional who issued it, buyer = the client of the service (person or company), so it lands under *Satış* for the
+  issuer and under *Alış* for the payer. Own document type: *Belge türü › Yalnız e-SMM*, list tag *e-SMM*, Excel *Belge Türü = e-SMM*.
+- Also for UBL-TR invoices: withholding subtotals with tax code 0003 / 0011 (G.V. / K.V. stopajı) are stored as stopaj, not as KDV tevkifatı.
+
 ## Receipt photos (yazar kasa fişleri)
 
 - Drop JPG/PNG photos like any other file, or click **Telefondan**: the app shows a QR code, the phone (same Wi-Fi, Android or iOS, no app install)
@@ -172,7 +185,9 @@ APHOS_SELFTEST_OUT=<output folder> APHOS_SELFTEST_INPUT=<folder with invoices> n
    office + TCKN as seller, the payer ("İlgilinin Ad Soyad / Unvan (TCKN/VKN)") as buyer, so the client matches as a purchase; Belge No,
    ETTN, journal no and transaction; KDV on the notary fee / other collections (base found by matching the printed KDV to a legal rate),
    harç / değerli kağıt etc. as a 0 % line. They are a document type of their own (*Belge türü › Yalnız noter makbuzları*).
-5. Continuation pages (no invoice header) are attached to the previous invoice and not rendered, which keeps imports fast (~0.15 s per page).
+5. **e-SMM**: a PDF's embedded e-SMM XML (PDFium attachments) is preferred; pages with an e-SMM QR or the "Serbest Meslek Makbuzu"
+   title are read by `src/core/smm.ts` (QR + text layer, wrapped item descriptions joined).
+6. Continuation pages (no invoice header) are attached to the previous invoice and not rendered, which keeps imports fast (~0.15 s per page).
 
 The heavy work runs in a Web Worker so the UI stays responsive.
 
@@ -183,8 +198,10 @@ src/core/        pure TypeScript domain logic (shared by app and tests; reusable
   qr.ts            GİB karekod JSON parser
   pdfText.ts       text-layer parser (header fields, parties, totals, items)
   ubl.ts           UBL-TR XML parser
+  smm.ts           e-SMM (serbest meslek makbuzu): GİB XML, both QR variants, text layer
+  notary.ts        noter makbuzu text-layer parser
   build.ts         merges sources into an Invoice + consistency checks
-  pdfium.ts        thin PDFium wrapper (text, render, embedded images)
+  pdfium.ts        thin PDFium wrapper (text, render, embedded images, attachments)
   pdfPipeline.ts   page scanning and page → invoice grouping
   categorize.ts    direction, counterparty, category rules
   report.ts        rows, totals, category / VAT summaries

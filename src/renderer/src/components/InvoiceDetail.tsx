@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { isSmm } from '../../../core/docTypes'
 import { formatRate } from '../../../core/money'
 import type { Row } from '../../../core/report'
 import { api } from '../api'
@@ -122,6 +123,7 @@ export function InvoiceDetail({
   const isPdf = /\.pdf$/i.test(inv.source.fileName) && !inv.source.entry
   const isPhoto = inv.source.kind === 'photo'
   const isFis = inv.scenario === 'OKCFIS'
+  const smm = isSmm(inv)
 
   return (
     <aside ref={asideRef} className={`drawer ${split ? 'drawer-split' : ''}`} aria-label="Fatura ayrıntısı">
@@ -292,7 +294,7 @@ export function InvoiceDetail({
           </table>
           <div className="totals">
             <div>
-              <span>Mal / hizmet tutarı</span>
+              <span>{smm ? 'Brüt ücret' : 'Mal / hizmet tutarı'}</span>
               <span>{money(inv.lineTotal)}</span>
             </div>
             {!!inv.discountTotal && (
@@ -321,8 +323,16 @@ export function InvoiceDetail({
             </div>
             {!!inv.withholding && (
               <div>
-                <span>Tevkifat</span>
+                <span>{smm ? 'KDV tevkifatı' : 'Tevkifat'}</span>
                 <span>-{money(inv.withholding)}</span>
+              </div>
+            )}
+            {!!inv.incomeTaxWithholding && (
+              <div>
+                <span>G.V. stopajı</span>
+                <span>
+                  -{money(inv.incomeTaxWithholding)} <CopyBtn text={plainAmount(inv.incomeTaxWithholding)} label="Stopaj" />
+                </span>
               </div>
             )}
             {!!inv.rounding && (
@@ -332,7 +342,7 @@ export function InvoiceDetail({
               </div>
             )}
             <div className="strong big">
-              <span>Ödenecek</span>
+              <span>{smm ? 'Net tahsilat' : 'Ödenecek'}</span>
               <span>
                 {money(inv.payable)} <CopyBtn text={plainAmount(inv.payable)} label="Ödenecek" />
               </span>

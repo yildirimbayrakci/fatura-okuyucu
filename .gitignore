@@ -8,3 +8,4 @@ examples/
 *.tsbuildinfo
 .env
 .env.*
+commands.txt

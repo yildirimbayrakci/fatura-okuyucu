@@ -21,10 +21,15 @@ export interface UblInvoiceData {
   taxInclusive: number
   payable: number
   withholding?: number
+  /** G.V. / K.V. stopajı (vergi kodu 0003 / 0011) */
+  incomeTaxWithholding?: number
   otherTaxes?: number
   lines: InvoiceLine[]
   notes: string[]
 }
+
+/** 0003: gelir vergisi stopajı, 0011: kurumlar vergisi stopajı */
+const STOPAJ_CODES = new Set(['0003', '0011'])
 
 const ARRAY_TAGS = new Set([
   'InvoiceLine',
@@ -111,6 +116,7 @@ function mapInvoice(inv: Node): UblInvoiceData | undefined {
 
   const vatMap = new Map<number, VatLine>()
   let otherTaxes = 0
+  let stopaj = 0
   for (const tt of arr(inv.TaxTotal)) {
     for (const st of arr(tt.TaxSubtotal)) {
       const code = val(st.TaxCategory?.TaxScheme?.TaxTypeCode)
@@ -122,14 +128,28 @@ function mapInvoice(inv: Node): UblInvoiceData | undefined {
         cur.base = round2(cur.base + base)
         cur.amount = round2(cur.amount + amount)
         vatMap.set(rate, cur)
+      } else if (code && STOPAJ_CODES.has(code)) {
+        stopaj += amount
       } else {
         otherTaxes += amount
       }
     }
   }
 
+  // KDV tevkifatı; stopaj kodlu alt toplamlar (G.V. / K.V. stopajı) ayrı tutulur
   let withholding = 0
-  for (const wt of arr(inv.WithholdingTaxTotal)) withholding += num(wt.TaxAmount) ?? 0
+  for (const wt of arr(inv.WithholdingTaxTotal)) {
+    const subs = arr(wt.TaxSubtotal)
+    if (!subs.length) {
+      withholding += num(wt.TaxAmount) ?? 0
+      continue
+    }
+    for (const st of subs) {
+      const code = val(st.TaxCategory?.TaxScheme?.TaxTypeCode)
+      if (code && STOPAJ_CODES.has(code)) stopaj += num(st.TaxAmount) ?? 0
+      else withholding += num(st.TaxAmount) ?? 0
+    }
+  }
 
   const lmt: Node = inv.LegalMonetaryTotal ?? {}
   const lines: InvoiceLine[] = arr(inv.InvoiceLine).map((l) => {
@@ -163,6 +183,7 @@ function mapInvoice(inv: Node): UblInvoiceData | undefined {
     taxInclusive: num(lmt.TaxInclusiveAmount) ?? 0,
     payable: num(lmt.PayableAmount) ?? 0,
     withholding: withholding ? round2(withholding) : undefined,
+    incomeTaxWithholding: stopaj ? round2(stopaj) : undefined,
     otherTaxes: otherTaxes ? round2(otherTaxes) : undefined,
     lines,
     notes: arr(inv.Note)

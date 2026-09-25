@@ -335,7 +335,7 @@ export function XmlViewer({ path, entry }: { path: string; entry?: string }) {
   return (
     <div className="viewer">
       <div className="viewer-bar">
-        <div className="viewer-info">UBL-TR XML</div>
+        <div className="viewer-info">{text && /serbestMeslekMakbuz/.test(text) ? 'e-SMM XML' : 'UBL-TR XML'}</div>
         <div className="viewer-actions">
           <button type="button" className="icon-btn" onClick={() => api.showInFolder(path)} title="Klasörde göster">
             <IconFolder size={15} />

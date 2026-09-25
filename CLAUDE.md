@@ -32,7 +32,8 @@ OCR: PaddleOCR PP-OCRv6 small (det + multilingual rec) + ch_ppocr v2 cls, ONNX m
 
 - `src/core/` — pure logic shared by renderer, main and tests (no DOM, no Electron).
   - `types.ts` data model · `db.ts` defaults, `normalizeDb` (migrations!), merge · `build.ts` invoice finalize/merge
-  - `qr.ts`, `pdfText.ts`, `pdfium.ts`, `pdfPipeline.ts`, `ubl.ts` — invoice readers
+  - `qr.ts`, `pdfText.ts`, `pdfium.ts`, `pdfPipeline.ts` (`readPdf`: pages + embedded e-SMM XML), `ubl.ts` — invoice readers
+  - `notary.ts` noter makbuzu · `smm.ts` e-SMM (GİB `eArsivVeri` XML, standard + short QR, text layer) · `docTypes.ts` document kinds
   - `categorize.ts` client assignment (`assignClients`) + direction + category · `report.ts` rows (`buildRows`), summaries
   - `work.ts` per-client status / booking period / closed months · `reports.ts` VAT summary, Ba/Bs, invoice-number gaps
   - `clientImport.ts` client list from Excel (`planClientImport`: match by TCKN/VKN, rename + add numbers, create, skip)
@@ -61,8 +62,8 @@ OCR: PaddleOCR PP-OCRv6 small (det + multilingual rec) + ch_ppocr v2 cls, ONNX m
 - `tests/` — unit tests + e2e tests on the sample files (skipped if the samples are missing).
 
 Sample documents live in **`examples/`** inside the project (git-ignored: real client data): `e-fatura/`, `e-arşiv/`, `receipt/`
-(the 4 truth-file photos), `notary receipt - makbuz/`. Tests read them via `tests/helpers/samples.ts`; without `examples/` they fall
-back to the old layout (project inside `yıldoş/`: `../Örnek YKF foto`, `../Örnek faturalar PDF`, `../Gelen E-Arşivler.pdf`).
+(the 4 truth-file photos), `notary receipt - makbuz/`, `e-smm/` (20 lawyer e-SMM PDFs with embedded XML). Tests read them via
+`tests/helpers/samples.ts`; without `examples/` they fall back to the old layout (project inside `yıldoş/`: `../Örnek YKF foto`, `../Örnek faturalar PDF`, `../Gelen E-Arşivler.pdf`).
 Use `APHOS_SELFTEST_INPUT=<project>/examples` for the screenshot self-test.
 
 ## Data model essentials
@@ -84,6 +85,9 @@ Use `APHOS_SELFTEST_INPUT=<project>/examples` for the screenshot self-test.
 - **Noter makbuzu** (scenario `NOTERMAKBUZ`, type `MAKBUZ`): seller = notary office (notary TCKN), buyer = payer → purchase of the client.
 - **Uploads:** a non-quiet import with no client selected asks for one (`ClientPickDialog`); a duplicate without a client adopts the
   chosen one (`mergeIntoDb`); the list then shows the batch (`filters.batch`, session-only in `importer.tsx`).
+- Document kinds (`docTypes.ts`): scenario `OKCFIS` = fiş, `NOTERMAKBUZ` = noter makbuzu, `ESMM` = e-SMM, else fatura.
+  e-SMM: `lineTotal` = brüt ücret, `incomeTaxWithholding` = G.V. stopajı, `withholding` = KDV tevkifatı (both optional),
+  `payable` = net tahsilat; `finalizeInvoice` subtracts stopaj before the tevkifat/rounding check.
 - Category priority: manual → counterparty default → keywords (items/notes first, then counterparty name; Turkish folding + softening).
 - Documents store **absolute source file paths**; the viewer needs the files at the same path.
 
@@ -148,7 +152,9 @@ broke all receipt reading on a fresh checkout), phone firewall hint · 0.7 clien
 0.8 paging/search for thousands of clients (page, sidebar, phone), phone crop editor after the camera, auto-update from GitHub
 (`aphos-releases`) · 0.8.1 bulk-action bar button/select text readable in the light theme (self-test step `03a-toplu-secim`) ·
 0.9 integrator portal window (saved logins, downloads auto-imported per client), Noter makbuzu document type, upload flow (ask client,
-"Son yükleme" view), gallery tray with optional crop on the phone, no time of day / receipt Z no, tests on `examples/`.
+"Son yükleme" view), gallery tray with optional crop on the phone, no time of day / receipt Z no, tests on `examples/` ·
+0.9.1 (not published yet) incoming files, reports and backups in `%USERPROFILE%\Aphos` (Controlled Folder Access), e-SMM document
+type (embedded XML / QR / text; G.V. stopajı field).
 
 ## Open items
 

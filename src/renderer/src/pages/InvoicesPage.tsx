@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { clientIndex } from '../../../core/categorize'
 import { newId } from '../../../core/db'
-import { isNotary } from '../../../core/docTypes'
+import { isNotary, isSmm } from '../../../core/docTypes'
 import { summarizeBatch } from '../../../core/importBatch'
 import { buildExportPayload } from '../../../core/exportPayload'
 import { findRow, suggestClients, totalsOf, type Row } from '../../../core/report'
@@ -247,7 +247,7 @@ export function InvoicesPage({
     const parts: string[] = [contextLabel]
     if (filters.status !== 'all') parts.push(`Durum: ${STATUS_LABEL[filters.status]}`)
     if (filters.direction !== 'all') parts.push(DIR_SHORT[filters.direction])
-    if (filters.docType !== 'all') parts.push({ fatura: 'Yalnız faturalar', fis: 'Yalnız fişler', noter: 'Yalnız noter makbuzları' }[filters.docType])
+    if (filters.docType !== 'all') parts.push({ fatura: 'Yalnız faturalar', fis: 'Yalnız fişler', noter: 'Yalnız noter makbuzları', smm: 'Yalnız e-SMM' }[filters.docType])
     if (filters.onlyUnreviewed) parts.push('Kontrol bekleyen fişler')
     if (filters.category !== 'all')
       parts.push(`Kategori: ${filters.category === 'none' ? 'Kategorisiz' : db.categories.find((c) => c.id === filters.category)?.name}`)
@@ -573,6 +573,7 @@ export function InvoicesPage({
             <option value="fatura">Yalnız faturalar</option>
             <option value="fis">Yalnız fişler</option>
             <option value="noter">Yalnız noter makbuzları</option>
+            <option value="smm">Yalnız e-SMM (serbest meslek makbuzu)</option>
           </select>
           <select value={filters.period} onChange={(e) => set({ period: e.target.value })} aria-label="Dönem">
             <option value="all">Tüm dönemler</option>
@@ -741,7 +742,7 @@ export function InvoicesPage({
             <tbody>
               {visible.map((r) => {
                 const warn = r.inv.issues.find((i) => i.level === 'warn')
-                const t = isNotary(r.inv) ? 'Noter makbuzu' : r.inv.type && r.inv.type !== 'SATIS' && r.inv.type !== 'FIS' ? typeLabel(r.inv.type) : ''
+                const t = isNotary(r.inv) ? 'Noter makbuzu' : isSmm(r.inv) ? 'e-SMM' : r.inv.type && r.inv.type !== 'SATIS' && r.inv.type !== 'FIS' ? typeLabel(r.inv.type) : ''
                 return (
                   <tr
                     key={r.key}

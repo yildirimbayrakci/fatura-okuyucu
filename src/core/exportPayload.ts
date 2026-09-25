@@ -1,6 +1,6 @@
 // Excel dışa aktarımı için düz veri. Renderer hazırlar, main süreci ExcelJS ile yazar.
 
-import { NOTARY_SCENARIO } from './docTypes'
+import { NOTARY_SCENARIO, SMM_SCENARIO } from './docTypes'
 import { formatRate } from './money'
 import {
   DIRECTION_LABEL,
@@ -33,6 +33,8 @@ export interface ExportInvoiceRow {
   otherTaxes: number
   taxInclusive: number
   withholding: number
+  /** G.V. stopajı (e-SMM) */
+  incomeTaxWithholding: number
   payable: number
   source: string
   issues: string
@@ -66,10 +68,11 @@ export interface ExportPayload {
 
 const SOURCE_LABEL = { qr: 'Karekod', text: 'PDF metni', xml: 'XML', photo: 'Fotoğraf (OCR)' } as const
 
-/** Belge türü: e-Fatura, e-Arşiv, yazar kasa fişi ya da noter makbuzu. */
+/** Belge türü: e-Fatura, e-Arşiv, yazar kasa fişi, noter makbuzu ya da e-SMM. */
 export function docTypeLabel(scenario?: string): string {
   if (scenario === 'OKCFIS') return 'Yazar kasa fişi'
   if (scenario === NOTARY_SCENARIO) return 'Noter makbuzu'
+  if (scenario === SMM_SCENARIO) return 'e-SMM'
   if (scenario === 'EARSIVFATURA') return 'e-Arşiv'
   return 'e-Fatura'
 }
@@ -113,6 +116,7 @@ export function buildExportPayload(rows: Row[], db: Db, filterDescription: strin
         otherTaxes: r.inv.otherTaxes ?? 0,
         taxInclusive: r.inv.taxInclusive,
         withholding: r.inv.withholding ?? 0,
+        incomeTaxWithholding: r.inv.incomeTaxWithholding ?? 0,
         payable: r.inv.payable,
         source: SOURCE_LABEL[r.inv.source.kind],
         issues: r.inv.issues

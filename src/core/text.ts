@@ -47,3 +47,11 @@ export function foldTr(s: string): string {
 export function collapseSpaces(s: string): string {
   return s.replace(/\s+/g, ' ').trim()
 }
+
+/** XML baytlarını metne çevirir (bildirimdeki ISO-8859-9 / windows-1254 tanınır, gerisi UTF-8). */
+export function decodeXml(bytes: Uint8Array): string {
+  const head = new TextDecoder('ascii').decode(bytes.slice(0, 200))
+  const enc = /encoding=["']([^"']+)["']/i.exec(head)?.[1]?.toLowerCase()
+  const label = enc && /8859-9|1254|latin5/.test(enc) ? 'windows-1254' : 'utf-8'
+  return new TextDecoder(label).decode(bytes)
+}

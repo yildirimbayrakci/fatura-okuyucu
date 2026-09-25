@@ -27,7 +27,7 @@ export type QrParseResult =
   | { ok: true; data: QrInvoiceData }
   | { ok: false; reason: string }
 
-function normalizeKey(key: string): string {
+export function normalizeKey(key: string): string {
   return key
     .trim()
     .replace(/[İIı]/g, 'i')
@@ -56,7 +56,7 @@ function lenientPairs(s: string): Record<string, string> {
   return out
 }
 
-function extractPairs(raw: string): Record<string, string> | undefined {
+export function extractPairs(raw: string): Record<string, string> | undefined {
   const s = raw.replace(/^﻿/, '').trim()
   const start = s.indexOf('{')
   const end = s.lastIndexOf('}')
@@ -74,7 +74,7 @@ function extractPairs(raw: string): Record<string, string> | undefined {
   }
 }
 
-function normalizeDate(s: string): string | undefined {
+export function normalizeDate(s: string): string | undefined {
   const t = s.trim()
   let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(t)
   if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`

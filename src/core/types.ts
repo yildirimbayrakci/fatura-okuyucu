@@ -94,6 +94,8 @@ export interface Invoice {
   payable: number
   /** Tevkif edilen KDV. */
   withholding?: number
+  /** Gelir/kurumlar vergisi stopajı (e-SMM'de "G.V. Stopaj"); ödenecek tutardan düşülür, KDV ile ilgisi yoktur. */
+  incomeTaxWithholding?: number
   /** KDV dışındaki vergi/fonlar (ör. elektrik tüketim vergisi). */
   otherTaxes?: number
   /** Ödenecek tutardaki küsurat yuvarlaması. */

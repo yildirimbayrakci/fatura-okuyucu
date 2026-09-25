@@ -26,6 +26,7 @@ export const TYPE_LABEL: Record<string, string> = {
   SATIS: 'Normal',
   FIS: 'Fiş',
   MAKBUZ: 'Makbuz',
+  SMM: 'Serbest meslek',
   IADE: 'İade',
   TEVKIFAT: 'Tevkifat',
   TEVKIFATIADE: 'Tevkifat İade',
@@ -40,6 +41,7 @@ export const TYPE_LABEL: Record<string, string> = {
 export const SCENARIO_LABEL: Record<string, string> = {
   OKCFIS: 'Yazar kasa',
   NOTERMAKBUZ: 'Noter makbuzu',
+  ESMM: 'e-SMM',
   TEMELFATURA: 'Temel',
   TICARIFATURA: 'Ticari',
   EARSIVFATURA: 'e-Arşiv',

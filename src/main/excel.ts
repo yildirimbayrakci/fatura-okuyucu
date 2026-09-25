@@ -63,6 +63,7 @@ function addInvoicesSheet(wb: ExcelJS.Workbook, p: ExportPayload) {
     { header: 'Diğer Vergiler', key: 'otherTaxes', width: 12, money: true, sum: true },
     { header: 'Vergiler Dahil', key: 'taxInclusive', width: 15, money: true, sum: true },
     { header: 'Tevkifat', key: 'withholding', width: 12, money: true, sum: true },
+    { header: 'G.V. Stopajı', key: 'incomeTaxWithholding', width: 12, money: true, sum: true },
     { header: 'Ödenecek', key: 'payable', width: 15, money: true, sum: true },
     { header: 'Kaynak', key: 'source', width: 10 },
     { header: 'Uyarılar', key: 'issues', width: 40 },

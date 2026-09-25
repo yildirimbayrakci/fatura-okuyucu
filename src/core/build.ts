@@ -1,6 +1,6 @@
 // Karekod / metin / XML verilerinden Invoice nesnesi üretme ve tutarlılık kontrolleri.
 
-import { NOTARY_SCENARIO } from './docTypes'
+import { NOTARY_SCENARIO, SMM_SCENARIO } from './docTypes'
 import { isStandardInvoiceNo, isValidEttn, isValidTaxId } from './ids'
 import { formatRate, formatTr, round2 } from './money'
 import { partyNameForId, type TextInvoiceData } from './pdfText'
@@ -43,8 +43,12 @@ export function finalizeInvoice(inv: Invoice): Invoice {
     }
   }
 
+  // Stopaj normalde vergiler dahil tutardan sonra düşülür; bazı XML'lerde vergiler dahil tutara zaten düşülmüş gelebilir.
+  const stopaj = inv.incomeTaxWithholding ?? 0
+  const stopajInInclusive = stopaj > 0 && !!inv.taxInclusive && Math.abs(round2(inv.taxInclusive - net - vatSum + stopaj)) <= TOL
+
   // Vergiler dahil tutar = net + KDV + diğer vergiler
-  if (inv.otherTaxes === undefined && inv.taxInclusive) {
+  if (inv.otherTaxes === undefined && inv.taxInclusive && !stopajInInclusive) {
     const other = round2(inv.taxInclusive - net - vatSum)
     if (other > TOL) {
       inv.otherTaxes = other
@@ -62,9 +66,9 @@ export function finalizeInvoice(inv: Invoice): Invoice {
     }
   }
 
-  // Ödenecek = vergiler dahil - tevkifat (+/- yuvarlama)
+  // Ödenecek = vergiler dahil - KDV tevkifatı - stopaj (+/- yuvarlama)
   if (inv.taxInclusive && inv.payable) {
-    const diff = round2(inv.taxInclusive - inv.payable)
+    const diff = round2(inv.taxInclusive - inv.payable - (stopajInInclusive ? 0 : stopaj))
     const isWithholdingType = /TEVKIFAT/.test(inv.type ?? '')
     if (inv.withholding === undefined && isWithholdingType && diff > TOL) inv.withholding = diff
     const residual = round2(diff - (inv.withholding ?? 0))
@@ -77,7 +81,9 @@ export function finalizeInvoice(inv: Invoice): Invoice {
       }
     }
   }
-  if (inv.withholding && !/TEVKIFAT/.test(inv.type ?? '')) add('info', `Tevkifat var (${formatTr(inv.withholding)}) ama fatura tipi ${inv.type ?? '?'}`)
+  // e-SMM'de KDV tevkifatı ayrı bir belge tipi gerektirmez
+  if (inv.withholding && !/TEVKIFAT/.test(inv.type ?? '') && inv.scenario !== SMM_SCENARIO)
+    add('info', `Tevkifat var (${formatTr(inv.withholding)}) ama fatura tipi ${inv.type ?? '?'}`)
 
   inv.issues = issues
   return inv
@@ -204,6 +210,7 @@ export function invoiceFromUbl(u: UblInvoiceData, source: InvoiceSource): Invoic
     taxInclusive: u.taxInclusive,
     payable: u.payable,
     withholding: u.withholding,
+    incomeTaxWithholding: u.incomeTaxWithholding,
     otherTaxes: u.otherTaxes,
     lines: u.lines,
     itemsText: u.lines.map((l) => l.name).join(' | ') || undefined,
