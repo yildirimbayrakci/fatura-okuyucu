@@ -130,8 +130,9 @@ form fill, downloads a UBL and checks it was imported for the right client (`sum
   *Public*). Fix: remove Aphos block rules + inbound TCP 47800-47810 from `LocalSubnet`, all profiles.
 - **Never write into Documents / Desktop / Pictures.** Windows' Controlled Folder Access (on on the dev PC) and antivirus ransomware
   shields block the unsigned app there (Defender event 1123), and the portable exe's path changes every build so it can't be
-  allow-listed. Incoming files go to `%USERPROFILE%\Aphos\{Telefondan,Portaldan} Gelenler` (`incomingRoot()` in `index.ts`); save
-  dialogs default to Downloads; `writeGuarded` turns EPERM/EACCES into a readable message.
+  allow-listed. Everything Aphos writes goes to `%USERPROFILE%\Aphos` (`incomingRoot()` in `index.ts`): `Telefondan Gelenler`,
+  `Portaldan Gelenler`, and the save dialogs' defaults `Raporlar` (Excel) / `Yedekler` (JSON backup); `writeGuarded` turns
+  EPERM/EACCES into a readable message.
 - Smart App Control (Windows 11) can block `npm run dist` (it runs the unsigned installer) and Electron's `dxcompiler.dll`; rerun dist,
   and pass `--disable-gpu` to the screenshot self-test.
 - `electron-builder.yml` keeps appId `tr.local.faturaokuyucu` so installs upgrade the old "Fatura Okuyucu" in place.

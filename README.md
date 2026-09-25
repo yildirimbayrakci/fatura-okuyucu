@@ -25,7 +25,8 @@ Everything runs offline on this PC; no server, no paid service, no data leaves t
   opens a page, picks the client, takes or picks photos and sends them. Photos are shrunk to JPEG on the phone and saved under
   `%USERPROFILE%\Aphos\Telefondan Gelenler\<client>\<date>\`; each one is read automatically in the background. (Not in Documents:
   Windows' ransomware protection, *Controlled Folder Access*, and most antivirus shields block unsigned apps from writing there; this
-  folder is also not synced to OneDrive. *Ayarlar › Veri › Gelen belgeler klasörü* opens it.)
+  folder is also not synced to OneDrive. Excel reports and backups are suggested in its `Raporlar` / `Yedekler` subfolders;
+  *Ayarlar › Veri › Aphos klasörünü aç* opens it.)
 - A photo taken with **Fotoğraf çek** opens a crop screen first: drag the corners (or the frame) around the receipts, **Döndür** turns it
   90°, then **Gönder** or **Yeniden çek**. Cropping happens at full resolution before the photo is shrunk, so the receipt keeps more detail
   for OCR. Photos picked with **Galeriden seç** land in a *Seçilen fotoğraflar* tray: **Hepsini gönder** sends them at once, and any

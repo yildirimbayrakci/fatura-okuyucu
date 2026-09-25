@@ -102,11 +102,18 @@ let mainWindow: BrowserWindow | null = null
 const uiPrefsPath = () => join(app.getPath('userData'), 'arayuz.json')
 
 /**
- * Gelen belgeler (telefon, portal) kullanıcı klasöründeki "Aphos" altına yazılır, Belgeler/Masaüstü'ne değil: Windows'un
- * "Denetimli klasör erişimi" (fidye yazılımı koruması) ve çoğu antivirüs imzasız uygulamaların oraya yazmasını engeller.
- * Bu klasör OneDrive ile de eşitlenmez (mükellef belgeleri buluta gitmez).
+ * Aphos klasörü (kullanıcı klasörü\Aphos): gelen belgeler (telefon, portal), Excel raporları ve yedekler burada, Belgeler/Masaüstü'nde
+ * değil: Windows'un "Denetimli klasör erişimi" (fidye yazılımı koruması) ve çoğu antivirüs imzasız uygulamaların oraya yazmasını
+ * engeller. Bu klasör OneDrive ile de eşitlenmez (mükellef belgeleri buluta gitmez).
  */
 const incomingRoot = () => join(app.getPath('home'), 'Aphos')
+
+/** Kaydetme penceresinin önerdiği yol: Aphos klasöründeki alt klasör (yoksa oluşturulur). Kullanıcı başka yer seçebilir. */
+async function saveDefault(sub: 'Raporlar' | 'Yedekler', name: string): Promise<string> {
+  const dir = join(incomingRoot(), sub)
+  await mkdir(dir, { recursive: true }).catch(() => undefined)
+  return join(dir, name)
+}
 
 /** Yazma izni hatasını anlaşılır hale getirir (kullanıcının seçtiği korumalı bir klasör olabilir). */
 async function writeGuarded(path: string, write: () => Promise<unknown>): Promise<void> {
@@ -116,7 +123,7 @@ async function writeGuarded(path: string, write: () => Promise<unknown>): Promis
     const code = (err as NodeJS.ErrnoException).code
     if (code === 'EPERM' || code === 'EACCES') {
       throw new Error(
-        `Windows bu klasöre yazmayı engelledi (${dirname(path)}). Fidye yazılımı koruması (Denetimli klasör erişimi) ya da antivirüs olabilir; İndirilenler gibi başka bir klasör seçin.`,
+        `Windows bu klasöre yazmayı engelledi (${dirname(path)}). Fidye yazılımı koruması (Denetimli klasör erişimi) ya da antivirüs olabilir; önerilen Aphos klasörüne ya da İndirilenler'e kaydedin.`,
       )
     }
     throw err
@@ -213,7 +220,7 @@ function registerIpc() {
     if (!path) {
       const r = await dialog.showSaveDialog(mainWindow!, {
         title: 'Excel raporunu kaydet',
-        defaultPath: join(app.getPath('downloads'), suggestedName),
+        defaultPath: await saveDefault('Raporlar', suggestedName),
         filters: [{ name: 'Excel', extensions: ['xlsx'] }],
       })
       if (r.canceled || !r.filePath) return null
@@ -228,7 +235,7 @@ function registerIpc() {
     if (!path) {
       const r = await dialog.showSaveDialog(mainWindow!, {
         title: 'Dönem raporunu kaydet',
-        defaultPath: join(app.getPath('downloads'), suggestedName),
+        defaultPath: await saveDefault('Raporlar', suggestedName),
         filters: [{ name: 'Excel', extensions: ['xlsx'] }],
       })
       if (r.canceled || !r.filePath) return null
@@ -277,7 +284,7 @@ function registerIpc() {
     const stamp = new Date().toISOString().slice(0, 10)
     const r = await dialog.showSaveDialog(mainWindow!, {
       title: 'Yedeği kaydet',
-      defaultPath: join(app.getPath('downloads'), `fatura-yedek-${stamp}.json`),
+      defaultPath: await saveDefault('Yedekler', `fatura-yedek-${stamp}.json`),
       filters: [{ name: 'JSON', extensions: ['json'] }],
     })
     if (r.canceled || !r.filePath) return null
