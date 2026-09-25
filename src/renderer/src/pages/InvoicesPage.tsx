@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { clientIndex } from '../../../core/categorize'
 import { newId } from '../../../core/db'
-import { isNotary, isSmm } from '../../../core/docTypes'
+import { isNotary, isReviewed, isSmm, isVehicle } from '../../../core/docTypes'
 import { summarizeBatch } from '../../../core/importBatch'
 import { buildExportPayload } from '../../../core/exportPayload'
 import { findRow, suggestClients, totalsOf, type Row } from '../../../core/report'
@@ -209,7 +209,9 @@ export function InvoicesPage({
   const totalsOut = useMemo(() => totalsOf(filtered.filter((r) => r.direction === 'out')), [filtered])
   const uncategorized = filtered.filter((r) => r.categoryId === null).length
   const withIssues = filtered.filter((r) => r.inv.issues.some((i) => i.level === 'warn') || r.late).length
-  const unreviewed = filtered.filter(needsReview).length
+  const unreviewedRows = filtered.filter(needsReview)
+  const unreviewed = unreviewedRows.length
+  const unreviewedContracts = unreviewedRows.filter((r) => isVehicle(r.inv)).length
   const lateRows = filtered.filter((r) => r.late)
   const unassigned = useMemo(() => rows.filter((r) => !r.clientId && r.status !== 'excluded').length, [rows])
   const suggestions = useMemo(() => suggestClients(db, 3), [db])
@@ -247,8 +249,13 @@ export function InvoicesPage({
     const parts: string[] = [contextLabel]
     if (filters.status !== 'all') parts.push(`Durum: ${STATUS_LABEL[filters.status]}`)
     if (filters.direction !== 'all') parts.push(DIR_SHORT[filters.direction])
-    if (filters.docType !== 'all') parts.push({ fatura: 'Yalnız faturalar', fis: 'Yalnız fişler', noter: 'Yalnız noter makbuzları', smm: 'Yalnız e-SMM' }[filters.docType])
-    if (filters.onlyUnreviewed) parts.push('Kontrol bekleyen fişler')
+    if (filters.docType !== 'all')
+      parts.push(
+        { fatura: 'Yalnız faturalar', fis: 'Yalnız fişler', noter: 'Yalnız noter makbuzları', smm: 'Yalnız e-SMM', arac: 'Yalnız araç satış sözleşmeleri' }[
+          filters.docType
+        ],
+      )
+    if (filters.onlyUnreviewed) parts.push(filters.docType === 'arac' ? 'Kontrol bekleyen sözleşmeler' : filters.docType === 'fis' ? 'Kontrol bekleyen fişler' : 'Kontrol bekleyen fiş / sözleşmeler')
     if (filters.category !== 'all')
       parts.push(`Kategori: ${filters.category === 'none' ? 'Kategorisiz' : db.categories.find((c) => c.id === filters.category)?.name}`)
     if (filters.search) parts.push(`Arama: "${filters.search}"`)
@@ -574,6 +581,7 @@ export function InvoicesPage({
             <option value="fis">Yalnız fişler</option>
             <option value="noter">Yalnız noter makbuzları</option>
             <option value="smm">Yalnız e-SMM (serbest meslek makbuzu)</option>
+            <option value="arac">Yalnız araç satış sözleşmeleri</option>
           </select>
           <select value={filters.period} onChange={(e) => set({ period: e.target.value })} aria-label="Dönem">
             <option value="all">Tüm dönemler</option>
@@ -710,8 +718,12 @@ export function InvoicesPage({
                 <strong>{withIssues}</strong> uyarılı
               </button>
               {unreviewed > 0 && (
-                <button type="button" className="chip-btn chip-review" onClick={() => set({ onlyUnreviewed: true, docType: 'fis' })}>
-                  <strong>{unreviewed}</strong> fiş kontrol bekliyor
+                <button
+                  type="button"
+                  className="chip-btn chip-review"
+                  onClick={() => set({ onlyUnreviewed: true, docType: !unreviewedContracts ? 'fis' : unreviewedContracts === unreviewed ? 'arac' : 'all' })}
+                >
+                  <strong>{unreviewed}</strong> {!unreviewedContracts ? 'fiş' : unreviewedContracts === unreviewed ? 'sözleşme' : 'fiş / sözleşme'} kontrol bekliyor
                 </button>
               )}
             </div>
@@ -742,7 +754,13 @@ export function InvoicesPage({
             <tbody>
               {visible.map((r) => {
                 const warn = r.inv.issues.find((i) => i.level === 'warn')
-                const t = isNotary(r.inv) ? 'Noter makbuzu' : isSmm(r.inv) ? 'e-SMM' : r.inv.type && r.inv.type !== 'SATIS' && r.inv.type !== 'FIS' ? typeLabel(r.inv.type) : ''
+                const t = isNotary(r.inv)
+                  ? 'Noter makbuzu'
+                  : isSmm(r.inv)
+                    ? 'e-SMM'
+                    : isVehicle(r.inv)
+                      ? 'Araç satış sözleşmesi'
+                      : r.inv.type && r.inv.type !== 'SATIS' && r.inv.type !== 'FIS' ? typeLabel(r.inv.type) : ''
                 return (
                   <tr
                     key={r.key}
@@ -773,10 +791,10 @@ export function InvoicesPage({
                       <div className="mono">{r.inv.no}</div>
                       <div
                         className={`src-tag src-${r.inv.source.kind} ${needsReview(r) ? 'src-review' : ''}`}
-                        title={isReceipt(r.inv) ? (r.inv.receipt?.reviewed ? 'Onaylandı' : 'Kontrol bekliyor') : undefined}
+                        title={isReceipt(r.inv) || isVehicle(r.inv) ? (isReviewed(r.inv) ? 'Onaylandı' : 'Kontrol bekliyor') : undefined}
                       >
                         {SOURCE_SHORT[r.inv.source.kind]}
-                        {isReceipt(r.inv) && (r.inv.receipt?.reviewed ? ' ✓' : ' ?')}
+                        {(isReceipt(r.inv) || isVehicle(r.inv)) && (isReviewed(r.inv) ? ' ✓' : ' ?')}
                         {t && <span className="type-tag"> · {t}</span>}
                         {batch && !batchNew.has(r.inv.key) && <span className="type-tag"> · zaten kayıtlıydı</span>}
                       </div>

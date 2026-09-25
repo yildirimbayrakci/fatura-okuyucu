@@ -49,6 +49,11 @@ export function runOcrRegions(path: string, regions: CropRect[], enhance = true)
   return request<OcrResult[][]>({ kind: 'regions', path, regions, enhance })
 }
 
+/** Bölgedeki mavi mürekkep (araç satış sözleşmesinin belge no damgası), tam çözünürlükten. */
+export function runOcrStamp(path: string, region: CropRect): Promise<OcrResult> {
+  return request<OcrResult>({ kind: 'stamp', path, regions: [region] })
+}
+
 export function stopOcr() {
   child?.kill()
   child = undefined

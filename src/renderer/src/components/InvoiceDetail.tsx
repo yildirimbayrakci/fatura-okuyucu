@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import { isSmm } from '../../../core/docTypes'
+import { isSmm, isVehicle } from '../../../core/docTypes'
 import { formatRate } from '../../../core/money'
 import type { Row } from '../../../core/report'
 import { api } from '../api'
@@ -9,6 +9,7 @@ import { IconExternal, IconFolder, IconInfo, IconTrash, IconWarn, IconX } from '
 import { useStore } from '../store'
 import { DocViewer, useElementWidth } from './DocViewer'
 import { PhotoCrop, ReceiptEditor } from './ReceiptPanel'
+import { VehicleEditor } from './VehiclePanel'
 import { Badge, Button, CopyBtn, Segmented, StatusPill } from './ui'
 import { WorkPanel } from './WorkPanel'
 
@@ -124,6 +125,7 @@ export function InvoiceDetail({
   const isPhoto = inv.source.kind === 'photo'
   const isFis = inv.scenario === 'OKCFIS'
   const smm = isSmm(inv)
+  const vehicle = isVehicle(inv)
 
   return (
     <aside ref={asideRef} className={`drawer ${split ? 'drawer-split' : ''}`} aria-label="Fatura ayrıntısı">
@@ -176,8 +178,10 @@ export function InvoiceDetail({
       {showDetails && (
       <div className="drawer-body">
         {isPdf && !split && <PdfPreview path={inv.source.file} page={inv.source.pages?.[0] ?? 1} onOpen={() => setTab('belge')} />}
-        {isPhoto && <PhotoCrop path={inv.source.file} region={inv.source.region} />}
+        {/* Sözleşmede fotoğrafın tamamı belgedir; görüntüleyicide (Belge sekmesi) gösterilir */}
+        {isPhoto && !vehicle && <PhotoCrop path={inv.source.file} region={inv.source.region} />}
         {isFis && <ReceiptEditor inv={inv} />}
+        {vehicle && <VehicleEditor inv={inv} />}
 
         {warns.length > 0 && (
           <div className="issues issues-warn">
@@ -245,7 +249,15 @@ export function InvoiceDetail({
               </div>
             </>
           )}
-          {!isFis && (
+          {vehicle && (
+            <div className="kv-row">
+              <span>Plaka</span>
+              <span className="mono">
+                {inv.vehicle?.plate ?? '-'} {inv.vehicle?.plate && <CopyBtn text={inv.vehicle.plate} label="Plaka" />}
+              </span>
+            </div>
+          )}
+          {!isFis && !vehicle && (
             <div className="kv-row">
               <span>ETTN</span>
               <span className="mono small">
@@ -294,7 +306,7 @@ export function InvoiceDetail({
           </table>
           <div className="totals">
             <div>
-              <span>{smm ? 'Brüt ücret' : 'Mal / hizmet tutarı'}</span>
+              <span>{smm ? 'Brüt ücret' : vehicle ? 'Satış bedeli' : 'Mal / hizmet tutarı'}</span>
               <span>{money(inv.lineTotal)}</span>
             </div>
             {!!inv.discountTotal && (
@@ -342,7 +354,7 @@ export function InvoiceDetail({
               </div>
             )}
             <div className="strong big">
-              <span>{smm ? 'Net tahsilat' : 'Ödenecek'}</span>
+              <span>{smm ? 'Net tahsilat' : vehicle ? 'Satış bedeli (KDV yok)' : 'Ödenecek'}</span>
               <span>
                 {money(inv.payable)} <CopyBtn text={plainAmount(inv.payable)} label="Ödenecek" />
               </span>

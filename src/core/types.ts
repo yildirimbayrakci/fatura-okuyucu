@@ -1,7 +1,7 @@
 // Ortak veri modeli. Renderer, main ve testler bu tipleri paylaşır.
 
 export type Direction = 'in' | 'out' | 'unknown'
-/** qr/text/xml: e-Fatura/e-Arşiv; photo: fotoğraftan OCR ile okunmuş yazar kasa fişi. */
+/** qr/text/xml: e-Fatura/e-Arşiv; photo: fotoğraftan OCR ile okunmuş yazar kasa fişi ya da araç satış sözleşmesi. */
 export type SourceKind = 'qr' | 'text' | 'xml' | 'photo'
 
 /** Fotoğraftaki bölge (özgün fotoğraf pikselleri). */
@@ -28,6 +28,17 @@ export interface ReceiptInfo {
   /** Fotoğraftaki ham satırlar (kontrol için). */
   rows?: string[]
 }
+/** Fotoğraftan okunan araç satış sözleşmesine özgü bilgiler (belge no = damgadaki 5 haneli numara, Invoice.no). */
+export interface VehicleInfo {
+  plate?: string
+  /** OCR kontrollerinden geçme oranı (0..1). */
+  confidence: number
+  /** Kullanıcı alanları kontrol edip onayladı. */
+  reviewed?: boolean
+  /** Fotoğraftaki ham satırlar (kontrol için). */
+  rows?: string[]
+}
+
 export type IssueLevel = 'info' | 'warn'
 
 export interface Issue {
@@ -111,6 +122,8 @@ export interface Invoice {
   note?: string
   /** Yazar kasa fişi ise fişe özgü bilgiler. */
   receipt?: ReceiptInfo
+  /** Araç satış sözleşmesi ise sözleşmeye özgü bilgiler. */
+  vehicle?: VehicleInfo
   /**
    * Kullanıcının / içe aktarmanın seçtiği mükellef. Fişlerde alıcı yazmadığı için asıl atama budur;
    * faturalarda yalnızca VKN/TCKN hiçbir mükellefle eşleşmezse kullanılır.

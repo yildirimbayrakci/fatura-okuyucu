@@ -11,6 +11,7 @@ import { PdfDocument } from '../../../core/pdfium'
 import { readPdf, type PdfEngine } from '../../../core/pdfPipeline'
 import { invoicesFromPhoto, type PhotoCode } from '../../../core/receipt/photo'
 import { invoicesFromSmmXml, isSmmXml } from '../../../core/smm'
+import { isVehicleContract } from '../../../core/vehicle'
 import { decodeXml } from '../../../core/text'
 import type { Invoice } from '../../../core/types'
 import { parseUblXml } from '../../../core/ubl'
@@ -206,12 +207,15 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
   } else if (msg.type === 'photo') {
     try {
       let codes: PhotoCode[] = []
-      try {
-        codes = await photoCodes(msg.bytes)
-      } catch {
-        // Tarayıcının çözemediği biçim (ör. HEIC): karekodsuz devam
+      // Araç satış sözleşmesinde karekod yok: büyük fotoğrafta boşuna aranmasın
+      if (!isVehicleContract(msg.ocr.lines)) {
+        try {
+          codes = await photoCodes(msg.bytes)
+        } catch {
+          // Tarayıcının çözemediği biçim (ör. HEIC): karekodsuz devam
+        }
       }
-      const r = invoicesFromPhoto(msg.ocr, codes, { file: msg.path, fileName: msg.fileName }, msg.importedAt, msg.refine)
+      const r = invoicesFromPhoto(msg.ocr, codes, { file: msg.path, fileName: msg.fileName }, msg.importedAt, msg.refine, msg.stamp)
       post({ type: 'processed', id: msg.id, ...r })
     } catch (err) {
       post({ type: 'processed', id: msg.id, invoices: [], problems: [], error: (err as Error).message || String(err) })

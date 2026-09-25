@@ -275,6 +275,32 @@ export function App() {
           setSelectedKey(null)
           setFilters(DEFAULT_FILTERS)
         }
+        // Araç satış sözleşmesi: fotoğraftan okunan alanlar (damga belge no dahil) ve düzenleme formu
+        const vehicleRows = storeRef.current.rows.filter((r) => docKind(r.inv) === 'arac')
+        if (vehicleRows.length) {
+          setFilters({ ...DEFAULT_FILTERS, docType: 'arac' })
+          setSelectedKey(vehicleRows[0].key)
+          await sleep(2000)
+          await api.selfTestShot('04e-arac-sozlesmesi')
+          summary.vehicle = {
+            count: vehicleRows.length,
+            listed: document.querySelectorAll('.grid tbody tr').length,
+            editorInputs: document.querySelectorAll('.drawer .receipt-editor input').length,
+            docs: vehicleRows.map((r) => ({
+              file: r.inv.source.fileName,
+              date: r.inv.date,
+              no: r.inv.no,
+              plate: r.inv.vehicle?.plate,
+              price: r.inv.payable,
+              seller: r.inv.seller.id,
+              buyer: r.inv.buyer.id,
+              confidence: r.inv.vehicle?.confidence,
+              warns: r.inv.issues.filter((i) => i.level === 'warn').map((i) => i.msg),
+            })),
+          }
+          setSelectedKey(null)
+          setFilters(DEFAULT_FILTERS)
+        }
         if (first) {
           setSelectedKey(first.key)
           await sleep(300)

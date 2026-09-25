@@ -1,4 +1,5 @@
-// Dosya içe aktarma akışı: yolları aç -> (mükellef seçilmemişse sor) -> oku -> (fotoğrafsa OCR) -> worker'da işle ->
+// Dosya içe aktarma akışı: yolları aç -> (mükellef seçilmemişse sor) -> oku -> (fotoğrafsa OCR; araç satış sözleşmesiyse
+// ayrıca belge no damgasının mavi mürekkep okuması) -> worker'da işle ->
 // veritabanına birleştir -> "Son yükleme" partisi olarak göster.
 // Telefondan / portaldan gelenler "sessiz" modda (pencere açmadan) sıraya alınıp işlenir; bildirimdeki "Göster" partiyi açar.
 
@@ -8,6 +9,7 @@ import { addBatch, type BatchOrigin, type ImportBatch } from '../../core/importB
 import { parseReceiptsFromOcr } from '../../core/receipt'
 import { regionsToRefine } from '../../core/receipt/refine'
 import type { Invoice } from '../../core/types'
+import { isVehicleContract, stampRegion } from '../../core/vehicle'
 import { api } from './api'
 import { ClientPickDialog } from './components/ClientPickDialog'
 import { processFile, processPhoto } from './engine/client'
@@ -98,17 +100,32 @@ export function ImporterProvider({ children }: { children: ReactNode }) {
           let r
           if (isPhoto) {
             const ocr = await api.ocrImage(path)
-            // İkinci okuma (Ayarlar › Fiş okuma): zor okunan fişler tam çözünürlükten büyük boyutta yeniden okunur.
-            const regions = regionsToRefine(parseReceiptsFromOcr(ocr.lines), getDb().settings.receiptOcr ?? 'fast')
-            let refine
-            reread = regions.length
-            if (regions.length) {
-              setState((prev) => (prev ? { ...prev, phase: `${regions.length} fiş büyük boyutta yeniden okunuyor…` } : prev))
-              const variants = await api.ocrRegions(path, regions)
-              refine = regions.map((region, i) => ({ region, variants: variants[i] ?? [] }))
+            if (isVehicleContract(ocr.lines)) {
+              // Araç satış sözleşmesi: belge no mavi damgadadır; damga bölgesinde yalnız mavi mürekkep okunur.
+              const region = stampRegion(ocr)
+              let stamp
+              if (region) {
+                setState((prev) => (prev ? { ...prev, phase: 'Araç satış sözleşmesi: belge no damgası okunuyor…' } : prev))
+                try {
+                  stamp = (await api.ocrStamp(path, region)).lines
+                } catch {
+                  // Damga okunamazsa ilk okumadaki satırlarla devam
+                }
+              }
+              r = await processPhoto(path, fileName, await api.readFile(path), ocr, undefined, stamp)
+            } else {
+              // İkinci okuma (Ayarlar › Fiş okuma): zor okunan fişler tam çözünürlükten büyük boyutta yeniden okunur.
+              const regions = regionsToRefine(parseReceiptsFromOcr(ocr.lines), getDb().settings.receiptOcr ?? 'fast')
+              let refine
+              reread = regions.length
+              if (regions.length) {
+                setState((prev) => (prev ? { ...prev, phase: `${regions.length} fiş büyük boyutta yeniden okunuyor…` } : prev))
+                const variants = await api.ocrRegions(path, regions)
+                refine = regions.map((region, i) => ({ region, variants: variants[i] ?? [] }))
+              }
+              setState((prev) => (prev ? { ...prev, phase: 'Fişler ayrıştırılıyor…' } : prev))
+              r = await processPhoto(path, fileName, await api.readFile(path), ocr, refine)
             }
-            setState((prev) => (prev ? { ...prev, phase: 'Fişler ayrıştırılıyor…' } : prev))
-            r = await processPhoto(path, fileName, await api.readFile(path), ocr, refine)
           } else {
             r = await processFile(path, fileName, await api.readFile(path), (page, total) =>
               setState((prev) => (prev ? { ...prev, page: { page, total } } : prev)),

@@ -1,13 +1,15 @@
 // OCR servisi: Electron "utility process" içinde çalışır (arayüz ve ana süreç donmasın).
 // PaddleOCR modelleri ilk istekte yüklenir; istekler sırayla işlenir.
 // file: tüm fotoğrafı okur. regions: fiş bölgelerini tam çözünürlükten büyük boyutta yeniden okur (ikinci okuma).
+// stamp: bölgedeki yalnız mavi mürekkebi okur (araç satış sözleşmesinin belge no damgası).
 
 import { loadImage, PaddleOcr, type CropRect } from '../ocr/paddle'
 import { ocrRegions } from '../ocr/refineRegions'
+import { recognizeBlue } from '../ocr/stamp'
 
 interface OcrRequest {
   id: number
-  kind?: 'file' | 'regions'
+  kind?: 'file' | 'regions' | 'stamp'
   path: string
   modelDir: string
   regions?: CropRect[]
@@ -27,6 +29,10 @@ process.parentPort.on('message', (e) => {
       if (msg.kind === 'regions') {
         const full = (await loadImage(msg.path, 100_000)).img
         result = await ocrRegions(ocr, full, msg.regions ?? [], { enhance: msg.enhance })
+      } else if (msg.kind === 'stamp') {
+        const region = msg.regions?.[0]
+        if (!region) throw new Error('Damga bölgesi verilmedi')
+        result = await recognizeBlue(ocr, (await loadImage(msg.path, 100_000)).img, region)
       } else {
         result = await ocr.recognizeFile(msg.path)
       }

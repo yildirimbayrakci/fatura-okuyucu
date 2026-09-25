@@ -114,6 +114,7 @@ export function mobilePageHtml(uploadPath: string, clients: PhoneClient[] = [], 
       <li>Telefonu fişlere paralel tutun, gölge düşürmeyin, flaş parlamasından kaçının.</li>
       <li>Bir fotoğrafta birden çok fiş olabilir; yazılar okunacak kadar net olmalı.</li>
       <li>Karekodlu fişlerde karekod da görünsün.</li>
+      <li>Araç satış sözleşmesinde sayfanın tamamı görünsün (sağ üstteki mavi belge no damgası dahil); her fotoğrafa bir sözleşme.</li>
     </ul>
   </div>
 </main>

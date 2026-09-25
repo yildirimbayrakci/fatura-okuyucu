@@ -1,8 +1,7 @@
 // Belge listesi filtreleri (mükellef ağacı, sekmeler ve filtre çubuğu aynı durumu paylaşır).
 
-import { docKind, type DocKind } from '../../core/docTypes'
+import { awaitsReview, docKind, type DocKind } from '../../core/docTypes'
 import type { Row } from '../../core/report'
-import { isReceipt } from '../../core/receipt/toInvoice'
 import { foldTr } from '../../core/text'
 import type { Client, Direction, DocStatus } from '../../core/types'
 
@@ -36,7 +35,8 @@ export const DEFAULT_FILTERS: InvoiceFilters = {
   batch: null,
 }
 
-export const needsReview = (r: Row) => isReceipt(r.inv) && !r.inv.receipt?.reviewed
+/** Fotoğraftan okunmuş, onay bekleyen fiş / araç satış sözleşmesi. */
+export const needsReview = (r: Row) => awaitsReview(r.inv)
 
 export function matchesPeriod(r: Row, period: string): boolean {
   if (period === 'all') return true

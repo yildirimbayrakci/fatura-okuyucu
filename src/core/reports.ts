@@ -1,6 +1,7 @@
 // Mükellef + dönem raporları: KDV özeti, Ba/Bs listesi, satış faturası numara boşlukları, dönem kontrol listesi.
 // Beyanname hazırlığına yardım içindir; resmi form üretmez.
 
+import { isVehicle } from './docTypes'
 import { isStandardInvoiceNo } from './ids'
 import { round2 } from './money'
 import { isReceipt } from './receipt/toInvoice'
@@ -223,6 +224,8 @@ export interface PeriodChecklist {
   uncategorized: number
   warnings: number
   unreviewedReceipts: number
+  /** Onay bekleyen araç satış sözleşmeleri (fotoğraftan okunan) */
+  unreviewedContracts: number
   foreign: number
 }
 
@@ -235,6 +238,7 @@ export function periodChecklist(rows: Row[]): PeriodChecklist {
     uncategorized: rows.filter((r) => r.categoryId === null).length,
     warnings: rows.filter((r) => r.inv.issues.some((i) => i.level === 'warn')).length,
     unreviewedReceipts: rows.filter((r) => isReceipt(r.inv) && !r.inv.receipt?.reviewed).length,
+    unreviewedContracts: rows.filter((r) => isVehicle(r.inv) && !r.inv.vehicle?.reviewed).length,
     foreign: rows.filter((r) => !isTry(r)).length,
   }
 }

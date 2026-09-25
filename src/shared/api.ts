@@ -77,6 +77,8 @@ export interface AppApi {
   ocrImage(path: string): Promise<OcrResult>
   /** Fiş bölgelerini tam çözünürlükten büyük boyutta (gerekirse iyileştirerek) yeniden okur. */
   ocrRegions(path: string, regions: { x: number; y: number; w: number; h: number }[]): Promise<OcrResult[][]>
+  /** Bölgedeki yalnız mavi mürekkebi okur (araç satış sözleşmesinin belge no damgası). */
+  ocrStamp(path: string, region: { x: number; y: number; w: number; h: number }): Promise<OcrResult>
   /** Sunucuyu başlatır (çalışıyorsa mükellef listesini günceller). */
   phoneStart(clients: PhoneClient[], defaultClientId?: string, opts?: { maxSide?: number }): Promise<PhoneServerInfo>
   phoneStop(): Promise<PhoneServerInfo>
@@ -133,6 +135,7 @@ export const IPC = {
   readFile: 'files:read',
   ocrImage: 'ocr:run',
   ocrRegions: 'ocr:regions',
+  ocrStamp: 'ocr:stamp',
   phoneStart: 'phone:start',
   phoneStop: 'phone:stop',
   phoneStatus: 'phone:status',

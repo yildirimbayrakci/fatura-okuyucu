@@ -1,7 +1,8 @@
 # Aphos — context for Claude
 
-Windows desktop app (Electron) for a Turkish **accountant (mali müşavir)** who processes clients' e-Fatura / e-Arşiv invoices
-and photographed cash-register receipts (yazar kasa fişi), then enters them into accounting / integrator software.
+Windows desktop app (Electron) for a Turkish **accountant (mali müşavir)** who processes clients' e-Fatura / e-Arşiv invoices,
+photographed cash-register receipts (yazar kasa fişi) and photographed vehicle sale contracts (araç satış sözleşmesi), then enters them
+into accounting / integrator software.
 Written by the owner (a Java/React full-stack developer working alone) with Claude. README.md has the user-facing feature list.
 
 ## Working agreements (from the owner)
@@ -34,18 +35,21 @@ OCR: PaddleOCR PP-OCRv6 small (det + multilingual rec) + ch_ppocr v2 cls, ONNX m
   - `types.ts` data model · `db.ts` defaults, `normalizeDb` (migrations!), merge · `build.ts` invoice finalize/merge
   - `qr.ts`, `pdfText.ts`, `pdfium.ts`, `pdfPipeline.ts` (`readPdf`: pages + embedded e-SMM XML), `ubl.ts` — invoice readers
   - `notary.ts` noter makbuzu · `smm.ts` e-SMM (GİB `eArsivVeri` XML, standard + short QR, text layer) · `docTypes.ts` document kinds
+  - `vehicle.ts` araç satış sözleşmesi from photo OCR (`isVehicleContract`, `stampRegion`, `stampNumber`, parties by column, body
+    fallback) · `money.ts` `parseTrWords` (amount in words)
   - `categorize.ts` client assignment (`assignClients`) + direction + category · `report.ts` rows (`buildRows`), summaries
   - `work.ts` per-client status / booking period / closed months · `reports.ts` VAT summary, Ba/Bs, invoice-number gaps
   - `clientImport.ts` client list from Excel (`planClientImport`: match by TCKN/VKN, rename + add numbers, create, skip)
   - `portals.ts` portal kinds/presets, `portalName`, `normalizePortals` (`Client.portals`: id, kind, url, username; never passwords)
-  - `docTypes.ts` document kinds (`docKind`: fatura / fis / noter; `NOTARY_SCENARIO = 'NOTERMAKBUZ'`) · `notary.ts` noter e-makbuzu
+  - `docTypes.ts` document kinds (`docKind`: fatura / fis / noter / smm / arac; `awaitsReview` / `isReviewed` for photo documents) · `notary.ts` noter e-makbuzu
     parser (scrambled text layer → fields by shape; KDV base = printed amount matching KDV at a legal rate; rest as 0 % line)
   - `importBatch.ts` "Son yükleme" batches (`addBatch` merges phone/portal uploads within 15 min, `summarizeBatch`)
 - Renderer extras: `ui.tsx` has `usePaged` + `Pager` (100 rows/page); `filters.ts` `clientMatches`; `update.ts` update-status hook.
   - `receipt/` — `layout.ts` segmentation, `parse.ts` fields + checks (`validate`, `revalidate`), `photo.ts` photo → invoices,
     `refine.ts` second-read selection, `toInvoice.ts` receipt → Invoice, edits, re-read merge
 - `src/ocr/` — `paddle.ts` (PaddleOcr, `loadImage` caps at 2000 px, `cropForOcr`, `recognizeCrop`), `enhance.ts` (shadow
-  flattening + faded-ink darkening), `refineRegions.ts` (second read with early stop), `geometry.ts`, `image.ts`
+  flattening + faded-ink darkening), `refineRegions.ts` (second read with early stop), `stamp.ts` (blue-ink-only read of a region,
+  OCR request kind `stamp` / IPC `ocrStamp`), `geometry.ts`, `image.ts`
 - `src/main/` — `index.ts` window, `app://` protocol + CSP, IPC, self-test hooks · `store.ts` JSON DB (atomic write + `.bak`,
   legacy migration from `%APPDATA%\Fatura Okuyucu`) · `ocrHost.ts`/`ocrWorker.ts` OCR utility process · `phoneServer.ts`/
   `phonePage.ts` phone upload page (client search, crop editor after camera, gallery tray with optional crop) · `excel.ts` list export + period report workbook +
@@ -58,11 +62,14 @@ OCR: PaddleOCR PP-OCRv6 small (det + multilingual rec) + ch_ppocr v2 cls, ONNX m
   `filters.ts`, `workActions.ts` (Db→Db status/assign/period/close), `theme.ts`, `engine/` (Web Worker: PDF/QR/XML/ZIP,
   viewer rendering). Pages: Invoices (list, drawer, bulk bar, month bar), Clients, Reports, Categories, Parties, Settings.
   Components: `ClientTree` (sidebar), `InvoiceDetail` (drawer), `DocViewer` (PDF/photo/XML, hand tool, zoom),
-  `WorkPanel`, `ProcessMode` (keyboard processing), `ReceiptPanel` (crop + editor + high-quality re-read), `PhoneDialog`.
+  `WorkPanel`, `ProcessMode` (keyboard processing), `ReceiptPanel` (crop + editor + high-quality re-read), `VehiclePanel` (contract
+  editor), `PhoneDialog`.
 - `tests/` — unit tests + e2e tests on the sample files (skipped if the samples are missing).
 
 Sample documents live in **`examples/`** inside the project (git-ignored: real client data): `e-fatura/`, `e-arşiv/`, `receipt/`
-(the 4 truth-file photos), `notary receipt - makbuz/`, `e-smm/` (20 lawyer e-SMM PDFs with embedded XML). Tests read them via
+(the 4 truth-file photos), `notary receipt - makbuz/`, `e-smm/` (20 lawyer e-SMM PDFs with embedded XML), `Araç Satış Sözleşmeleri/`
+(7 contract photos + `dogru-degerler.json`, the truth for `tests/vehicle.e2e.test.ts`; kept there because it holds private persons'
+names and TCKNs). Tests read them via
 `tests/helpers/samples.ts`; without `examples/` they fall back to the old layout (project inside `yıldoş/`: `../Örnek YKF foto`, `../Örnek faturalar PDF`, `../Gelen E-Arşivler.pdf`).
 Use `APHOS_SELFTEST_INPUT=<project>/examples` for the screenshot self-test.
 
@@ -85,7 +92,12 @@ Use `APHOS_SELFTEST_INPUT=<project>/examples` for the screenshot self-test.
 - **Noter makbuzu** (scenario `NOTERMAKBUZ`, type `MAKBUZ`): seller = notary office (notary TCKN), buyer = payer → purchase of the client.
 - **Uploads:** a non-quiet import with no client selected asks for one (`ClientPickDialog`); a duplicate without a client adopts the
   chosen one (`mergeIntoDb`); the list then shows the batch (`filters.batch`, session-only in `importer.tsx`).
-- Document kinds (`docTypes.ts`): scenario `OKCFIS` = fiş, `NOTERMAKBUZ` = noter makbuzu, `ESMM` = e-SMM, else fatura.
+- Document kinds (`docTypes.ts`): scenario `OKCFIS` = fiş, `NOTERMAKBUZ` = noter makbuzu, `ESMM` = e-SMM, `ARACSATIS` = araç satış
+  sözleşmesi (type `SOZLESME`), else fatura.
+- **Araç satış sözleşmesi** (photo): `no` = the 5-digit blue stamp, seller = first seller (left column), buyer = right column, proxies
+  (`VEKİLİ`) ignored; price as a 0 % VAT line; `inv.vehicle` = { plate, confidence, reviewed, rows }. Key
+  `ARAC|date|sellerId|buyerId|plate|price` (no belge no: it is the least reliable field). The importer runs `ocrStamp` on
+  `stampRegion(ocr)` when `isVehicleContract`; the worker skips QR decoding for contracts.
   e-SMM: `lineTotal` = brüt ücret, `incomeTaxWithholding` = G.V. stopajı, `withholding` = KDV tevkifatı (both optional),
   `payable` = net tahsilat; `finalizeInvoice` subtracts stopaj before the tevkifat/rounding check.
 - Category priority: manual → counterparty default → keywords (items/notes first, then counterparty name; Turkish folding + softening).
@@ -154,7 +166,8 @@ broke all receipt reading on a fresh checkout), phone firewall hint · 0.7 clien
 0.9 integrator portal window (saved logins, downloads auto-imported per client), Noter makbuzu document type, upload flow (ask client,
 "Son yükleme" view), gallery tray with optional crop on the phone, no time of day / receipt Z no, tests on `examples/` ·
 0.9.1 (not published yet) incoming files, reports and backups in `%USERPROFILE%\Aphos` (Controlled Folder Access), e-SMM document
-type (embedded XML / QR / text; G.V. stopajı field).
+type (embedded XML / QR / text; G.V. stopajı field) · 0.9.2 version bump · unreleased: Araç satış sözleşmesi document type from photos
+(blue stamp read, first seller only, proxies ignored; 7/7 on the samples).
 
 ## Open items
 

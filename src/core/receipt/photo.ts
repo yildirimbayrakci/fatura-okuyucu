@@ -1,8 +1,10 @@
-// Bir fotoğrafın OCR sonucu + karekodlarından kayıtlar: yazar kasa fişleri ve (fotoğrafı çekilmiş) e-Arşiv/e-Fatura.
+// Bir fotoğrafın OCR sonucu + karekodlarından kayıtlar: yazar kasa fişleri, (fotoğrafı çekilmiş) e-Arşiv/e-Fatura ya da
+// araç satış sözleşmesi.
 
 import { invoiceFromQr } from '../build'
 import { parseQrPayload } from '../qr'
 import type { Invoice } from '../types'
+import { isVehicleContract, parseVehicleContract, vehicleToInvoice } from '../vehicle'
 import { parseReceiptsFromOcr, type OcrLineIn } from './index'
 import { applyRefinement, type RefineInput } from './refine'
 import { parseReceiptQr, receiptToInvoice } from './toInvoice'
@@ -29,6 +31,7 @@ export interface PhotoRef {
 /**
  * refine: zor okunan fişlerin büyük boyutlu / iyileştirilmiş ek okumaları (Ayarlar › Fiş okuma).
  * Verilmezse yalnız ilk okuma kullanılır.
+ * stamp: araç satış sözleşmesinde belge no damgasının mavi mürekkep okuması (bkz. vehicle.ts stampRegion).
  */
 export function invoicesFromPhoto(
   ocr: PhotoOcr,
@@ -36,10 +39,20 @@ export function invoicesFromPhoto(
   ref: PhotoRef,
   importedAt: string,
   refine?: RefineInput[],
+  stamp?: OcrLineIn[],
 ): { invoices: Invoice[]; problems: string[] } {
   const invoices: Invoice[] = []
   const problems: string[] = []
   const src = { file: ref.file, fileName: ref.fileName, entry: ref.entry, importedAt }
+
+  // Araç satış sözleşmesi: fotoğrafın tamamı tek belgedir
+  if (isVehicleContract(ocr.lines)) {
+    const p = parseVehicleContract(ocr, stamp)
+    if (p.price === undefined && !p.seller.id && !p.buyer.id) {
+      return { invoices, problems: ['Araç satış sözleşmesi okunamadı (satış bedeli ve taraflar bulunamadı). Belgeyi düz, net ve tamamı görünecek şekilde çekin.'] }
+    }
+    return { invoices: [vehicleToInvoice(p, src)], problems }
+  }
 
   // 1) Fotoğrafı çekilmiş e-Fatura / e-Arşiv: GİB karekodu doğrudan okunur.
   let invoiceQr = false

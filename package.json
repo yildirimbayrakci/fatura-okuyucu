@@ -1,7 +1,7 @@
 {
   "name": "aphos",
   "productName": "Aphos",
-  "version": "0.9.2",
+  "version": "0.9.3",
   "private": true,
   "description": "Aphos: e-Fatura / e-Arşiv ve yazar kasa fişi okuyucu ve raporlayıcı",
   "main": "./out/main/index.js",

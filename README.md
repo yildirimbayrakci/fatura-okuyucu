@@ -1,6 +1,7 @@
 # Aphos
 
-A Windows desktop app that reads Turkish **e-Fatura / e-Arşiv** invoices and **photographed cash-register receipts (yazar kasa fişi)**, categorizes them by keyword rules and exports Excel reports.
+A Windows desktop app that reads Turkish **e-Fatura / e-Arşiv** invoices, **photographed cash-register receipts (yazar kasa fişi)** and
+**photographed notarized vehicle sale contracts (araç satış sözleşmesi)**, categorizes them by keyword rules and exports Excel reports.
 Everything runs offline on this PC; no server, no paid service, no data leaves the machine.
 
 ## Invoices (e-Fatura / e-Arşiv)
@@ -31,6 +32,29 @@ Everything runs offline on this PC; no server, no paid service, no data leaves t
 - Seller = the professional who issued it, buyer = the client of the service (person or company), so it lands under *Satış* for the
   issuer and under *Alış* for the payer. Own document type: *Belge türü › Yalnız e-SMM*, list tag *e-SMM*, Excel *Belge Türü = e-SMM*.
 - Also for UBL-TR invoices: withholding subtotals with tax code 0003 / 0011 (G.V. / K.V. stopajı) are stored as stopaj, not as KDV tevkifatı.
+
+## Vehicle sale contracts (araç satış sözleşmeleri)
+
+- The notary's standard *ARAÇ SATIŞ SÖZLEŞMESİ* form, **photographed** (drag & drop, *Dosya ekle*, phone page). A photo is recognized as a
+  contract by its title and field labels (*SATIŞ BEDELİ*, *PLAKA NO*, *SATICI* / *ALICI* …); then the whole photo is one document.
+- Read fields: **Tarih** (top right, checked against "… günü GG/AA/YYYY" in the text), **Belge no** (the 5-digit number stamped in blue
+  next to the title), **Satış bedeli** (digits, checked against the amount in words, e.g. *Yüzyetmişbin Türk Lirası*), **Satıcı** (left
+  column) and **Alıcı** (right column): name / company title + TCKN / VKN. Also the **plate** (line text, useful to find the same car
+  bought and later sold).
+- Only the **first seller** is taken when there are several (*SATICILAR*, *(1/4 Hisse) …*); **proxies** (*VEKİLİ:*) are ignored on both sides.
+  A seller/buyer number that fails its checksum is taken from the approval paragraph ("… 19325389752 T.C. kimlik numaralı … ile"),
+  which also restores Turkish letters in the name when OCR dropped them there only.
+- The blue stamp often overlaps the black title, so after the normal OCR the stamp area is read a second time **from the full-resolution
+  photo with only the blue ink kept** (black print and paper turned white). This adds about 1–1.5 s per contract and is always on.
+  "№" is often read as "N" plus a digit ("N520326"); the extra digit is dropped and the other reading is used to settle it.
+- No KDV: the price is stored as a 0 % line (*Matrah* = satış bedeli). The client is matched by TCKN/VKN like invoices: buyer → *Alış*,
+  seller → *Satış*. Own document type: *Belge türü › Yalnız araç satış sözleşmeleri*, list tag *Araç satış sözleşmesi*, Excel
+  *Belge Türü = Araç satış sözleşmesi*. It counts in the KDV summary (0 %) and in Ba/Bs like other documents — check whether that fits.
+- Like receipts, each contract is **kontrol bekliyor** until approved in its editor (date, belge no, plate, price, seller, buyer).
+
+Accuracy on the 7 sample photos: date, belge no, plate, price, seller and buyer all 7/7 (`tests/vehicle.e2e.test.ts`; the truth values
+are real people's data and live next to the photos in `examples/Araç Satış Sözleşmeleri/dogru-degerler.json`, not in the repo). Names are
+right apart from dotted capitals: OCR often reads *İ* as *I* (*ÇETIN*); correct those once per TCKN in *Cariler* or in the editor.
 
 ## Receipt photos (yazar kasa fişleri)
 
@@ -109,7 +133,8 @@ on new receipt layouts until more samples are added to the truth file.
 Per client and month (open from the sidebar, or *Dönem raporu* on the month bar). *Excel'e aktar* writes all of it to one workbook
 (*Özet*, *Form Ba*, *Form Bs*, *Numara Boşlukları*). Documents marked *Hariç* and documents in other currencies are left out (and counted).
 
-- **Dönem durumu** — documents, processed, waiting, questions, uncategorized, warnings, receipts awaiting review; each opens the filtered list.
+- **Dönem durumu** — documents, processed, waiting, questions, uncategorized, warnings, receipts (and vehicle contracts) awaiting review;
+  each opens the filtered list.
 - **KDV özeti** — output VAT (sales) and deductible VAT (purchases, receipts included) by rate; sales VAT − VAT withheld by the buyer −
   deductible VAT = this month's difference (payable or carried forward, *without* the previous month's carry-over); withholding on purchases
   is shown separately for KDV-2. It is a cross-check for the return, not the return itself.

@@ -1,5 +1,6 @@
 // Mükellef bazında iş akışı: durum, kayıt dönemi, soru ve dönem kapatma.
 
+import { isReviewed } from './docTypes'
 import type { Client, ClientWork, DocStatus, Invoice } from './types'
 
 /** Atanmamış belgenin iş kaydı anahtarı. */
@@ -45,8 +46,8 @@ export function periodOf(inv: Invoice, clientId?: string): string {
 }
 
 export function statusOf(inv: Invoice, clientId?: string): DocStatus {
-  // Onaylanmış fiş, durum elle değiştirilmediyse "kontrol edildi" sayılır.
-  return workOf(inv, clientId).status ?? (inv.receipt?.reviewed ? 'checked' : 'new')
+  // Onaylanmış fiş / sözleşme, durum elle değiştirilmediyse "kontrol edildi" sayılır.
+  return workOf(inv, clientId).status ?? (isReviewed(inv) ? 'checked' : 'new')
 }
 
 export function isClosed(client: Client | undefined, period: string): boolean {

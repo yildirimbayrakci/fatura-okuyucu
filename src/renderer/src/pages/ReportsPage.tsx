@@ -202,6 +202,10 @@ export function ReportsPage({
     { label: 'kategorisiz', n: checklist.uncategorized, go: { category: 'none' } },
     { label: 'uyarılı', n: checklist.warnings, tone: checklist.warnings ? 'warn' : undefined, go: { onlyIssues: true } },
     { label: 'fiş kontrol bekliyor', n: checklist.unreviewedReceipts, go: { onlyUnreviewed: true, docType: 'fis' } },
+    // Araç sözleşmesi az mükellefte olur: yalnız varsa gösterilir
+    ...(checklist.unreviewedContracts
+      ? [{ label: 'araç sözleşmesi kontrol bekliyor', n: checklist.unreviewedContracts, go: { onlyUnreviewed: true, docType: 'arac' as const } }]
+      : []),
   ]
 
   return (

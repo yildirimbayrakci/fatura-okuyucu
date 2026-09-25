@@ -42,6 +42,40 @@ export function parseTrAmount(input: string | undefined): number | undefined {
   return Number.isFinite(n) ? n : undefined
 }
 
+// Yazıyla tutar sözcükleri (katlanmış: büyük harf, Türkçe karakterler sadeleştirilmiş). Uzun olan önce denenir
+// ("ALTMIS" / "ALTI").
+const WORDS: [string, number][] = (
+  [
+    ['SIFIR', 0], ['BIR', 1], ['IKI', 2], ['UC', 3], ['DORT', 4], ['BES', 5], ['ALTI', 6], ['YEDI', 7], ['SEKIZ', 8], ['DOKUZ', 9],
+    ['ON', 10], ['YIRMI', 20], ['OTUZ', 30], ['KIRK', 40], ['ELLI', 50], ['ALTMIS', 60], ['YETMIS', 70], ['SEKSEN', 80], ['DOKSAN', 90],
+    ['YUZ', 100], ['BIN', 1000], ['MILYON', 1e6], ['MILYAR', 1e9],
+  ] as [string, number][]
+).sort((a, b) => b[0].length - a[0].length)
+
+/**
+ * Yazıyla yazılmış tam sayı ("Altıyüzyetmişbeşbindörtyüzkırkbeş" -> 675445). Girdi katlanmış olmalı (bkz. foldReceipt);
+ * boşluklar yok sayılır. Tanınmayan bir parça varsa undefined.
+ */
+export function parseTrWords(folded: string): number | undefined {
+  const s = folded.replace(/[^A-Z]/g, '')
+  if (!s) return undefined
+  let total = 0
+  let group = 0
+  let i = 0
+  while (i < s.length) {
+    const hit = WORDS.find(([w]) => s.startsWith(w, i))
+    if (!hit) return undefined
+    const v = hit[1]
+    i += hit[0].length
+    if (v === 100) group = (group || 1) * 100
+    else if (v >= 1000) {
+      total += (group || 1) * v
+      group = 0
+    } else group += v
+  }
+  return total + group
+}
+
 const trFormatter = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 export function formatTr(n: number | undefined): string {

@@ -2,7 +2,7 @@
 // alanlar tek tıkla / 1–9 tuşlarıyla kopyalanır; Enter "İşlendi" yapıp sonrakine geçer.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { isSmm } from '../../../core/docTypes'
+import { isSmm, isVehicle } from '../../../core/docTypes'
 import { formatRate } from '../../../core/money'
 import { findRow } from '../../../core/report'
 import { isReceipt } from '../../../core/receipt/toInvoice'
@@ -16,6 +16,7 @@ import { patchRows } from '../workActions'
 import { DocViewer } from './DocViewer'
 import { ReceiptEditor } from './ReceiptPanel'
 import { Badge, Button, StatusPill } from './ui'
+import { VehicleEditor } from './VehiclePanel'
 import { WorkPanel } from './WorkPanel'
 
 interface CopyField {
@@ -54,8 +55,9 @@ export function ProcessMode({ queue, start, title, onClose }: { queue: string[];
       { label: 'Matrah', value: plainAmount(row.base), shown: money(row.base) },
       { label: 'KDV', value: plainAmount(row.vat), shown: money(row.vat) },
       { label: 'Vergiler dahil', value: plainAmount(inv.taxInclusive), shown: money(inv.taxInclusive) },
-      { label: isSmm(inv) ? 'Net tahsilat' : 'Ödenecek', value: plainAmount(inv.payable), shown: money(inv.payable) },
+      { label: isSmm(inv) ? 'Net tahsilat' : isVehicle(inv) ? 'Satış bedeli' : 'Ödenecek', value: plainAmount(inv.payable), shown: money(inv.payable) },
     ]
+    if (inv.vehicle?.plate) list.push({ label: 'Plaka', value: inv.vehicle.plate })
     if (inv.withholding) list.push({ label: isSmm(inv) ? 'KDV tevkifatı' : 'Tevkifat', value: plainAmount(inv.withholding), shown: money(inv.withholding) })
     if (inv.incomeTaxWithholding) list.push({ label: 'G.V. stopajı', value: plainAmount(inv.incomeTaxWithholding), shown: money(inv.incomeTaxWithholding) })
     if (inv.ettn) list.push({ label: 'ETTN', value: inv.ettn })
@@ -254,6 +256,7 @@ export function ProcessMode({ queue, start, title, onClose }: { queue: string[];
             <WorkPanel row={row} showKeys questionRef={questionRef} />
 
             {isReceipt(row.inv) && <ReceiptEditor inv={row.inv} />}
+            {isVehicle(row.inv) && <VehicleEditor inv={row.inv} />}
 
             <div className="process-keys">
               <kbd>↑</kbd>

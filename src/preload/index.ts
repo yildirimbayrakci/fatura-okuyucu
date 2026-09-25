@@ -12,6 +12,7 @@ const api: AppApi = {
   readFile: (path) => ipcRenderer.invoke(IPC.readFile, path),
   ocrImage: (path) => ipcRenderer.invoke(IPC.ocrImage, path),
   ocrRegions: (path, regions) => ipcRenderer.invoke(IPC.ocrRegions, path, regions),
+  ocrStamp: (path, region) => ipcRenderer.invoke(IPC.ocrStamp, path, region),
   phoneStart: (clients, defaultClientId, opts) => ipcRenderer.invoke(IPC.phoneStart, clients, defaultClientId, opts),
   phoneStop: () => ipcRenderer.invoke(IPC.phoneStop),
   phoneStatus: () => ipcRenderer.invoke(IPC.phoneStatus),

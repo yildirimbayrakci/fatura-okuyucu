@@ -1874,6 +1874,16 @@ body.resizing * {
   gap: 8px 10px;
 }
 
+/* Araç satış sözleşmesi: tarih / belge no / plaka / bedel iki sütunda, taraflar ad + numara */
+.form-grid.form-grid-2 {
+  grid-template-columns: 1fr 1fr;
+}
+
+.form-grid.party-grid {
+  grid-template-columns: 1.7fr 1fr;
+  margin-top: 8px;
+}
+
 .form-grid label {
   display: flex;
   flex-direction: column;

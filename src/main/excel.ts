@@ -239,6 +239,7 @@ function addReportSummarySheet(wb: ExcelJS.Workbook, p: ReportPayload) {
     ['Kategorisiz', c.uncategorized],
     ['Uyarılı', c.warnings],
     ['Kontrol bekleyen fiş', c.unreviewedReceipts],
+    ['Kontrol bekleyen araç satış sözleşmesi', c.unreviewedContracts ?? 0],
     ['TL dışı para birimi', c.foreign],
   ] as const)
     ws.addRow([label, n])

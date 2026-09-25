@@ -1,6 +1,7 @@
 // Worker istemcisi: istek/yanıt eşleştirmesi ve ilerleme bildirimi.
 
 import type { RasterImage } from '../../../core/pdfium'
+import type { OcrLineIn } from '../../../core/receipt/layout'
 import type { PhotoOcr } from '../../../core/receipt/photo'
 import type { RefineInput } from '../../../core/receipt/refine'
 import type { Invoice } from '../../../core/types'
@@ -89,8 +90,15 @@ export async function processFile(
   return { invoices: r.invoices, problems: r.problems, error: r.error }
 }
 
-export async function processPhoto(path: string, fileName: string, bytes: Uint8Array, ocr: PhotoOcr, refine?: RefineInput[]): Promise<ProcessResult> {
-  const r = await request({ type: 'photo', path, fileName, bytes, importedAt: new Date().toISOString(), ocr, refine })
+export async function processPhoto(
+  path: string,
+  fileName: string,
+  bytes: Uint8Array,
+  ocr: PhotoOcr,
+  refine?: RefineInput[],
+  stamp?: OcrLineIn[],
+): Promise<ProcessResult> {
+  const r = await request({ type: 'photo', path, fileName, bytes, importedAt: new Date().toISOString(), ocr, refine, stamp })
   if (r.type !== 'processed') return { invoices: [], problems: [], error: 'Beklenmeyen yanıt' }
   return { invoices: r.invoices, problems: r.problems, error: r.error }
 }

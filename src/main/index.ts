@@ -9,7 +9,7 @@ import { isValidVkn } from '../core/ids'
 import type { ReportPayload } from '../core/reports'
 import { IPC, type AppInfo, type ClientSheet, type PhoneClient, type PortalOpenRequest, type SelfTestConfig } from '../shared/api'
 import { readSheetRows, writeReportWorkbook, writeSheetRows, writeWorkbook } from './excel'
-import { runOcr, runOcrRegions, stopOcr } from './ocrHost'
+import { runOcr, runOcrRegions, runOcrStamp, stopOcr } from './ocrHost'
 import { phoneInfo, startPhoneServer, stopPhoneServer } from './phoneServer'
 import { dataFilePath, loadDb, migrateLegacyData, saveDb } from './store'
 import { checkForUpdates, initUpdater, installUpdate, openReleasesPage, updateStatus } from './updater'
@@ -201,6 +201,7 @@ function registerIpc() {
   ipcMain.handle(IPC.ocrRegions, (_e, path: string, regions: { x: number; y: number; w: number; h: number }[]) =>
     runOcrRegions(path, Array.isArray(regions) ? regions : []),
   )
+  ipcMain.handle(IPC.ocrStamp, (_e, path: string, region: { x: number; y: number; w: number; h: number }) => runOcrStamp(path, region))
   ipcMain.handle(IPC.phoneStart, (_e, clients: PhoneClient[], defaultClientId?: string, opts?: { maxSide?: number }) =>
     startPhoneServer(
       join(incomingRoot(), 'Telefondan Gelenler'),

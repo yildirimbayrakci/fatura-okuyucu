@@ -1,6 +1,6 @@
 // Excel dışa aktarımı için düz veri. Renderer hazırlar, main süreci ExcelJS ile yazar.
 
-import { NOTARY_SCENARIO, SMM_SCENARIO } from './docTypes'
+import { NOTARY_SCENARIO, SMM_SCENARIO, VEHICLE_SCENARIO } from './docTypes'
 import { formatRate } from './money'
 import {
   DIRECTION_LABEL,
@@ -68,11 +68,12 @@ export interface ExportPayload {
 
 const SOURCE_LABEL = { qr: 'Karekod', text: 'PDF metni', xml: 'XML', photo: 'Fotoğraf (OCR)' } as const
 
-/** Belge türü: e-Fatura, e-Arşiv, yazar kasa fişi, noter makbuzu ya da e-SMM. */
+/** Belge türü: e-Fatura, e-Arşiv, yazar kasa fişi, noter makbuzu, e-SMM ya da araç satış sözleşmesi. */
 export function docTypeLabel(scenario?: string): string {
   if (scenario === 'OKCFIS') return 'Yazar kasa fişi'
   if (scenario === NOTARY_SCENARIO) return 'Noter makbuzu'
   if (scenario === SMM_SCENARIO) return 'e-SMM'
+  if (scenario === VEHICLE_SCENARIO) return 'Araç satış sözleşmesi'
   if (scenario === 'EARSIVFATURA') return 'e-Arşiv'
   return 'e-Fatura'
 }
