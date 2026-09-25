@@ -303,10 +303,15 @@ function registerIpc() {
   ipcMain.handle(IPC.selfTestPortalProbe, async (_e, accountId: string) => {
     const win = selfTestOut ? portalWindowFor(accountId) : undefined
     if (!win) return { open: false }
-    const values = await win.webContents.executeJavaScript(
-      `({ user: document.querySelector('input[name=kullanici]')?.value, passLength: document.querySelector('input[type=password]')?.value.length })`,
-    )
-    await win.webContents.executeJavaScript(`document.querySelector('#indir').click()`)
+    // Sayfa (gizli pencerede) geç çizilebilir: bağlantı ve doldurulmuş alanlar görünene kadar ~10 sn bekler
+    const values = await win.webContents.executeJavaScript(`(async () => {
+      const pw = () => document.querySelector('input[type=password]')
+      for (let i = 0; i < 40 && !(document.querySelector('#indir') && pw() && pw().value); i++) await new Promise((r) => setTimeout(r, 250))
+      const link = document.querySelector('#indir')
+      const res = { url: location.href, ready: !!link, user: document.querySelector('input[name=kullanici]')?.value, passLength: pw()?.value.length }
+      if (link) link.click()
+      return res
+    })()`)
     return { open: true, title: win.getTitle(), ...values }
   })
   ipcMain.handle(IPC.selfTestShot, async (_e, name: string) => {
