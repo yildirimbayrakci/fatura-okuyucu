@@ -61,7 +61,6 @@ describe('PDF metin katmanı', () => {
       no: 'GIB2026000000163',
       ettn: '94e9fca8-f2d3-49ba-a228-50154a3c0a68',
       date: '2026-08-25',
-      time: '12:12',
       scenario: 'EARSIVFATURA',
       type: 'TEVKIFAT',
       sellerId: '10000000146',

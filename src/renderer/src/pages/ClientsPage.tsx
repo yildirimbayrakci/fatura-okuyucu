@@ -6,8 +6,9 @@ import { planClientImport, type ClientImportKind } from '../../../core/clientImp
 import { newId } from '../../../core/db'
 import { idKind, isValidTaxId } from '../../../core/ids'
 import { suggestClients } from '../../../core/report'
-import type { Client } from '../../../core/types'
+import type { Client, PortalAccount } from '../../../core/types'
 import { api } from '../api'
+import { applyPortalEdits, PortalAccountsEditor, PortalButtons, type PortalEdits } from '../components/PortalAccounts'
 import { Badge, Button, Field, Modal, PageHeader, Pager, usePaged } from '../components/ui'
 import { clientMatches } from '../filters'
 import { monthLabel } from '../format'
@@ -19,12 +20,14 @@ interface Draft {
   name: string
   taxIds: string[]
   note: string
+  portals?: PortalAccount[]
 }
 
 function ClientForm({ draft, onClose }: { draft: Draft; onClose: () => void }) {
   const { db, update, toast } = useStore()
   const [d, setD] = useState<Draft>(draft)
   const [idInput, setIdInput] = useState('')
+  const [portalEdits, setPortalEdits] = useState<PortalEdits>({ passwords: {}, removed: [] })
 
   const owner = (id: string) => db.settings.clients.find((c) => c.id !== d.id && c.taxIds.includes(id))
   const idError = (() => {
@@ -48,11 +51,15 @@ function ClientForm({ draft, onClose }: { draft: Draft; onClose: () => void }) {
     const taxIds = canAddId ? [...d.taxIds, idInput] : d.taxIds
     if (!name) return toast('Mükellef adı gerekli', 'error')
     if (!taxIds.length) return toast('En az bir VKN veya TCKN ekleyin', 'error')
+    const portals = d.portals?.length ? d.portals : undefined
     update((db) => {
       const clients = d.id
-        ? db.settings.clients.map((c) => (c.id === d.id ? { ...c, name, taxIds, note: d.note.trim() || undefined } : c))
-        : [...db.settings.clients, { id: newId('m'), name, taxIds, note: d.note.trim() || undefined }]
+        ? db.settings.clients.map((c) => (c.id === d.id ? { ...c, name, taxIds, note: d.note.trim() || undefined, portals } : c))
+        : [...db.settings.clients, { id: newId('m'), name, taxIds, note: d.note.trim() || undefined, portals }]
       return { ...db, settings: { ...db.settings, clients } }
+    })
+    void applyPortalEdits(portalEdits).then((ok) => {
+      if (!ok) toast('Portal şifresi kaydedilemedi: bu bilgisayarda şifreli saklama kullanılamıyor', 'error')
     })
     toast(d.id ? 'Mükellef güncellendi' : `${name} eklendi`, 'success')
     onClose()
@@ -62,7 +69,7 @@ function ClientForm({ draft, onClose }: { draft: Draft; onClose: () => void }) {
     <Modal
       title={d.id ? 'Mükellefi düzenle' : 'Yeni mükellef'}
       onClose={onClose}
-      width={560}
+      width={680}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
@@ -110,6 +117,12 @@ function ClientForm({ draft, onClose }: { draft: Draft; onClose: () => void }) {
             </Button>
           </div>
           {idError && <span className="error-text">{idError}</span>}
+        </Field>
+        <Field
+          label="Entegratör portalı"
+          hint="Portal Aphos içinde açılır; kayıtlı kullanıcı adı ve şifre giriş formuna doldurulur (giriş düğmesine siz basarsınız). İndirdiğiniz XML / ZIP / PDF bu mükellefe aktarılır. Şifre bu bilgisayarda şifreli saklanır, yedeğe girmez."
+        >
+          <PortalAccountsEditor accounts={d.portals ?? []} onChange={(portals) => setD({ ...d, portals })} edits={portalEdits} onEdits={setPortalEdits} />
         </Field>
         <Field label="Not">
           <textarea className="note" value={d.note} onChange={(e) => setD({ ...d, note: e.target.value })} placeholder="İletişim, entegratör, özel durumlar…" />
@@ -266,6 +279,8 @@ export function ClientsPage({ onShowClient }: { onShowClient: (clientId: string)
     const n = stats.get(c.id)?.total ?? 0
     if (!confirm(`"${c.name}" mükelleflerden kaldırılsın mı?${n ? ` ${n} belgesi silinmez, "Atanmamış" olur.` : ''}`)) return
     update((d) => ({ ...d, settings: { ...d.settings, clients: d.settings.clients.filter((x) => x.id !== c.id) } }))
+    // Portal şifreleri ve oturumları da silinir
+    void applyPortalEdits({ passwords: {}, removed: (c.portals ?? []).map((p) => p.id) })
     toast(`${c.name} kaldırıldı`, 'info')
   }
 
@@ -362,7 +377,13 @@ export function ClientsPage({ onShowClient }: { onShowClient: (clientId: string)
                     {closedCount > 0 && <div className="muted small">{closedCount} dönem kapalı</div>}
                   </td>
                   <td className="num nowrap" onClick={(e) => e.stopPropagation()}>
-                    <Button size="sm" variant="ghost" icon={<IconEdit size={14} />} onClick={() => setEditing({ id: c.id, name: c.name, taxIds: c.taxIds, note: c.note ?? '' })}>
+                    <PortalButtons client={c} />
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      icon={<IconEdit size={14} />}
+                      onClick={() => setEditing({ id: c.id, name: c.name, taxIds: c.taxIds, note: c.note ?? '', portals: c.portals })}
+                    >
                       Düzenle
                     </Button>
                     <Button size="sm" variant="ghost" icon={<IconTrash size={14} />} onClick={() => remove(c)} aria-label={`${c.name} kaldır`} />

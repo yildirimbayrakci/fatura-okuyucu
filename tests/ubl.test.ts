@@ -65,7 +65,6 @@ describe('UBL-TR XML', () => {
       no: 'AZD2026000000447',
       ettn: '267c5163-e2b1-406c-a792-c16f794143da',
       date: '2026-07-13',
-      time: '14:20:19',
       scenario: 'TICARIFATURA',
       type: 'TEVKIFAT',
       currency: 'TRY',

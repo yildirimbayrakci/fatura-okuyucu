@@ -8,6 +8,10 @@ Written by the owner (a Java/React full-stack developer working alone) with Clau
 
 - **Free and local only.** No paid services, no cloud OCR/AI, nothing leaves the PC. One user, not published. The one exception is the
   update check: it only downloads `latest.yml`/installers from the public `aphos-releases` GitHub repo (installers only; source stays private).
+- **Integrator portals (2026-09-25):** the portal window is manual — the accountant presses *Giriş* and downloads; Aphos only fills
+  the saved login form and imports what is downloaded. Automatic fetching goes through **official web services only** (e.g. Trendyol's
+  documented API, a web-service account from Mikrokom/Kolaysoft); no unattended logins into portals or use of their internal calls.
+  Passwords only in the `safeStorage`-encrypted secrets file (never in the DB, backups or logs).
 - **No release builds unless asked.** Don't bump the version or run `npm run dist` / `npm run release` until the owner says to pack. For
   checks use `npx electron-vite build` + the self-test. `npm run release` publishes to GitHub, so it is always the owner's call.
 - **UI text is Turkish**; code comments are Turkish; README and this file are English. The owner writes to Claude in English.
@@ -32,6 +36,10 @@ OCR: PaddleOCR PP-OCRv6 small (det + multilingual rec) + ch_ppocr v2 cls, ONNX m
   - `categorize.ts` client assignment (`assignClients`) + direction + category · `report.ts` rows (`buildRows`), summaries
   - `work.ts` per-client status / booking period / closed months · `reports.ts` VAT summary, Ba/Bs, invoice-number gaps
   - `clientImport.ts` client list from Excel (`planClientImport`: match by TCKN/VKN, rename + add numbers, create, skip)
+  - `portals.ts` portal kinds/presets, `portalName`, `normalizePortals` (`Client.portals`: id, kind, url, username; never passwords)
+  - `docTypes.ts` document kinds (`docKind`: fatura / fis / noter; `NOTARY_SCENARIO = 'NOTERMAKBUZ'`) · `notary.ts` noter e-makbuzu
+    parser (scrambled text layer → fields by shape; KDV base = printed amount matching KDV at a legal rate; rest as 0 % line)
+  - `importBatch.ts` "Son yükleme" batches (`addBatch` merges phone/portal uploads within 15 min, `summarizeBatch`)
 - Renderer extras: `ui.tsx` has `usePaged` + `Pager` (100 rows/page); `filters.ts` `clientMatches`; `update.ts` update-status hook.
   - `receipt/` — `layout.ts` segmentation, `parse.ts` fields + checks (`validate`, `revalidate`), `photo.ts` photo → invoices,
     `refine.ts` second-read selection, `toInvoice.ts` receipt → Invoice, edits, re-read merge
@@ -39,8 +47,11 @@ OCR: PaddleOCR PP-OCRv6 small (det + multilingual rec) + ch_ppocr v2 cls, ONNX m
   flattening + faded-ink darkening), `refineRegions.ts` (second read with early stop), `geometry.ts`, `image.ts`
 - `src/main/` — `index.ts` window, `app://` protocol + CSP, IPC, self-test hooks · `store.ts` JSON DB (atomic write + `.bak`,
   legacy migration from `%APPDATA%\Fatura Okuyucu`) · `ocrHost.ts`/`ocrWorker.ts` OCR utility process · `phoneServer.ts`/
-  `phonePage.ts` phone upload page (client search, crop editor after camera) · `excel.ts` list export + period report workbook +
-  `readSheetRows` · `updater.ts` electron-updater (GitHub feed, status events, portable = notify only)
+  `phonePage.ts` phone upload page (client search, crop editor after camera, gallery tray with optional crop) · `excel.ts` list export + period report workbook +
+  `readSheetRows` · `updater.ts` electron-updater (GitHub feed, status events, portable = notify only) · `portal.ts` integrator
+  portal windows (partition `persist:portal-<accountId>`, login-form fill on the account's own host only, downloads → import)
+  · `secrets.ts`
+  `safeStorage` password file `userData/portal-sifreleri.bin` · `fileNames.ts` safe names, `localDay` · `selfTestPortal.ts` fake portal
 - `src/preload/index.ts` — sandboxed contextBridge API; contract in `src/shared/api.ts` (IPC names + types)
 - `src/renderer/src/` — React app. `store.tsx` (db + rows + toasts), `importer.tsx` (import queue, photo OCR + second read),
   `filters.ts`, `workActions.ts` (Db→Db status/assign/period/close), `theme.ts`, `engine/` (Web Worker: PDF/QR/XML/ZIP,
@@ -49,8 +60,10 @@ OCR: PaddleOCR PP-OCRv6 small (det + multilingual rec) + ch_ppocr v2 cls, ONNX m
   `WorkPanel`, `ProcessMode` (keyboard processing), `ReceiptPanel` (crop + editor + high-quality re-read), `PhoneDialog`.
 - `tests/` — unit tests + e2e tests on the sample files (skipped if the samples are missing).
 
-The project folder must stay **inside `yıldoş/`**: tests read `../Örnek YKF foto`, `../Örnek faturalar PDF`,
-`../Gelen E-Arşivler.pdf`.
+Sample documents live in **`examples/`** inside the project (git-ignored: real client data): `e-fatura/`, `e-arşiv/`, `receipt/`
+(the 4 truth-file photos), `notary receipt - makbuz/`. Tests read them via `tests/helpers/samples.ts`; without `examples/` they fall
+back to the old layout (project inside `yıldoş/`: `../Örnek YKF foto`, `../Örnek faturalar PDF`, `../Gelen E-Arşivler.pdf`).
+Use `APHOS_SELFTEST_INPUT=<project>/examples` for the screenshot self-test.
 
 ## Data model essentials
 
@@ -64,6 +77,13 @@ The project folder must stay **inside `yıldoş/`**: tests read `../Örnek YKF f
 - **Per-client work** in `inv.work[clientId]` (`'_'` = unassigned, used as fallback): status `new|checked|ask|done|excluded`,
   booking `period` (YYYY-MM, default invoice month; empty date → undated, "Tarihsiz" in the tree), `question`, manual `categoryId`.
   Legacy `inv.categoryId` is a fallback. Closed months: `client.closed[period] = ISO`; rows get `locked` / `late`.
+- **No time of day on any document** (owner's request): `Invoice` has no `time`; `normalizeDb` strips it from older data.
+- **Receipts** (scenario `OKCFIS`): number shown as `F0001` (fiş no only); no Z no stored or shown. The parser still reads Z no
+  (receipt segmentation) and `receiptKey` still contains it, so old and new imports dedupe alike; `normalizeDb` strips `receipt.zNo`
+  and the `Z0121-` prefix from older data.
+- **Noter makbuzu** (scenario `NOTERMAKBUZ`, type `MAKBUZ`): seller = notary office (notary TCKN), buyer = payer → purchase of the client.
+- **Uploads:** a non-quiet import with no client selected asks for one (`ClientPickDialog`); a duplicate without a client adopts the
+  chosen one (`mergeIntoDb`); the list then shows the batch (`filters.batch`, session-only in `importer.tsx`).
 - Category priority: manual → counterparty default → keywords (items/notes first, then counterparty name; Turkish folding + softening).
 - Documents store **absolute source file paths**; the viewer needs the files at the same path.
 
@@ -87,6 +107,8 @@ counts) + `rapor.xlsx`, then quits. Steps live in `App.tsx`. Always read `summar
 The self-test also imports a generated 2500-client Excel list (paging/search timings in `summary.clientImport` etc.). With
 `APHOS_UPDATE_TEST_CONFIG=<app-update.yml pointing to a local generic feed>` it also checks, downloads and verifies an update
 (`summary.update`) without installing it; the updater cache then sits in `%LOCALAPPDATA%\<updaterCacheDirName>`.
+It also runs a fake local portal (`selfTestPortal.ts`): saves a portal password, opens the (hidden) portal window, checks the
+form fill, downloads a UBL and checks it was imported for the right client (`summary.portal`, `dbHasPassword` must be false).
 
 ## Pitfalls learned the hard way
 
@@ -119,7 +141,9 @@ hand tool · 0.5 Reports (VAT summary, Ba/Bs, number gaps, checklist, Excel), da
 0.6 optional second read for hard receipts + per-receipt "Yüksek kalitede yeniden oku" · 0.6.1 OCR dictionary CRLF fix (git autocrlf
 broke all receipt reading on a fresh checkout), phone firewall hint · 0.7 client list import from Excel (Mükellefler › Excel'den yükle) ·
 0.8 paging/search for thousands of clients (page, sidebar, phone), phone crop editor after the camera, auto-update from GitHub
-(`aphos-releases`) · 0.8.1 bulk-action bar button/select text readable in the light theme (self-test step `03a-toplu-secim`).
+(`aphos-releases`) · 0.8.1 bulk-action bar button/select text readable in the light theme (self-test step `03a-toplu-secim`) ·
+0.9 integrator portal window (saved logins, downloads auto-imported per client), Noter makbuzu document type, upload flow (ask client,
+"Son yükleme" view), gallery tray with optional crop on the phone, no time of day / receipt Z no, tests on `examples/`.
 
 ## Open items
 
@@ -127,8 +151,11 @@ broke all receipt reading on a fresh checkout), phone firewall hint · 0.7 clien
   (`Arşiv\<Client>\<YYYY-MM>\<Alış|Satış>\<date>_<party>_<no>.pdf`).
 - **Relink files** after moving to another machine / folder (documents keep absolute paths).
 - **Waiting for the accountant's answers:** which accounting program(s) (Luca, Zirve, Logo, Mikro, ETA…) and their import template
-  → journal/voucher export with account-code mapping; which integrators the clients use → connectors via official web services only
-  (credentials encrypted with Electron `safeStorage`, no scraping); how documents arrive (e-mail → IMAP intake?); client count/volume.
+  → journal/voucher export with account-code mapping; how documents arrive (e-mail → IMAP intake?); client count/volume.
+- **Integrator connectors:** manual portal window + auto-import done and proven on real Mikrokom and Trendyol accounts (bulk XML ZIPs →
+  172 invoices imported for the right clients; use XML/UBL downloads, not PDF/Excel). Automatic fetching only via official web services:
+  Trendyol's documented API (developers.trendyolefaturam.com; per-account approval + ≤3 public IPv4 whitelist); ask Mikrokom/Kolaysoft
+  support for web-service access and documentation. Waiting for the owner on both.
 - **Waiting for the owner:** 10–20 photos of problem receipts in `yıldoş\Kötü Fişler` → rerun the benchmark, extend the truth file;
   feedback on the invoice (app 1) side.
 - Ideas not started: e-Fatura registered-user list check, TCMB exchange rates for foreign-currency invoices, text selection in the

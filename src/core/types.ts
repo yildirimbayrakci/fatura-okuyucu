@@ -12,9 +12,8 @@ export interface PhotoRegion {
   h: number
 }
 
-/** Yazar kasa (ÖKC) fişine özgü bilgiler. */
+/** Yazar kasa (ÖKC) fişine özgü bilgiler. Z no ve saat gösterilmez (Z no yalnız kayıt anahtarında). */
 export interface ReceiptInfo {
-  zNo?: string
   ekuNo?: string
   fisNo?: string
   deviceSerial?: string
@@ -78,9 +77,8 @@ export interface Invoice {
   key: string
   ettn?: string
   no: string
-  /** YYYY-MM-DD */
+  /** YYYY-MM-DD (saat tutulmaz) */
   date: string
-  time?: string
   scenario?: string
   type?: string
   currency: string
@@ -145,6 +143,19 @@ export interface Client {
   note?: string
   /** Kapatılmış (beyan edilmiş) dönemler: YYYY-MM -> kapatılma anı (ISO). */
   closed?: Record<string, string>
+  /** Mükellefin entegratör portalı hesapları (şifreler burada değil, şifreli ayrı dosyada). */
+  portals?: PortalAccount[]
+}
+
+/** kolaysoft: Kolaysoft altyapılı portallar (Mikrokom, Kolaysoft, İsteksoft, SmartDönüşüm, Uni-dox…). */
+export type PortalKind = 'kolaysoft' | 'trendyol' | 'other'
+
+export interface PortalAccount {
+  id: string
+  kind: PortalKind
+  /** Giriş sayfasının adresi */
+  url: string
+  username?: string
 }
 
 export interface PartyInfo {

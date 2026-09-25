@@ -8,6 +8,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 import type { PhoneClient } from '../shared/api'
+import { localDay, safeDir } from './fileNames'
 import { mobilePageHtml } from './phonePage'
 
 export interface PhoneServerInfo {
@@ -62,12 +63,6 @@ function touch() {
   idleTimer = setTimeout(() => void stopPhoneServer(), IDLE_MS)
 }
 
-/** Klasör adı olarak güvenli metin (mükellef adı). */
-function safeDir(name: string): string {
-  // Windows'ta klasör adında kullanılamayan karakterler ve denetim karakterleri
-  return name.replace(/[<>:"/\\|?*\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '').slice(0, 60) || 'Mükellef'
-}
-
 function safeName(name: string): string {
   const base = name.replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(-80) || 'foto.jpg'
   return /\.(jpe?g|png|webp|heic|heif)$/i.test(base) ? base : base + '.jpg'
@@ -90,7 +85,7 @@ async function handleUpload(req: IncomingMessage, res: ServerResponse) {
     return
   }
   const now = new Date()
-  const day = now.toISOString().slice(0, 10)
+  const day = localDay(now)
   const requested = decodeURIComponent(String(req.headers['x-client-id'] ?? ''))
   const client = clients.find((c) => c.id === requested)
   const dir = join(folder, client ? safeDir(client.name) : 'Atanmamış', day)

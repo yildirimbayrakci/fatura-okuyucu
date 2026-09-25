@@ -6,9 +6,10 @@ import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parseReceiptsFromOcr, type ParsedReceipt } from '../src/core/receipt'
 import { PaddleOcr } from '../src/ocr/paddle'
+import { sampleDir } from './helpers/samples'
 import { TRUTH, type TruthReceipt } from './receipts.truth'
 
-const DIR = resolve(__dirname, '..', '..', 'Örnek YKF foto')
+const DIR = sampleDir('receipt', 'Örnek YKF foto')
 const OUT = resolve(__dirname, '.output')
 const MODELS = resolve(__dirname, '..', 'resources', 'ocr')
 
@@ -77,5 +78,6 @@ describe.skipIf(!existsSync(DIR))('fiş okuma doğruluğu', () => {
     writeFileSync(join(OUT, 'receipts-report.txt'), report.join('\n') + '\n\n' + summary + '\n', 'utf8')
     console.log(summary)
     expect(score.bulundu).toBeGreaterThanOrEqual(20)
-  })
+    // Tam test takımında diğer OCR testiyle aynı anda çalışır; işlemci paylaşılınca 3 dakikayı aşabilir
+  }, 600_000)
 })

@@ -1,6 +1,8 @@
 // Veritabanı varsayılanları, birleştirme (mükerrer kontrolü) ve sürüm uyumu.
 
 import { mergeInvoices } from './build'
+import { normalizePortals } from './portals'
+import { RECEIPT_SCENARIO } from './receipt/toInvoice'
 import type { Category, Client, Db, Invoice } from './types'
 
 export const CATEGORY_COLORS = [
@@ -61,7 +63,22 @@ function normalizeClients(raw: unknown): Client[] {
   if (!Array.isArray(raw)) return []
   return raw
     .filter((c): c is Client => !!c && typeof c === 'object' && typeof (c as Client).id === 'string')
-    .map((c) => ({ ...c, name: c.name || c.id, taxIds: Array.isArray(c.taxIds) ? c.taxIds.filter((t) => typeof t === 'string') : [] }))
+    .map(({ portals, ...c }) => {
+      const p = normalizePortals(portals)
+      return { ...c, name: c.name || c.id, taxIds: Array.isArray(c.taxIds) ? c.taxIds.filter((t) => typeof t === 'string') : [], ...(p ? { portals: p } : {}) }
+    })
+}
+
+/**
+ * 0.8.1 ve öncesi: saat hiçbir belgede tutulmaz; fişlerde Z no da gösterilmez (belge no "Z0121-F0001" -> "F0001",
+ * receipt.zNo silinir). Kayıt anahtarı değişmez: aynı belge yeniden içe aktarılınca mükerrer sayılmaya devam eder.
+ */
+function dropTimeAndZ<T extends LegacyInvoice>(inv: T): T {
+  const { time: _time, ...rest } = inv as T & { time?: string }
+  if (inv.scenario !== RECEIPT_SCENARIO) return rest as T
+  const receipt = inv.receipt ? { ...inv.receipt } : undefined
+  if (receipt) delete (receipt as { zNo?: string }).zNo
+  return { ...rest, no: inv.no.replace(/^Z\d+-(?=F)/, ''), ...(receipt ? { receipt } : {}) } as T
 }
 
 /** Diskten okunan veriyi güvenli biçimde Db'ye çevirir (eksik alanları tamamlar, eski sürümleri taşır). */
@@ -69,7 +86,9 @@ export function normalizeDb(raw: unknown): Db {
   const base = emptyDb()
   if (!raw || typeof raw !== 'object') return base
   const r = raw as Partial<Db> & { settings?: LegacySettings }
-  let invoices: LegacyInvoice[] = Array.isArray(r.invoices) ? r.invoices.map((i) => ({ ...i, issues: i.issues ?? [], vat: i.vat ?? [] })) : []
+  let invoices: LegacyInvoice[] = Array.isArray(r.invoices)
+    ? r.invoices.map((i) => dropTimeAndZ({ ...i, issues: i.issues ?? [], vat: i.vat ?? [] }))
+    : []
   let clients = normalizeClients(r.settings?.clients)
 
   // 0.3 ve öncesi: "Firmalarım" (kendi VKN/TCKN'ler) -> mükellefler. Fişler eskiden ilk firmaya sayılırdı.
@@ -119,6 +138,8 @@ export function mergeIntoDb(existing: Invoice[], incoming: Invoice[]): { invoice
       byKey.set(inv.key, mergeInvoices(old, inv))
       stats.updated++
     } else {
+      // Zaten kayıtlı ama mükellefi yoksa, yüklerken seçilen mükellefe atanır (başka mükellefe atanmışsa dokunulmaz)
+      if (!old.clientId && inv.clientId) byKey.set(inv.key, { ...old, clientId: inv.clientId })
       stats.duplicates++
     }
   }

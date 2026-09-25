@@ -17,7 +17,6 @@ export interface TextInvoiceData {
   no?: string
   ettn?: string
   date?: string
-  time?: string
   scenario?: string
   type?: string
   ids: TextId[]
@@ -193,14 +192,8 @@ export function parsePageText(rawLines: string[]): TextInvoiceData {
 
   const date =
     /Fatura\s*Tarihi\s*:?\s*(\d{1,2})\s*[-./]\s*(\d{1,2})\s*[-./]\s*(\d{4})(?:\s+(\d{1,2}:\d{2}(?::\d{2})?))?/i.exec(text)
-  if (date) {
-    data.date = `${date[3]}-${date[2].padStart(2, '0')}-${date[1].padStart(2, '0')}`
-    if (date[4] && !/^0?0:00(:00)?$/.test(date[4])) data.time = date[4]
-  }
-  if (!data.time) {
-    const time = /(?:Fatura|Düzenleme)\s*(?:Saati|Zamanı)\s*:?\s*(\d{1,2}:\d{2}(?::\d{2})?)/i.exec(text)
-    if (time) data.time = time[1]
-  }
+  // Tarihin yanındaki saat okunmaz (gerekmiyor)
+  if (date) data.date = `${date[3]}-${date[2].padStart(2, '0')}-${date[1].padStart(2, '0')}`
 
   const scenario = /Senaryo\s*:?\s*([A-ZİÇĞÖŞÜ]{4,})/.exec(text)
   if (scenario) data.scenario = scenario[1].toUpperCase()

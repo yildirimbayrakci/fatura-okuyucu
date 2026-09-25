@@ -8,7 +8,8 @@ Everything runs offline on this PC; no server, no paid service, no data leaves t
 - **PDF with QR (karekod)** — decodes the GİB *Karekod Standardı* JSON (seller/buyer VKN-TCKN, type, date, number, ETTN, totals, VAT per rate).
   The parser tolerates the variants seen in the wild: `vkntckn` / `VknTckn`, `malhizmettoplam` / `MalHizmet`, `kdvmatrah(20.00)` / `KdvMatrahi(20)`, broken JSON, extra URL QR codes on the same page, etc.
 - **PDF without QR** (e.g. e-Arşiv printouts from the GİB portal, several invoices in one PDF) — all fields are read from the PDF text layer.
-- **Seller / buyer names, invoice time, withholding (tevkifat), item descriptions** — taken from the PDF text (not in the QR). Names can be corrected once per VKN in *Cariler* and are remembered.
+- **Seller / buyer names, withholding (tevkifat), item descriptions** — taken from the PDF text (not in the QR). No document keeps a
+  time of day (dates only). Names can be corrected once per VKN in *Cariler* and are remembered.
 - **XML (UBL-TR)** and **ZIP** files containing PDFs/XMLs. XML is the richest source (line items); if the same invoice arrives as PDF and XML, the XML version wins and user edits are kept.
 - **Duplicate protection** by ETTN (fallback: seller VKN + invoice number).
 - **Consistency checks** — VKN/TCKN check digits, ETTN format, VAT = base × rate, totals, payable vs. tax-inclusive (withholding / rounding / other taxes such as energy consumption tax).
@@ -25,13 +26,15 @@ Everything runs offline on this PC; no server, no paid service, no data leaves t
   `Documents\Aphos\Telefondan Gelenler\<client>\<date>\`; each one is read automatically in the background.
 - A photo taken with **Fotoğraf çek** opens a crop screen first: drag the corners (or the frame) around the receipts, **Döndür** turns it
   90°, then **Gönder** or **Yeniden çek**. Cropping happens at full resolution before the photo is shrunk, so the receipt keeps more detail
-  for OCR. Photos picked with **Galeriden seç** are sent directly.
+  for OCR. Photos picked with **Galeriden seç** land in a *Seçilen fotoğraflar* tray: **Hepsini gönder** sends them at once, and any
+  photo can first be tapped to crop / rotate it in the same editor (**Tamam** returns to the tray; the thumbnail shows *Kırpıldı*).
 - **OCR** is PaddleOCR PP-OCRv6 (multilingual, Apache-2.0) run locally with ONNX Runtime in a separate Electron utility process —
   no internet, no paid service. About 10–15 s per photo on a normal office PC.
 - **Several receipts per photo**: each receipt's `TOPLAM` line is an anchor; its column and its header block (tax-office / VKN line and the
   dense lines above it) give the receipt's boundaries. Bank-slip "TOPLAM … TL" lines and folded receipts are handled.
-- **Fields**: business name, VKN/TCKN (validated by check digit; a single misread digit is repaired when exactly one digit fits), date, time,
-  fiş no, Z no, EKÜ no, device serial, items with VAT rate, discount, KDV, TOPLAM, payment type.
+- **Fields**: business name, VKN/TCKN (validated by check digit; a single misread digit is repaired when exactly one digit fits), date,
+  fiş no, EKÜ no, device serial, items with VAT rate, discount, KDV, TOPLAM, payment type. The receipt's time and Z no are not shown
+  or stored (the Z no is still read to separate receipts on one photo and stays inside the duplicate-check key).
   Cross-checks (items vs. TOPLAM vs. payment, KDV vs. rates) produce a confidence score.
 - Receipts with a QR code (fuel receipts, e-Arşiv slips) use the QR values; a photographed e-Fatura/e-Arşiv with the GİB QR is read from the QR.
 - Every receipt is marked **kontrol bekliyor** until approved: the detail panel shows the receipt cut out of the photo next to editable fields.
@@ -59,6 +62,14 @@ on new receipt layouts until more samples are added to the truth file.
   any order). A client found by its TCKN or VKN gets the new title and any missing number (existing numbers are never removed); rows
   with no match become new clients. A preview shows new / updated / unchanged / skipped rows (invalid check digit, missing title, numbers
   belonging to two different clients) before anything is saved. A VKN whose leading zero Excel dropped is restored.
+- **Integrator portals** (client form › *Entegratör portalı*): add the client's portal account (Kolaysoft platform: Mikrokom, Kolaysoft,
+  İsteksoft, SmartDönüşüm, Uni-dox…; Trendyol e-Faturam; or any other address) with username and password. **Portalı aç** (client row,
+  or the month bar when a client is selected) opens the portal in its own Aphos window with a remembered session per account; the
+  saved username/password are filled into the login form (never submitted automatically, and only on the portal's own domain). Every
+  file downloaded there is saved under `Documents\Aphos\Portaldan Gelenler\<client>\<date>\`; XML / ZIP / PDF are imported for that
+  client. Passwords are encrypted with Windows' own protection (`userData\portal-sifreleri.bin`); they are never in the database,
+  backups or the UI. In the portals, pick the XML / UBL download (bulk ZIP for a month is fine), not PDF or Excel. Fully automatic
+  fetching will only be built on the integrators' official web services.
 - **Many clients (thousands)**: the Mükellefler page and the import preview show 100 rows per page with search (title words or any
   part of a VKN/TCKN). Once there are more than 15 clients the sidebar gets a search box, and above 100 it lists only clients that have
   documents (plus the selected one); the rest are found by typing. The phone page also gets a search box above its client list.
@@ -105,8 +116,15 @@ downloaded; no data is sent. A new version downloads in the background, is verif
 *Yeniden başlat ve güncelle* (sidebar button) or when the app is closed. Data in `%APPDATA%\Aphos` is kept. The startup check can be turned
 off in *Ayarlar*. The portable exe cannot update itself; it only reports a new version and opens the download page.
 
-Drag PDF / XML / ZIP files, photos or whole folders onto the window (or use *Dosya ekle* / *Klasör ekle*). If a client is selected in the
-sidebar, receipts and unmatched documents are assigned to it.
+Drag PDF / XML / ZIP files, photos or whole folders onto the window (or use *Dosya ekle* / *Klasör ekle*). One upload belongs to one
+client: if a client is selected in the sidebar, receipts and unmatched documents are assigned to it; otherwise Aphos asks *Bu belgeler
+hangi mükellefin?* (search, recently used clients first, or *Mükellef seçmeden yükle*). A document already in the database without a
+client takes the chosen client; documents already assigned elsewhere are not moved.
+
+After the import the list switches to **Son yükleme**: only the documents of that upload, with a banner (new / already registered /
+problem files) and a warning when documents went to a different client or stayed unassigned because their VKN says so. *Son yükleme*
+also appears in the sidebar; phone and portal notifications have a **Göster** button, and phone photos sent within 15 minutes for the
+same client form one upload. Uploads are kept for the session (the last 10).
 
 Clicking a row opens the detail drawer on the right. Its **Belge** tab shows the source document inside the app
 (PDF pages rendered with PDFium, receipt photos with the receipt's region outlined, XML as indented text; zoom with
@@ -146,8 +164,12 @@ APHOS_SELFTEST_OUT=<output folder> APHOS_SELFTEST_INPUT=<folder with invoices> n
 1. **PDFium** (WebAssembly, `@embedpdf/pdfium`) renders each page at 200 dpi; **zxing-cpp** (WebAssembly, `zxing-wasm`) decodes QR codes.
 2. If no invoice QR is found, the page's embedded images are decoded at native resolution with a sharp (nearest-neighbour) upscale —
    many issuers embed a small 140×140 QR image that blurs when the page is rendered — then 300 and 108 dpi renders are tried.
-3. The page text (PDFium text layer) supplies names, time, withholding and item text; without a QR it supplies everything.
-4. Continuation pages (no invoice header) are attached to the previous invoice and not rendered, which keeps imports fast (~0.15 s per page).
+3. The page text (PDFium text layer) supplies names, withholding and item text; without a QR it supplies everything.
+4. **Noter makbuzu** pages ("NOTERLİK E-MAKBUZU") are recognized first and read by their own parser (`src/core/notary.ts`): notary
+   office + TCKN as seller, the payer ("İlgilinin Ad Soyad / Unvan (TCKN/VKN)") as buyer, so the client matches as a purchase; Belge No,
+   ETTN, journal no and transaction; KDV on the notary fee / other collections (base found by matching the printed KDV to a legal rate),
+   harç / değerli kağıt etc. as a 0 % line. They are a document type of their own (*Belge türü › Yalnız noter makbuzları*).
+5. Continuation pages (no invoice header) are attached to the previous invoice and not rendered, which keeps imports fast (~0.15 s per page).
 
 The heavy work runs in a Web Worker so the UI stays responsive.
 

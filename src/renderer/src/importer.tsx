@@ -1,12 +1,15 @@
-// Dosya içe aktarma akışı: yolları aç -> oku -> (fotoğrafsa OCR) -> worker'da işle -> veritabanına birleştir.
-// Telefondan gelen fotoğraflar "sessiz" modda (pencere açmadan) sıraya alınıp işlenir.
+// Dosya içe aktarma akışı: yolları aç -> (mükellef seçilmemişse sor) -> oku -> (fotoğrafsa OCR) -> worker'da işle ->
+// veritabanına birleştir -> "Son yükleme" partisi olarak göster.
+// Telefondan / portaldan gelenler "sessiz" modda (pencere açmadan) sıraya alınıp işlenir; bildirimdeki "Göster" partiyi açar.
 
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react'
 import { mergeIntoDb, type MergeStats } from '../../core/db'
+import { addBatch, type BatchOrigin, type ImportBatch } from '../../core/importBatch'
 import { parseReceiptsFromOcr } from '../../core/receipt'
 import { regionsToRefine } from '../../core/receipt/refine'
 import type { Invoice } from '../../core/types'
 import { api } from './api'
+import { ClientPickDialog } from './components/ClientPickDialog'
 import { processFile, processPhoto } from './engine/client'
 import { baseName, IMAGE_EXT } from './format'
 import { useStore } from './store'
@@ -35,30 +38,51 @@ export interface ImportState {
   finishedAt?: number
   /** Fişlerin ve VKN'si eşleşmeyen belgelerin atanacağı mükellef. */
   clientId?: string
+  /** Bu içe aktarmanın düştüğü "Son yükleme" partisi */
+  batchId?: string
 }
 
 export interface RunOptions {
-  /** Arka planda (pencere açmadan) işle: telefondan gelenler. */
+  /** Arka planda (pencere açmadan) işle: telefondan / portaldan gelenler. */
   quiet?: boolean
   clientId?: string
+  /** Arka plandaki bildirimin metni ve partilerin birleşmesi için kaynak */
+  origin?: 'phone' | 'portal'
+  /** Mükellef verilmemişse sorulsun mu (sessiz olmayanlarda varsayılan: evet) */
+  askClient?: boolean
 }
+
+type Job = { paths: string[]; quiet: boolean; clientId?: string; origin?: RunOptions['origin'] }
 
 interface ImporterValue {
   state: ImportState | null
   run: (paths: string[], opts?: RunOptions) => Promise<ImportState | null>
   close: () => void
+  /** Bu oturumdaki yüklemeler (en yeni başta) */
+  batches: ImportBatch[]
+  /** Listede gösterilmesi istenen parti (her istekte n değişir) */
+  focus: { id: string; n: number } | null
+  showBatch: (id: string) => void
 }
 
 const ImporterContext = createContext<ImporterValue | null>(null)
 
+const cleanError = (err: unknown) => (err as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+
 export function ImporterProvider({ children }: { children: ReactNode }) {
   const { update, getDb, toast } = useStore()
   const [state, setState] = useState<ImportState | null>(null)
+  const [batches, setBatches] = useState<ImportBatch[]>([])
+  const batchesRef = useRef<ImportBatch[]>([])
+  const [focus, setFocus] = useState<{ id: string; n: number } | null>(null)
+  const [pick, setPick] = useState<{ count: number; resolve: (v: string | null | undefined) => void } | null>(null)
   const busy = useRef(false)
-  const waiting = useRef<{ paths: string[]; quiet: boolean; clientId?: string }[]>([])
+  const waiting = useRef<Job[]>([])
+
+  const showBatch = useCallback((id: string) => setFocus({ id, n: Date.now() }), [])
 
   const runOnce = useCallback(
-    async (paths: string[], quiet: boolean, clientId?: string): Promise<ImportState> => {
+    async (paths: string[], quiet: boolean, clientId?: string): Promise<{ state: ImportState; keys: string[]; newKeys: string[] }> => {
       const files = await api.expandPaths(paths)
       let s: ImportState = { running: true, quiet, clientId, total: files.length, done: 0, outcomes: [], startedAt: Date.now() }
       setState(s)
@@ -93,46 +117,86 @@ export function ImporterProvider({ children }: { children: ReactNode }) {
           collected.push(...(clientId ? r.invoices.map((inv) => ({ ...inv, clientId: inv.clientId ?? clientId })) : r.invoices))
           outcome = { path, fileName, invoices: r.invoices.length, problems: r.problems, error: r.error, reread }
         } catch (err) {
-          outcome = { path, fileName, invoices: 0, problems: [], error: (err as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') }
+          outcome = { path, fileName, invoices: 0, problems: [], error: cleanError(err) }
         }
         s = { ...s, done: s.done + 1, outcomes: [...s.outcomes, outcome] }
         setState(s)
       }
       // İstatistik anlık görüntüden; birleştirme saf fonksiyon olduğundan güncellemede tekrar uygulanır.
+      const before = new Set(getDb().invoices.map((i) => i.key))
       const stats: MergeStats = mergeIntoDb(getDb().invoices, collected).stats
       update((db) => ({ ...db, invoices: mergeIntoDb(db.invoices, collected).invoices }))
-      return { ...s, running: false, current: undefined, phase: undefined, page: undefined, stats, finishedAt: Date.now() }
+      const keys = [...new Set(collected.map((i) => i.key))]
+      return {
+        state: { ...s, running: false, current: undefined, phase: undefined, page: undefined, stats, finishedAt: Date.now() },
+        keys,
+        newKeys: keys.filter((k) => !before.has(k)),
+      }
     },
     [update, getDb],
   )
 
+  /** Yüklemeyi "Son yükleme" partilerine ekler; partinin kimliğini döndürür. */
+  const record = (job: Job, s: ImportState, keys: string[], newKeys: string[]): string => {
+    const origin: BatchOrigin = job.origin ?? 'manual'
+    const problems = s.outcomes
+      .filter((o) => o.error || o.problems.length || !o.invoices)
+      .map((o) => ({ fileName: o.fileName, msg: o.error ?? o.problems[0] ?? 'Belge bulunamadı' }))
+    const next = addBatch(batchesRef.current, {
+      id: `b${s.startedAt ?? Date.now()}`,
+      startedAt: s.startedAt ?? Date.now(),
+      updatedAt: s.finishedAt ?? Date.now(),
+      clientId: job.clientId,
+      origin,
+      files: s.total,
+      keys,
+      newKeys,
+      problems,
+    })
+    batchesRef.current = next
+    setBatches(next)
+    return next[0].id
+  }
+
   const run = useCallback(
     async (paths: string[], opts: RunOptions = {}): Promise<ImportState | null> => {
       if (!paths.length) return null
-      const quiet = !!opts.quiet
-      const clientId = opts.clientId
+      let clientId = opts.clientId
+      // Mükellef seçilmemişse sor: bir yüklemedeki dosyaların hepsi aynı mükellefin
+      if (!opts.quiet && clientId === undefined && opts.askClient !== false && getDb().settings.clients.length) {
+        const files = await api.expandPaths(paths)
+        if (files.length) {
+          const answer = await new Promise<string | null | undefined>((resolve) => setPick({ count: files.length, resolve }))
+          setPick(null)
+          if (answer === undefined) return null
+          clientId = answer ?? undefined
+          paths = files
+        }
+      }
+      const next: Job = { paths, quiet: !!opts.quiet, clientId, origin: opts.origin }
       if (busy.current) {
-        waiting.current.push({ paths, quiet, clientId })
+        waiting.current.push(next)
         return null
       }
       busy.current = true
       let last: ImportState | null = null
       try {
-        let job: { paths: string[]; quiet: boolean; clientId?: string } | undefined = { paths, quiet, clientId }
+        let job: Job | undefined = next
         while (job) {
-          const s = await runOnce(job.paths, job.quiet, job.clientId)
-          last = s
+          const { state: s, keys, newKeys } = await runOnce(job.paths, job.quiet, job.clientId)
+          const batchId = s.total ? record(job, s, keys, newKeys) : undefined
+          last = { ...s, batchId }
           if (s.quiet) {
-            // Arka planda (telefondan) gelenler: pencere yerine bildirim
+            // Arka planda (telefondan / portaldan) gelenler: pencere yerine bildirim; "Göster" partiyi açar
             setState(null)
             const bad = s.outcomes.filter((o) => o.error || o.problems.length || !o.invoices).length
             const added = s.stats?.added ?? 0
-            toast(
-              `Telefondan ${s.total} fotoğraf okundu: ${added} yeni kayıt${bad ? `, ${bad} sorunlu` : ''}`,
-              bad ? 'error' : 'success',
-            )
+            const what = job.origin === 'portal' ? `Portaldan ${s.total} dosya` : `Telefondan ${s.total} fotoğraf`
+            toast(`${what} okundu: ${added} yeni kayıt${bad ? `, ${bad} sorunlu` : ''}`, bad ? 'error' : 'success', batchId ? { label: 'Göster', run: () => showBatch(batchId) } : undefined)
           } else {
-            setState(s)
+            setState(last)
+            // Yüklenenler listede kaybolmasın: liste bu yüklemeye geçer (pencerenin arkasında)
+            if (batchId) showBatch(batchId)
           }
           job = waiting.current.shift()
         }
@@ -141,12 +205,19 @@ export function ImporterProvider({ children }: { children: ReactNode }) {
       }
       return last
     },
-    [runOnce, toast],
+    // record yalnız ref ve setState kullanır
+    [runOnce, toast, getDb, showBatch],
   )
 
   const close = useCallback(() => setState((s) => (s?.running ? s : null)), [])
+  const recent = [...new Set(batches.map((b) => b.clientId).filter((id): id is string => !!id))].slice(0, 5)
 
-  return <ImporterContext.Provider value={{ state, run, close }}>{children}</ImporterContext.Provider>
+  return (
+    <ImporterContext.Provider value={{ state, run, close, batches, focus, showBatch }}>
+      {children}
+      {pick && <ClientPickDialog count={pick.count} recent={recent} onPick={(id) => pick.resolve(id)} onCancel={() => pick.resolve(undefined)} />}
+    </ImporterContext.Provider>
+  )
 }
 
 export function useImporter(): ImporterValue {

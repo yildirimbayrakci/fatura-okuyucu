@@ -12,12 +12,13 @@ export function isReceipt(inv: Pick<Invoice, 'scenario'>): boolean {
   return inv.scenario === RECEIPT_SCENARIO
 }
 
+/** Mükerrer kontrolü için kayıt anahtarı. Z no yalnız burada kullanılır (ekranda gösterilmez); eski kayıtlarla uyum için değişmez. */
 export function receiptKey(taxId: string | undefined, date: string | undefined, zNo: string | undefined, fisNo: string | undefined, total: number | undefined): string {
   return ['FIS', taxId || '?', date || '?', zNo || '', fisNo || '', total ?? ''].join('|')
 }
 
-export function receiptNo(zNo: string | undefined, fisNo: string | undefined): string {
-  return `${zNo ? `Z${zNo.padStart(4, '0')}-` : ''}F${fisNo ? fisNo.padStart(4, '0') : '?'}`
+export function receiptNo(fisNo: string | undefined): string {
+  return `F${fisNo ? fisNo.padStart(4, '0') : '?'}`
 }
 
 /** KDV dahil tutarlardan orana göre matrah / KDV. */
@@ -66,9 +67,8 @@ export function receiptToInvoice(p: ParsedReceipt, src: Omit<InvoiceSource, 'kin
   const payment = p.payments[0]
   return {
     key: receiptKey(taxId, date, p.zNo, fisNo, total),
-    no: receiptNo(p.zNo, fisNo),
+    no: receiptNo(fisNo),
     date,
-    time: p.time,
     scenario: RECEIPT_SCENARIO,
     type: RECEIPT_TYPE,
     currency: 'TRY',
@@ -85,7 +85,6 @@ export function receiptToInvoice(p: ParsedReceipt, src: Omit<InvoiceSource, 'kin
     qrRaw: qr?.raw,
     issues: receiptIssues(p, qr),
     receipt: {
-      zNo: p.zNo,
       ekuNo: p.ekuNo,
       fisNo,
       deviceSerial: p.deviceSerial,
@@ -101,9 +100,7 @@ export function receiptToInvoice(p: ParsedReceipt, src: Omit<InvoiceSource, 'kin
 export interface ReceiptEdit {
   taxId: string
   date: string
-  time?: string
   fisNo?: string
-  zNo?: string
   /** KDV dahil tutarların oranlara dağılımı. */
   vatLines: { rate: number; gross: number }[]
 }
@@ -120,14 +117,13 @@ export function applyReceiptEdit(inv: Invoice, e: ReceiptEdit): Invoice {
     ...inv,
     seller: { ...inv.seller, id: e.taxId },
     date: e.date,
-    time: e.time || undefined,
-    no: receiptNo(e.zNo, e.fisNo),
+    no: receiptNo(e.fisNo),
     vat,
     lineTotal: round2(vat.reduce((s, v) => s + v.base, 0)),
     taxInclusive: total,
     payable: total,
     issues,
-    receipt: { ...(inv.receipt ?? { confidence: 1 }), fisNo: e.fisNo, zNo: e.zNo, reviewed: true },
+    receipt: { ...(inv.receipt ?? { confidence: 1 }), fisNo: e.fisNo, reviewed: true },
   }
 }
 

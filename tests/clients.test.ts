@@ -159,6 +159,55 @@ describe('eski veriden taşıma', () => {
     expect(d.settings.clients).toEqual([A])
   })
 
+  it('eski kayıtlarda saat (her belgede) ve fişlerde Z no kaldırılır; kayıt anahtarı korunur', () => {
+    const key = `FIS|${OTHER}|2026-08-30|121|1|12000`
+    const d = normalizeDb({
+      invoices: [
+        { ...inv({ key: 'efatura1' }), time: '14:20:19' },
+        {
+          ...inv({ key }),
+          no: 'Z0121-F0001',
+          time: '13:00',
+          scenario: RECEIPT_SCENARIO,
+          receipt: { zNo: '121', ekuNo: '1', fisNo: '1', confidence: 1 },
+        },
+      ],
+      settings: { clients: [A], parties: {} },
+    })
+    expect(d.invoices[0]).not.toHaveProperty('time')
+    expect(d.invoices[0].key).toBe('efatura1')
+    const r = d.invoices[1]
+    expect(r).toMatchObject({ key, no: 'F0001', receipt: { ekuNo: '1', fisNo: '1', confidence: 1 } })
+    expect(r).not.toHaveProperty('time')
+    expect(r.receipt).not.toHaveProperty('zNo')
+  })
+
+  it('portal hesapları: geçerliler korunur, bozuk adres / eksik kimlik atılır, şifre alanı hiç taşınmaz', () => {
+    const d = normalizeDb({
+      invoices: [],
+      settings: {
+        clients: [
+          {
+            ...A,
+            portals: [
+              { id: 'p1', kind: 'kolaysoft', url: 'https://portal.mikrokomdonusum.com/accounting/login', username: 'mk', password: 'gizli' },
+              { id: 'p2', kind: 'bilinmeyen', url: 'https://ornek-entegrator.com/giris' },
+              { id: 'p3', kind: 'trendyol', url: 'javascript:alert(1)' },
+              { kind: 'trendyol', url: 'https://trendyolefaturam.com/portal/giris' },
+            ],
+          },
+          { ...B, portals: 'bozuk' },
+        ],
+        parties: {},
+      },
+    })
+    expect(d.settings.clients[0].portals).toEqual([
+      { id: 'p1', kind: 'kolaysoft', url: 'https://portal.mikrokomdonusum.com/accounting/login', username: 'mk' },
+      { id: 'p2', kind: 'other', url: 'https://ornek-entegrator.com/giris' },
+    ])
+    expect(d.settings.clients[1]).toEqual(B)
+  })
+
   it('güncelleme denetimi ayarı: varsayılan açılışta, "manual" korunur, bilinmeyen değer atılır', () => {
     expect(normalizeDb({ invoices: [], settings: { clients: [], parties: {} } }).settings.updateCheck).toBeUndefined()
     expect(normalizeDb({ invoices: [], settings: { clients: [], parties: {}, updateCheck: 'manual' } }).settings.updateCheck).toBe('manual')

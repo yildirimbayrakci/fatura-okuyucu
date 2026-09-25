@@ -6,8 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { invoicesFromScans, scanPdf } from '../src/core/pdfPipeline'
 import type { Invoice } from '../src/core/types'
 import { getNodeEngine } from './helpers/nodePdfEnv'
-
-const SAMPLES = resolve(__dirname, '..', '..')
+import { EXAMPLES } from './helpers/samples'
 
 function listPdfs(dir: string): string[] {
   const out: string[] = []
@@ -20,7 +19,12 @@ function listPdfs(dir: string): string[] {
   return out
 }
 
-const files = existsSync(SAMPLES) ? listPdfs(SAMPLES) : []
+// examples/ içinde yalnız e-Fatura ve e-Arşiv klasörleri (noter makbuzları notary.test.ts'te); yoksa eski düzen: üst klasör
+const files = existsSync(EXAMPLES)
+  ? ['e-fatura', 'e-arşiv'].map((d) => join(EXAMPLES, d)).filter((d) => existsSync(d)).flatMap(listPdfs)
+  : existsSync(resolve(__dirname, '..', '..'))
+    ? listPdfs(resolve(__dirname, '..', '..'))
+    : []
 
 describe.skipIf(files.length === 0)('örnek PDF klasörü', () => {
   const results = new Map<string, { invoices: Invoice[]; problems: string[]; ms: number }>()

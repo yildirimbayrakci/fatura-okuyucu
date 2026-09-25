@@ -25,6 +25,7 @@ export const IMAGE_EXT = /\.(jpe?g|png|webp|bmp|tiff?|heic|heif)$/i
 export const TYPE_LABEL: Record<string, string> = {
   SATIS: 'Normal',
   FIS: 'Fiş',
+  MAKBUZ: 'Makbuz',
   IADE: 'İade',
   TEVKIFAT: 'Tevkifat',
   TEVKIFATIADE: 'Tevkifat İade',
@@ -38,6 +39,7 @@ export const TYPE_LABEL: Record<string, string> = {
 
 export const SCENARIO_LABEL: Record<string, string> = {
   OKCFIS: 'Yazar kasa',
+  NOTERMAKBUZ: 'Noter makbuzu',
   TEMELFATURA: 'Temel',
   TICARIFATURA: 'Ticari',
   EARSIVFATURA: 'e-Arşiv',

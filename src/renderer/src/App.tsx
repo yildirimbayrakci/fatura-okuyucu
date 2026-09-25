@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { buildExportPayload } from '../../core/exportPayload'
 import { newId } from '../../core/db'
+import { docKind } from '../../core/docTypes'
 import { suggestClients } from '../../core/report'
 import { api } from './api'
 import { ClientTree } from './components/ClientTree'
@@ -90,7 +91,7 @@ const NAV: { id: Page; label: string; icon: ReactNode }[] = [
 export function App() {
   const store = useStore()
   const { db, rows, ready, loadError } = store
-  const { run, state: importState, close: closeImport } = useImporter()
+  const { run, state: importState, close: closeImport, batches, focus, showBatch } = useImporter()
   const [page, setPage] = useState<Page>('invoices')
   const [filters, setFilters] = useState<InvoiceFilters>(DEFAULT_FILTERS)
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
@@ -108,7 +109,12 @@ export function App() {
   useEffect(() => {
     if (phoneRegistered) return
     phoneRegistered = true
-    api.onPhoneFile((path, clientId) => void run([path], { quiet: true, clientId }))
+    api.onPhoneFile((path, clientId) => void run([path], { quiet: true, clientId, origin: 'phone' }))
+    // Portal penceresinden indirilenler: belge ise o mükellefe aktarılır, değilse (Excel vb.) yalnız kaydedilir
+    api.onPortalFile((path, clientId, importable) => {
+      if (importable) void run([path], { quiet: true, clientId, origin: 'portal' })
+      else storeRef.current.toast('Portaldan indirilen dosya kaydedildi (belge değil, içe aktarılmadı)', 'info', { label: 'Klasörü aç', run: () => void api.showInFolder(path) })
+    })
   }, [run])
 
   // Güncelleme: açılıştan biraz sonra (Ayarlar'da kapatılmadıysa) sessizce denetlenir; indirilince haber verilir.
@@ -126,10 +132,19 @@ export function App() {
   }, [upd.state])
 
   const pickClient = (client: string, period: string) => {
-    setFilters({ ...filters, client, period, status: filters.client === client ? filters.status : 'all' })
+    setFilters({ ...filters, client, period, status: filters.client === client ? filters.status : 'all', batch: null })
     setSelectedKey(null)
     setPage('invoices')
   }
+
+  // "Son yükleme": içe aktarma bitince (ya da bildirimdeki "Göster" ile) liste o yüklemenin belgelerine geçer
+  useEffect(() => {
+    if (!focus) return
+    setFilters({ ...DEFAULT_FILTERS, batch: focus.id })
+    setSelectedKey(null)
+    setPage('invoices')
+  }, [focus])
+  const latestBatch = batches[0]
 
   // Dosya/klasör sürükle-bırak (her sayfada).
   useEffect(() => {
@@ -355,6 +370,69 @@ export function App() {
         await api.selfTestShot('05d-mukellef-arama')
         typeInto('.page .search input', '')
         typeInto('.tree-search input', '')
+        // Entegratör portalı: hesap + şifre kaydı, pencere, form doldurma, indirilen XML'in o mükellefe aktarılması
+        const ayse = storeRef.current.getDb().settings.clients.find((c) => c.taxIds.includes('10000000146'))
+        if (cfg.portalUrl && ayse) {
+          const acc = { id: 'p_selftest', kind: 'other' as const, url: cfg.portalUrl, username: 'deneme-kullanici' }
+          storeRef.current.update((d) => ({
+            ...d,
+            settings: { ...d.settings, clients: d.settings.clients.map((c) => (c.id === ayse.id ? { ...c, portals: [acc] } : c)) },
+          }))
+          const saved = await api.portalSetPassword(acc.id, 'deneme-sifre')
+          await sleep(300)
+          await api.selfTestShot('05e-portal-dugmesi')
+          const opened = await api.portalOpen({ accountId: acc.id, clientId: ayse.id, clientName: ayse.name, kind: acc.kind, url: acc.url, username: acc.username })
+          await sleep(2500)
+          const probe = await api.selfTestPortalProbe(acc.id)
+          const t = performance.now()
+          let row = storeRef.current.rows.find((r) => r.inv.no === 'PRT2026000000001')
+          while (!row && performance.now() - t < 20_000) {
+            await sleep(300)
+            row = storeRef.current.rows.find((r) => r.inv.no === 'PRT2026000000001')
+          }
+          summary.portal = {
+            saved,
+            opened,
+            probe,
+            passwordStatus: await api.portalPasswordStatus([acc.id]),
+            imported: !!row,
+            toClient: row?.clientId === ayse.id,
+            dbHasPassword: JSON.stringify(storeRef.current.getDb()).includes('deneme-sifre'),
+          }
+          // Mükellef formundaki portal hesabı (şifre alanı "kayıtlı" göstermeli, şifrenin kendisini değil)
+          const ayseRow = [...document.querySelectorAll<HTMLTableRowElement>('.page .table-wrap tbody tr')].find((tr) => tr.textContent?.includes(ayse.name))
+          ;[...(ayseRow?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find((b) => b.textContent === 'Düzenle')?.click()
+          await sleep(600)
+          await api.selfTestShot('05f-portal-hesabi')
+          const pw = document.querySelector<HTMLInputElement>('.portal-row input[type="password"]')
+          ;(summary.portal as Record<string, unknown>).formPassword = { value: pw?.value, placeholder: pw?.placeholder }
+          ;[...document.querySelectorAll<HTMLButtonElement>('.modal-foot button')].find((b) => b.textContent === 'Vazgeç')?.click()
+          await sleep(200)
+        }
+        // Yükleme akışı: mükellef seçilmeden dosya eklenince sorulur; bitince liste "Son yükleme"ye geçer
+        if (cfg.paths.length && ayse) {
+          setFilters(DEFAULT_FILTERS)
+          setPage('invoices')
+          await sleep(300)
+          const pending = run(cfg.paths.slice(0, 3))
+          await sleep(1200)
+          const asked = !!document.querySelector('.pick-dialog')
+          await api.selfTestShot('05g-mukellef-sor')
+          typeInto('.pick-dialog input', ayse.name.split(' ')[0])
+          await sleep(300)
+          document.querySelector<HTMLButtonElement>('.pick-item')?.click()
+          await pending
+          closeImport()
+          await sleep(800)
+          summary.batchView = {
+            asked,
+            title: document.querySelector('.page-head h1')?.textContent,
+            banner: document.querySelector('.batch-banner')?.textContent,
+            rows: document.querySelectorAll('.table-wrap tbody tr').length,
+            sidebar: document.querySelector('.tree-batch')?.textContent,
+          }
+          await api.selfTestShot('05h-son-yukleme')
+        }
         setPage('categories')
         await sleep(500)
         await api.selfTestShot('05-kategoriler')
@@ -394,6 +472,7 @@ export function App() {
           counterparty: r.counterparty.name,
           category: r.categoryName,
           source: r.inv.source.kind,
+          kind: docKind(r.inv),
           payable: r.inv.payable,
         }))
       } catch (err) {
@@ -437,7 +516,15 @@ export function App() {
             )}
           </button>
         ))}
-        <ClientTree rows={rows} clients={db.settings.clients} filters={filters} onPick={pickClient} onManage={() => setPage('clients')} />
+        <ClientTree
+          rows={rows}
+          clients={db.settings.clients}
+          filters={filters}
+          onPick={pickClient}
+          onManage={() => setPage('clients')}
+          batch={latestBatch && { id: latestBatch.id, count: latestBatch.keys.length }}
+          onPickBatch={showBatch}
+        />
         <div className="sidebar-foot">
           {(upd.state === 'ready' || (upd.state === 'available' && upd.portable)) && (
             <Button

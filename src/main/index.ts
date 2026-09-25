@@ -7,12 +7,15 @@ import { readFileSync } from 'node:fs'
 import type { ExportPayload } from '../core/exportPayload'
 import { isValidVkn } from '../core/ids'
 import type { ReportPayload } from '../core/reports'
-import { IPC, type AppInfo, type ClientSheet, type PhoneClient, type SelfTestConfig } from '../shared/api'
+import { IPC, type AppInfo, type ClientSheet, type PhoneClient, type PortalOpenRequest, type SelfTestConfig } from '../shared/api'
 import { readSheetRows, writeReportWorkbook, writeSheetRows, writeWorkbook } from './excel'
 import { runOcr, runOcrRegions, stopOcr } from './ocrHost'
 import { phoneInfo, startPhoneServer, stopPhoneServer } from './phoneServer'
 import { dataFilePath, loadDb, migrateLegacyData, saveDb } from './store'
 import { checkForUpdates, initUpdater, installUpdate, openReleasesPage, updateStatus } from './updater'
+import { closeAllPortals, forgetPortal, initPortals, openPortal, portalWindowFor } from './portal'
+import { portalPasswordStatus, setPortalPassword } from './secrets'
+import { startFakePortal } from './selfTestPortal'
 
 const SUPPORTED = new Set(['.pdf', '.xml', '.zip', '.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tif', '.tiff', '.heic', '.heif'])
 
@@ -130,6 +133,8 @@ function createWindow() {
   win.on('ready-to-show', () => {
     if (!selfTestOut) win.show()
   })
+  // Ana pencere kapanınca açık portal pencereleri de kapanır (uygulama arkada açık kalmasın)
+  win.on('closed', () => closeAllPortals())
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (e, url) => {
     if (!url.startsWith('app://') && !url.startsWith(process.env.ELECTRON_RENDERER_URL ?? '\u0000')) e.preventDefault()
@@ -264,6 +269,20 @@ function registerIpc() {
     if (r.canceled || !r.filePaths[0]) return null
     return JSON.parse(await readFile(r.filePaths[0], 'utf8'))
   })
+  initPortals({
+    folder: selfTestOut ? join(selfTestOut, 'portal') : join(app.getPath('documents'), 'Aphos', 'Portaldan Gelenler'),
+    onFile: (path, clientId, importable) => mainWindow?.webContents.send(IPC.portalFile, path, clientId, importable),
+    hidden: !!selfTestOut,
+  })
+  ipcMain.handle(IPC.portalOpen, (_e, req: PortalOpenRequest) => openPortal(req))
+  ipcMain.handle(IPC.portalSetPassword, (_e, accountId: string, password: string | null) =>
+    typeof accountId === 'string' && accountId ? setPortalPassword(accountId, typeof password === 'string' ? password : null) : false,
+  )
+  ipcMain.handle(IPC.portalPasswordStatus, (_e, ids: string[]) => portalPasswordStatus(Array.isArray(ids) ? ids.filter((i) => typeof i === 'string') : []))
+  ipcMain.handle(IPC.portalForget, async (_e, accountId: string) => {
+    setPortalPassword(accountId, null)
+    await forgetPortal(accountId)
+  })
   initUpdater((s) => mainWindow?.webContents.send(IPC.updateEvent, s))
   ipcMain.handle(IPC.updateCheck, () => checkForUpdates())
   ipcMain.handle(IPC.updateStatus, () => updateStatus())
@@ -278,7 +297,17 @@ function registerIpc() {
       paths: selfTestInput ? await expandPaths([selfTestInput]) : [],
       excelPath: join(selfTestOut, 'rapor.xlsx'),
       updateTest: !!process.env.APHOS_UPDATE_TEST_CONFIG,
+      portalUrl: await startFakePortal(),
     }
+  })
+  ipcMain.handle(IPC.selfTestPortalProbe, async (_e, accountId: string) => {
+    const win = selfTestOut ? portalWindowFor(accountId) : undefined
+    if (!win) return { open: false }
+    const values = await win.webContents.executeJavaScript(
+      `({ user: document.querySelector('input[name=kullanici]')?.value, passLength: document.querySelector('input[type=password]')?.value.length })`,
+    )
+    await win.webContents.executeJavaScript(`document.querySelector('#indir').click()`)
+    return { open: true, title: win.getTitle(), ...values }
   })
   ipcMain.handle(IPC.selfTestShot, async (_e, name: string) => {
     if (!selfTestOut || !mainWindow) return
@@ -306,7 +335,8 @@ app.whenReady().then(async () => {
   registerIpc()
   applySavedTheme()
   createWindow()
-  if (selfTestOut) setTimeout(() => app.quit(), 180_000)
+  // Güvenlik ağı: otomatik test takılırsa kapanır (örnek klasöründe fiş OCR'ı birkaç dakika sürebilir)
+  if (selfTestOut) setTimeout(() => app.quit(), 600_000)
 })
 
 app.on('window-all-closed', () => app.quit())

@@ -2,6 +2,8 @@ node_modules/
 out/
 release/
 tests/.output/
+# Gerçek mükellef belgeleri (testler buradan okur; depoya girmez)
+examples/
 *.log
 *.tsbuildinfo
 .env

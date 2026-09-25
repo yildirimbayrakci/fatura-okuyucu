@@ -59,6 +59,16 @@ export function mobilePageHtml(uploadPath: string, clients: PhoneClient[] = [], 
             background:transparent; color:#fff; font-size:14px; font-weight:600; touch-action:manipulation; }
   .ed-btn svg { width:22px; height:22px; }
   .ed-btn.primary { flex:1.4; background:var(--primary); border-color:var(--primary); }
+  /* Galeriden seçilenler: gönderilmeden önce (isteğe bağlı) düzenleme */
+  .tray { margin-bottom:12px; }
+  .tray-hint { font-size:13px; color:var(--muted); margin:0 0 10px; }
+  .tray-grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin-bottom:12px; }
+  .tray-item { position:relative; aspect-ratio:1; border-radius:10px; overflow:hidden; background:#eee; }
+  .tray-item img { width:100%; height:100%; object-fit:cover; display:block; }
+  .tray-x { position:absolute; top:4px; right:4px; width:28px; height:28px; border-radius:14px; border:0; background:rgba(0,0,0,.6);
+            color:#fff; font-size:18px; line-height:28px; padding:0; touch-action:manipulation; }
+  .tray-badge { position:absolute; left:4px; bottom:4px; padding:2px 7px; border-radius:8px; background:var(--good); color:#fff;
+                font-size:11px; font-weight:600; }
 </style>
 </head>
 <body>
@@ -82,6 +92,14 @@ export function mobilePageHtml(uploadPath: string, clients: PhoneClient[] = [], 
     Galeriden seç
   </label>
   <input id="gal" type="file" accept="image/*" multiple>
+
+  <div class="card tray" id="tray" hidden>
+    <h2>Seçilen fotoğraflar (<span id="trayCount">0</span>)</h2>
+    <p class="tray-hint">İsterseniz fotoğrafa dokunup kırpın / döndürün; gerekmiyorsa doğrudan gönderin.</p>
+    <div class="tray-grid" id="trayGrid"></div>
+    <button type="button" class="btn" id="traySend">Hepsini gönder</button>
+    <button type="button" class="btn secondary" id="trayClear">Vazgeç</button>
+  </div>
 
   <div class="card">
     <h2>Gönderilenler</h2>
@@ -117,7 +135,7 @@ export function mobilePageHtml(uploadPath: string, clients: PhoneClient[] = [], 
     </button>
     <button type="button" class="ed-btn primary" id="edSend">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg>
-      Gönder
+      <span id="edSendLabel">Gönder</span>
     </button>
   </div>
 </div>
@@ -273,7 +291,9 @@ export function mobilePageHtml(uploadPath: string, clients: PhoneClient[] = [], 
 
   function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 
-  function openEditor(file) {
+  // opts.mode: 'camera' (Gönder: hemen gönderilir) ya da 'tray' (Tamam: seçilenler listesine döner, kırpma saklanır)
+  // opts.state: önceki kırpma/döndürme (listedeki fotoğraf yeniden açılınca); opts.onDone(blob, state)
+  function openEditor(file, opts) {
     var url = URL.createObjectURL(file);
     var img = new Image();
     img.onload = function () {
@@ -284,13 +304,24 @@ export function mobilePageHtml(uploadPath: string, clients: PhoneClient[] = [], 
       var preview = document.createElement('canvas');
       preview.width = Math.round(w * k); preview.height = Math.round(h * k);
       preview.getContext('2d').drawImage(img, 0, 0, preview.width, preview.height);
-      ed = { file: file, img: img, preview: preview, rot: 0, crop: { x: 0, y: 0, w: 1, h: 1 } };
+      var st = opts.state;
+      ed = {
+        file: file, img: img, preview: preview, mode: opts.mode, onDone: opts.onDone,
+        rot: st ? st.rot : 0,
+        crop: st ? { x: st.crop.x, y: st.crop.y, w: st.crop.w, h: st.crop.h } : { x: 0, y: 0, w: 1, h: 1 }
+      };
+      document.getElementById('edRetake').hidden = opts.mode === 'tray';
+      document.getElementById('edSendLabel').textContent = opts.mode === 'tray' ? 'Tamam' : 'Gönder';
       editor.hidden = false;
       document.body.style.overflow = 'hidden';
       draw();
     };
-    // Tarayıcı açamadıysa (ör. HEIC) olduğu gibi gönderilir; bilgisayar gerekirse uyarır
-    img.onerror = function () { URL.revokeObjectURL(url); add([file]); };
+    // Tarayıcı açamadıysa (ör. HEIC): kameradan geldiyse olduğu gibi gönderilir; listede düzenlenmeden kalır
+    img.onerror = function () {
+      URL.revokeObjectURL(url);
+      if (opts.mode === 'camera') add([file]);
+      else alert('Bu fotoğraf burada düzenlenemiyor; olduğu gibi gönderilecek.');
+    };
     img.src = url;
   }
 
@@ -430,21 +461,99 @@ export function mobilePageHtml(uploadPath: string, clients: PhoneClient[] = [], 
     g.translate(rw / 2, rh / 2);
     g.rotate(e.rot * Math.PI / 2);
     g.drawImage(img, -w / 2, -h / 2, w, h);
-    var clientId = clientSel.value;
     closeEditor();
-    c.toBlob(function (blob) {
-      if (!blob) { add([e.file]); return; }
-      queue.push({ file: e.file, blob: blob, st: row(blob, e.file.name || 'foto.jpg'), clientId: clientId });
-      next();
-    }, 'image/jpeg', 0.9);
+    c.toBlob(function (blob) { e.onDone(blob, { rot: e.rot, crop: e.crop }); }, 'image/jpeg', 0.9);
   });
 
   cam.addEventListener('change', function () {
     var f = cam.files && cam.files[0];
     cam.value = '';
-    if (f) openEditor(f);
+    if (!f) return;
+    var clientId = clientSel.value;
+    openEditor(f, {
+      mode: 'camera',
+      onDone: function (blob) {
+        if (!blob) { add([f]); return; }
+        queue.push({ file: f, blob: blob, st: row(blob, f.name || 'foto.jpg'), clientId: clientId });
+        next();
+      }
+    });
   });
-  gal.addEventListener('change', function () { add(gal.files); gal.value = ''; });
+
+  // Galeriden seçilenler önce listede toplanır: istenen fotoğraf düzenlenir, "Hepsini gönder" ile gönderilir
+  var tray = [];
+  var trayEl = document.getElementById('tray');
+  var trayGrid = document.getElementById('trayGrid');
+
+  function renderTray() {
+    trayEl.hidden = !tray.length;
+    document.getElementById('trayCount').textContent = String(tray.length);
+    trayGrid.innerHTML = '';
+    tray.forEach(function (item, i) {
+      var cell = document.createElement('div');
+      cell.className = 'tray-item';
+      var img = document.createElement('img');
+      img.src = item.url;
+      img.alt = item.file.name || 'fotoğraf';
+      img.addEventListener('click', function () {
+        openEditor(item.file, {
+          mode: 'tray',
+          state: item.state,
+          onDone: function (blob, state) {
+            if (!blob) return;
+            URL.revokeObjectURL(item.url);
+            item.blob = blob;
+            item.state = state;
+            item.url = URL.createObjectURL(blob);
+            renderTray();
+          }
+        });
+      });
+      cell.appendChild(img);
+      if (item.blob) {
+        var badge = document.createElement('span');
+        badge.className = 'tray-badge';
+        badge.textContent = 'Kırpıldı';
+        cell.appendChild(badge);
+      }
+      var x = document.createElement('button');
+      x.type = 'button';
+      x.className = 'tray-x';
+      x.setAttribute('aria-label', 'Listeden çıkar');
+      x.textContent = '×';
+      x.addEventListener('click', function () {
+        URL.revokeObjectURL(tray[i].url);
+        tray.splice(i, 1);
+        renderTray();
+      });
+      cell.appendChild(x);
+      trayGrid.appendChild(cell);
+    });
+  }
+
+  gal.addEventListener('change', function () {
+    var files = gal.files ? Array.prototype.slice.call(gal.files) : [];
+    gal.value = '';
+    if (!files.length) return;
+    files.forEach(function (f) { tray.push({ file: f, url: URL.createObjectURL(f) }); });
+    renderTray();
+    trayEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  document.getElementById('traySend').addEventListener('click', function () {
+    // Mükellef, gönderme anındaki seçimdir
+    var clientId = clientSel.value;
+    tray.forEach(function (item) {
+      queue.push({ file: item.file, blob: item.blob, st: row(item.blob || item.file, item.file.name || 'foto.jpg'), clientId: clientId });
+    });
+    tray = [];
+    renderTray();
+    next();
+  });
+  document.getElementById('trayClear').addEventListener('click', function () {
+    tray.forEach(function (item) { URL.revokeObjectURL(item.url); });
+    tray = [];
+    renderTray();
+  });
 })();
 </script>
 </body>

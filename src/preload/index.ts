@@ -27,6 +27,13 @@ const api: AppApi = {
   pickClientSheet: () => ipcRenderer.invoke(IPC.pickClientSheet),
   exportBackup: (db) => ipcRenderer.invoke(IPC.exportBackup, db),
   importBackup: () => ipcRenderer.invoke(IPC.importBackup),
+  portalOpen: (req) => ipcRenderer.invoke(IPC.portalOpen, req),
+  portalSetPassword: (accountId, password) => ipcRenderer.invoke(IPC.portalSetPassword, accountId, password),
+  portalPasswordStatus: (accountIds) => ipcRenderer.invoke(IPC.portalPasswordStatus, accountIds),
+  portalForget: (accountId) => ipcRenderer.invoke(IPC.portalForget, accountId),
+  onPortalFile: (cb) => {
+    ipcRenderer.on(IPC.portalFile, (_e, path: string, clientId: string, importable: boolean) => cb(path, clientId, importable))
+  },
   updateCheck: () => ipcRenderer.invoke(IPC.updateCheck),
   updateStatus: () => ipcRenderer.invoke(IPC.updateStatus),
   onUpdateStatus: (cb) => {
@@ -40,6 +47,7 @@ const api: AppApi = {
   selfTestConfig: () => ipcRenderer.invoke(IPC.selfTestConfig),
   selfTestShot: (name) => ipcRenderer.invoke(IPC.selfTestShot, name),
   selfTestDone: (summary) => ipcRenderer.invoke(IPC.selfTestDone, summary),
+  selfTestPortalProbe: (accountId) => ipcRenderer.invoke(IPC.selfTestPortalProbe, accountId),
 }
 
 contextBridge.exposeInMainWorld('api', api)

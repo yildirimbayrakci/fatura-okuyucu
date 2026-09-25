@@ -3,6 +3,7 @@
 
 import type { WrappedPdfiumModule } from '@embedpdf/pdfium'
 import { invoiceFromQr, invoiceFromText } from './build'
+import { isNotaryPage, notaryToInvoice, parseNotaryReceipt } from './notary'
 import { PdfDocument, prepareForDecode, type RasterImage } from './pdfium'
 import { parseFileNameHint, parsePageText } from './pdfText'
 import { parseQrPayload } from './qr'
@@ -109,6 +110,17 @@ export function invoicesFromScans(scans: PageScan[], ref: FileRef, importedAt: s
   })
 
   for (const scan of scans) {
+    // Noter makbuzu: kendi düzeni var, fatura okuyucusuna girmez
+    if (isNotaryPage(scan.lines)) {
+      const inv = notaryToInvoice(parseNotaryReceipt(scan.lines), src(scan.page))
+      if (inv) {
+        if (!invoices.some((i) => i.key === inv.key)) invoices.push(inv)
+        current = inv
+      } else {
+        problems.push(`Sayfa ${scan.page}: noter makbuzu okunamadı (belge no ya da toplam bulunamadı)`)
+      }
+      continue
+    }
     const text = scan.lines.length ? parsePageText(scan.lines) : undefined
     const qrs = scan.codes.map((raw) => ({ raw, res: parseQrPayload(raw) }))
     const found = qrs.filter((x) => x.res.ok)

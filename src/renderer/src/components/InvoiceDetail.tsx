@@ -193,7 +193,7 @@ export function InvoiceDetail({
           <div className="kv-row">
             <span>Tarih</span>
             <strong>
-              {trDate(inv.date)} {inv.time && <span className="muted">{inv.time}</span>} <CopyBtn text={trDate(inv.date)} label="Tarih" />
+              {trDate(inv.date)} <CopyBtn text={trDate(inv.date)} label="Tarih" />
             </strong>
           </div>
           <div className="kv-row">

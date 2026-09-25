@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { clientIndex } from '../../../core/categorize'
 import { newId } from '../../../core/db'
+import { isNotary } from '../../../core/docTypes'
+import { summarizeBatch } from '../../../core/importBatch'
 import { buildExportPayload } from '../../../core/exportPayload'
 import { findRow, suggestClients, totalsOf, type Row } from '../../../core/report'
 import { isReceipt } from '../../../core/receipt/toInvoice'
@@ -8,6 +10,7 @@ import type { DocStatus } from '../../../core/types'
 import { nextOpenPeriod, STATUS_LABEL, STATUS_ORDER } from '../../../core/work'
 import { api } from '../api'
 import { InvoiceDetail } from '../components/InvoiceDetail'
+import { PortalButtons } from '../components/PortalAccounts'
 import { Badge, Button, CategoryPill, PageHeader, Segmented, StatusPill } from '../components/ui'
 import { DEFAULT_FILTERS, matchesClient, needsReview, rowMatches, type InvoiceFilters } from '../filters'
 import { DIR_SHORT, money, monthLabel, periodLabel, SOURCE_SHORT, trDate, typeLabel } from '../format'
@@ -37,7 +40,7 @@ const MAX_ROWS = 3000
 function sortValue(r: Row, k: SortKey): string | number {
   switch (k) {
     case 'date':
-      return r.inv.date + (r.inv.time ?? '')
+      return r.inv.date
     case 'no':
       return r.inv.no
     case 'counterparty':
@@ -150,7 +153,12 @@ export function InvoicesPage({
   onOpenReport: (client: string, period: string) => void
 }) {
   const { db, rows, update, toast } = useStore()
-  const { run } = useImporter()
+  const { run, batches } = useImporter()
+  // "Son yükleme" görünümü: yalnız o içe aktarmanın getirdiği belgeler
+  const batch = filters.batch ? batches.find((b) => b.id === filters.batch) : undefined
+  const batchKeys = useMemo(() => (batch ? new Set(batch.keys) : undefined), [batch])
+  const batchNew = useMemo(() => new Set(batch?.newKeys ?? []), [batch])
+  const inBatch = (r: Row) => !batchKeys || batchKeys.has(r.inv.key)
   const drawer = useDrawerWidth()
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'date', desc: true })
   const [sel, setSel] = useState<Set<string>>(() => new Set())
@@ -163,6 +171,10 @@ export function InvoicesPage({
 
   // Filtre değişince seçim temizlenir (görünmeyen satırlar yanlışlıkla değişmesin).
   useEffect(() => setSel(new Set()), [filters])
+  // Oturumdan düşmüş bir yüklemeye bakılıyorsa (en çok 10 tutulur) normal listeye dön
+  useEffect(() => {
+    if (filters.batch && !batch) setFilters({ ...filters, batch: null })
+  }, [filters, batch, setFilters])
 
   const periods = useMemo(() => {
     const ps = new Set<string>()
@@ -175,22 +187,23 @@ export function InvoicesPage({
   const statusCounts = useMemo(() => {
     const c: Record<'all' | DocStatus, number> = { all: 0, new: 0, checked: 0, ask: 0, done: 0, excluded: 0 }
     for (const r of rows) {
-      if (!rowMatches(r, filters, true)) continue
+      if (!inBatch(r) || !rowMatches(r, filters, true)) continue
       c[r.status]++
       if (r.status !== 'excluded') c.all++
     }
     return c
-  }, [rows, filters])
+    // inBatch batchKeys'e bağlı
+  }, [rows, filters, batchKeys])
 
   const filtered = useMemo(() => {
-    const list = rows.filter((r) => rowMatches(r, filters))
+    const list = rows.filter((r) => inBatch(r) && rowMatches(r, filters))
     const dir = sort.desc ? -1 : 1
     return list.sort((a, b) => {
       const va = sortValue(a, sort.key)
       const vb = sortValue(b, sort.key)
       return (typeof va === 'number' && typeof vb === 'number' ? va - vb : String(va).localeCompare(String(vb), 'tr')) * dir
     })
-  }, [rows, filters, sort])
+  }, [rows, filters, sort, batchKeys])
 
   const totalsIn = useMemo(() => totalsOf(filtered.filter((r) => r.direction === 'in')), [filtered])
   const totalsOut = useMemo(() => totalsOf(filtered.filter((r) => r.direction === 'out')), [filtered])
@@ -225,7 +238,7 @@ export function InvoicesPage({
     toast(`${name || id} mükellef olarak eklendi`, 'success')
   }
 
-  const title = client ? client.name : filters.client === 'none' ? 'Atanmamış belgeler' : 'Belgeler'
+  const title = batch ? 'Son yükleme' : client ? client.name : filters.client === 'none' ? 'Atanmamış belgeler' : 'Belgeler'
   const contextLabel = [client?.name ?? (filters.client === 'none' ? 'Atanmamış' : 'Tüm mükellefler'), filters.period !== 'all' && periodLabel(filters.period)]
     .filter(Boolean)
     .join(' · ')
@@ -234,7 +247,7 @@ export function InvoicesPage({
     const parts: string[] = [contextLabel]
     if (filters.status !== 'all') parts.push(`Durum: ${STATUS_LABEL[filters.status]}`)
     if (filters.direction !== 'all') parts.push(DIR_SHORT[filters.direction])
-    if (filters.docType !== 'all') parts.push(filters.docType === 'fis' ? 'Yalnız fişler' : 'Yalnız faturalar')
+    if (filters.docType !== 'all') parts.push({ fatura: 'Yalnız faturalar', fis: 'Yalnız fişler', noter: 'Yalnız noter makbuzları' }[filters.docType])
     if (filters.onlyUnreviewed) parts.push('Kontrol bekleyen fişler')
     if (filters.category !== 'all')
       parts.push(`Kategori: ${filters.category === 'none' ? 'Kategorisiz' : db.categories.find((c) => c.id === filters.category)?.name}`)
@@ -476,6 +489,46 @@ export function InvoicesPage({
           </div>
         )}
 
+        {batch &&
+          (() => {
+            const sum = summarizeBatch(batch, rows)
+            const bc = batch.clientId ? clientById.get(batch.clientId) : undefined
+            const when = new Date(batch.startedAt).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })
+            const source = batch.origin === 'phone' ? 'Telefondan · ' : batch.origin === 'portal' ? 'Portaldan · ' : ''
+            return (
+              <div className="batch-banner">
+                <IconUpload size={18} />
+                <div className="batch-info">
+                  <div>
+                    <strong>Son yükleme</strong> · {when} · {source}
+                    {bc ? <strong>{bc.name}</strong> : 'mükellef seçilmeden'} · {batch.files} dosya → {sum.docs} belge
+                  </div>
+                  <div className="batch-stats">
+                    <Badge tone="good">{sum.fresh} yeni</Badge>
+                    {sum.existing > 0 && <Badge title="Bu belgeler daha önce yüklenmişti; yenisi eklenmedi">{sum.existing} zaten kayıtlıydı</Badge>}
+                    {batch.problems.length > 0 && (
+                      <Badge tone="warn" title={batch.problems.map((p) => `${p.fileName}: ${p.msg}`).join('\n')}>
+                        {batch.problems.length} sorunlu dosya
+                      </Badge>
+                    )}
+                    {bc && sum.elsewhere > 0 && (
+                      <span className="batch-warn">
+                        <IconWarn size={13} /> {sum.elsewhere} belge {bc.name} yerine başka mükellefe ya da atanmamışa gitti (alıcı / satıcı VKN'si
+                        farklı)
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <Button size="sm" onClick={() => setFilters({ ...DEFAULT_FILTERS, client: batch.clientId ?? 'all' })}>
+                  {bc ? 'Mükellefin tüm belgeleri' : 'Tüm belgeler'}
+                </Button>
+                <button type="button" className="icon-btn" onClick={() => set({ batch: null })} aria-label="Son yükleme görünümünü kapat">
+                  <IconX size={15} />
+                </button>
+              </div>
+            )
+          })()}
+
         {client && isMonth && (
           <div className={`period-bar ${periodClosedAt ? 'is-closed' : ''}`}>
             <div className="period-info">
@@ -489,6 +542,7 @@ export function InvoicesPage({
               {periodClosedAt && <span className="muted">· {trDate(periodClosedAt.slice(0, 10))} tarihinde kapatıldı</span>}
             </div>
             <div className="period-actions">
+              <PortalButtons client={client} />
               <Button size="sm" icon={<IconChart size={14} />} onClick={() => onOpenReport(client.id, filters.period)}>
                 Dönem raporu
               </Button>
@@ -515,9 +569,10 @@ export function InvoicesPage({
             ]}
           />
           <select value={filters.docType} onChange={(e) => set({ docType: e.target.value as InvoiceFilters['docType'] })} aria-label="Belge türü">
-            <option value="all">Fatura + fiş</option>
+            <option value="all">Tüm belge türleri</option>
             <option value="fatura">Yalnız faturalar</option>
             <option value="fis">Yalnız fişler</option>
+            <option value="noter">Yalnız noter makbuzları</option>
           </select>
           <select value={filters.period} onChange={(e) => set({ period: e.target.value })} aria-label="Dönem">
             <option value="all">Tüm dönemler</option>
@@ -686,7 +741,7 @@ export function InvoicesPage({
             <tbody>
               {visible.map((r) => {
                 const warn = r.inv.issues.find((i) => i.level === 'warn')
-                const t = r.inv.type && r.inv.type !== 'SATIS' && r.inv.type !== 'FIS' ? typeLabel(r.inv.type) : ''
+                const t = isNotary(r.inv) ? 'Noter makbuzu' : r.inv.type && r.inv.type !== 'SATIS' && r.inv.type !== 'FIS' ? typeLabel(r.inv.type) : ''
                 return (
                   <tr
                     key={r.key}
@@ -722,6 +777,7 @@ export function InvoicesPage({
                         {SOURCE_SHORT[r.inv.source.kind]}
                         {isReceipt(r.inv) && (r.inv.receipt?.reviewed ? ' ✓' : ' ?')}
                         {t && <span className="type-tag"> · {t}</span>}
+                        {batch && !batchNew.has(r.inv.key) && <span className="type-tag"> · zaten kayıtlıydı</span>}
                       </div>
                     </td>
                     <td className="cp">

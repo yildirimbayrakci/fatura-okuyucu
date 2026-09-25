@@ -9,9 +9,10 @@ import { parseReceiptsFromOcr, type ParsedReceipt } from '../src/core/receipt'
 import { applyRefinement, regionsToRefine, type ReceiptOcrMode } from '../src/core/receipt/refine'
 import { loadImage, PaddleOcr } from '../src/ocr/paddle'
 import { ocrRegions } from '../src/ocr/refineRegions'
+import { sampleDir } from './helpers/samples'
 import { TRUTH, type TruthReceipt } from './receipts.truth'
 
-const DIR = resolve(__dirname, '..', '..', 'Örnek YKF foto')
+const DIR = sampleDir('receipt', 'Örnek YKF foto')
 const OUT = resolve(__dirname, '.output')
 const MODELS = resolve(__dirname, '..', 'resources', 'ocr')
 const FIELDS = ['bulundu', 'vergiNo', 'tarih', 'fisNo', 'toplam', 'kdv'] as const

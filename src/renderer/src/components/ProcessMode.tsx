@@ -57,7 +57,6 @@ export function ProcessMode({ queue, start, title, onClose }: { queue: string[];
     ]
     if (inv.withholding) list.push({ label: 'Tevkifat', value: plainAmount(inv.withholding), shown: money(inv.withholding) })
     if (inv.ettn) list.push({ label: 'ETTN', value: inv.ettn })
-    if (inv.receipt?.zNo) list.push({ label: 'Z no', value: inv.receipt.zNo })
     return list.filter((f) => f.value).slice(0, 9)
   }, [row])
 

@@ -10,7 +10,6 @@ export interface UblInvoiceData {
   ettn?: string
   no: string
   date: string
-  time?: string
   scenario?: string
   type?: string
   currency: string
@@ -153,7 +152,6 @@ function mapInvoice(inv: Node): UblInvoiceData | undefined {
     ettn: val(inv.UUID)?.toLowerCase(),
     no: no.toUpperCase(),
     date: date.slice(0, 10),
-    time: val(inv.IssueTime)?.slice(0, 8),
     scenario: val(inv.ProfileID)?.toUpperCase(),
     type: val(inv.InvoiceTypeCode)?.toUpperCase(),
     currency: (val(inv.DocumentCurrencyCode) ?? 'TRY').toUpperCase(),

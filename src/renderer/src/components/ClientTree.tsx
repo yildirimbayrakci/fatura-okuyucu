@@ -6,7 +6,7 @@ import type { Client } from '../../../core/types'
 import { isClosed } from '../../../core/work'
 import { clientMatches, type InvoiceFilters } from '../filters'
 import { monthName } from '../format'
-import { IconDown, IconLock, IconPlus, IconRight, IconSearch } from '../icons'
+import { IconDown, IconLock, IconPlus, IconRight, IconSearch, IconUpload } from '../icons'
 
 /** Bu sayıdan çok mükellef varsa ağacın üstünde arama kutusu çıkar. */
 const SEARCH_FROM = 15
@@ -81,12 +81,17 @@ export function ClientTree({
   filters,
   onPick,
   onManage,
+  batch,
+  onPickBatch,
 }: {
   rows: Row[]
   clients: Client[]
   filters: InvoiceFilters
   onPick: (client: string, period: string) => void
   onManage: () => void
+  /** Bu oturumdaki en son yükleme */
+  batch?: { id: string; count: number }
+  onPickBatch: (id: string) => void
 }) {
   const tree = useMemo(() => buildTree(rows, clients), [rows, clients])
   const [query, setQuery] = useState('')
@@ -127,7 +132,7 @@ export function ClientTree({
       return n
     })
 
-  const active = (client: string, period: string) => filters.client === client && filters.period === period
+  const active = (client: string, period: string) => !filters.batch && filters.client === client && filters.period === period
 
   return (
     <div className="tree">
@@ -154,8 +159,20 @@ export function ClientTree({
           <span className="tree-label">Tüm belgeler</span>
           <span className="tree-count">{tree.all}</span>
         </button>
+        {batch && (
+          <button
+            type="button"
+            className={`tree-item tree-batch ${filters.batch ? 'active' : ''}`}
+            onClick={() => onPickBatch(batch.id)}
+            title="Bu oturumda en son yüklenen belgeler"
+          >
+            <IconUpload size={13} />
+            <span className="tree-label">Son yükleme</span>
+            <span className="tree-count">{batch.count}</span>
+          </button>
+        )}
         {(tree.unassigned > 0 || filters.client === 'none') && (
-          <button type="button" className={`tree-item ${filters.client === 'none' ? 'active' : ''}`} onClick={() => onPick('none', 'all')}>
+          <button type="button" className={`tree-item ${!filters.batch && filters.client === 'none' ? 'active' : ''}`} onClick={() => onPick('none', 'all')}>
             <span className="tree-label">Atanmamış</span>
             <span className="tree-count tree-count-warn">{tree.unassigned}</span>
           </button>

@@ -1,6 +1,6 @@
 // Renderer <-> main süreci arasındaki API sözleşmesi (preload bunu window.api olarak açar).
 
-import type { Db } from '../core/types'
+import type { Db, PortalKind } from '../core/types'
 import type { ExportPayload } from '../core/exportPayload'
 import type { ReportPayload } from '../core/reports'
 import type { OcrResult } from '../ocr/paddle'
@@ -30,6 +30,16 @@ export interface ClientSheet {
   rows: string[][]
 }
 
+/** Portal penceresini açmak için gerekenler (şifre ana süreçte, şifreli dosyadan okunur). */
+export interface PortalOpenRequest {
+  accountId: string
+  clientId: string
+  clientName: string
+  kind: PortalKind
+  url: string
+  username?: string
+}
+
 export type UpdateState = 'idle' | 'checking' | 'none' | 'available' | 'downloading' | 'ready' | 'error' | 'unsupported'
 
 /** Güncelleme durumu (ana süreç bildirir). */
@@ -49,6 +59,8 @@ export interface SelfTestConfig {
   excelPath: string
   /** APHOS_UPDATE_TEST_CONFIG verildiyse güncelleme de denenir (yerel sunucudan, kurmadan). */
   updateTest: boolean
+  /** Sahte entegratör portalının adresi (portal penceresi, doldurma, indirme + içe aktarma denenir). */
+  portalUrl?: string
 }
 
 export interface AppApi {
@@ -82,6 +94,15 @@ export interface AppApi {
   pickClientSheet(): Promise<ClientSheet | null>
   exportBackup(db: Db): Promise<string | null>
   importBackup(): Promise<unknown | null>
+  /** Entegratör portalını Aphos içinde ayrı pencerede açar (hesap başına kalıcı oturum). */
+  portalOpen(req: PortalOpenRequest): Promise<{ ok: boolean; error?: string }>
+  /** Şifreyi şifreli dosyaya yazar (null: siler); şifreleme yoksa false. Şifre arayüze hiç geri verilmez. */
+  portalSetPassword(accountId: string, password: string | null): Promise<boolean>
+  portalPasswordStatus(accountIds: string[]): Promise<Record<string, boolean>>
+  /** Hesap silinince: şifre, pencere ve oturum verileri silinir. */
+  portalForget(accountId: string): Promise<void>
+  /** Portaldan dosya indirildi (importable: XML / ZIP / PDF). */
+  onPortalFile(cb: (path: string, clientId: string, importable: boolean) => void): void
   /** GitHub'da yeni sürüm var mı bakar; varsa (kurulu sürümde) arka planda indirir. */
   updateCheck(): Promise<UpdateStatus>
   updateStatus(): Promise<UpdateStatus>
@@ -97,6 +118,8 @@ export interface AppApi {
   selfTestConfig(): Promise<SelfTestConfig | null>
   selfTestShot(name: string): Promise<void>
   selfTestDone(summary: unknown): Promise<void>
+  /** Otomatik test: portal penceresindeki doldurulmuş değerleri okur ve "XML indir"e tıklar. */
+  selfTestPortalProbe(accountId: string): Promise<unknown>
 }
 
 export const IPC = {
@@ -121,6 +144,12 @@ export const IPC = {
   pickClientSheet: 'clients:pickSheet',
   exportBackup: 'backup:export',
   importBackup: 'backup:import',
+  portalOpen: 'portal:open',
+  portalSetPassword: 'portal:setPassword',
+  portalPasswordStatus: 'portal:passwordStatus',
+  portalForget: 'portal:forget',
+  portalFile: 'portal:file',
+  selfTestPortalProbe: 'selftest:portalProbe',
   updateCheck: 'update:check',
   updateStatus: 'update:status',
   updateEvent: 'update:event',

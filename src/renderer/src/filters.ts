@@ -1,5 +1,6 @@
 // Belge listesi filtreleri (mükellef ağacı, sekmeler ve filtre çubuğu aynı durumu paylaşır).
 
+import { docKind, type DocKind } from '../../core/docTypes'
 import type { Row } from '../../core/report'
 import { isReceipt } from '../../core/receipt/toInvoice'
 import { foldTr } from '../../core/text'
@@ -13,11 +14,13 @@ export interface InvoiceFilters {
   /** 'all': "Hariç" dışındaki tüm durumlar */
   status: 'all' | DocStatus
   direction: 'all' | Direction
-  docType: 'all' | 'fatura' | 'fis'
+  docType: 'all' | DocKind
   category: string
   search: string
   onlyIssues: boolean
   onlyUnreviewed: boolean
+  /** "Son yükleme": yalnız bu içe aktarma partisinin belgeleri (parti kimliği) */
+  batch: string | null
 }
 
 export const DEFAULT_FILTERS: InvoiceFilters = {
@@ -30,6 +33,7 @@ export const DEFAULT_FILTERS: InvoiceFilters = {
   search: '',
   onlyIssues: false,
   onlyUnreviewed: false,
+  batch: null,
 }
 
 export const needsReview = (r: Row) => isReceipt(r.inv) && !r.inv.receipt?.reviewed
@@ -58,7 +62,7 @@ export function rowMatches(r: Row, f: InvoiceFilters, skipStatus = false): boole
   if (!matchesPeriod(r, f.period)) return false
   if (!skipStatus && (f.status === 'all' ? r.status === 'excluded' : r.status !== f.status)) return false
   if (f.direction !== 'all' && r.direction !== f.direction) return false
-  if (f.docType !== 'all' && isReceipt(r.inv) !== (f.docType === 'fis')) return false
+  if (f.docType !== 'all' && docKind(r.inv) !== f.docType) return false
   if (f.onlyUnreviewed && !needsReview(r)) return false
   if (f.category === 'none' ? r.categoryId !== null : f.category !== 'all' && r.categoryId !== f.category) return false
   if (f.onlyIssues && !r.inv.issues.some((i) => i.level === 'warn') && !r.late) return false

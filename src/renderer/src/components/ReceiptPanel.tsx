@@ -66,9 +66,7 @@ export function ReceiptEditor({ inv }: { inv: Invoice }) {
     () => ({
       taxId: inv.seller.id,
       date: inv.date,
-      time: inv.time ?? '',
       fisNo: inv.receipt?.fisNo ?? '',
-      zNo: inv.receipt?.zNo ?? '',
       lines: inv.vat.length
         ? inv.vat.map((v) => ({ rate: v.rate, gross: money(round2(v.base + v.amount)) }))
         : [{ rate: 20, gross: money(inv.taxInclusive) }],
@@ -113,9 +111,7 @@ export function ReceiptEditor({ inv }: { inv: Invoice }) {
           ? applyReceiptEdit(i, {
               taxId: f.taxId.replace(/\D/g, ''),
               date: f.date,
-              time: f.time,
               fisNo: f.fisNo.replace(/\D/g, '') || undefined,
-              zNo: f.zNo.replace(/\D/g, '') || undefined,
               vatLines: f.lines.map((l) => ({ rate: l.rate, gross: parseTrAmount(l.gross) ?? 0 })),
             })
           : i,
@@ -152,16 +148,8 @@ export function ReceiptEditor({ inv }: { inv: Invoice }) {
           <input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} />
         </label>
         <label>
-          <span>Saat</span>
-          <input value={f.time} placeholder="ss:dd" onChange={(e) => setF({ ...f, time: e.target.value })} />
-        </label>
-        <label>
           <span>Fiş no</span>
           <input value={f.fisNo} inputMode="numeric" onChange={(e) => setF({ ...f, fisNo: e.target.value })} />
-        </label>
-        <label>
-          <span>Z no</span>
-          <input value={f.zNo} inputMode="numeric" onChange={(e) => setF({ ...f, zNo: e.target.value })} />
         </label>
       </div>
       <table className="mini-table vat-edit">

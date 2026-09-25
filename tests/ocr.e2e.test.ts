@@ -4,8 +4,9 @@ import { existsSync, readdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { PaddleOcr } from '../src/ocr/paddle'
+import { sampleDir } from './helpers/samples'
 
-const DIR = resolve(__dirname, '..', '..', 'Örnek YKF foto')
+const DIR = sampleDir('receipt', 'Örnek YKF foto')
 const MODELS = resolve(__dirname, '..', 'resources', 'ocr')
 const photos = existsSync(DIR) ? readdirSync(DIR).filter((f) => /\.(jpe?g|png)$/i.test(f)).sort() : []
 
@@ -20,5 +21,6 @@ describe.skipIf(photos.length === 0)('OCR motoru (örnek fotoğraflar)', () => {
       console.log(f, r.lines.length, 'satır', JSON.stringify(r.timings))
       expect(r.lines.length).toBeGreaterThan(100)
     }
-  })
+    // Tam test takımında diğer OCR testiyle aynı anda çalışır; işlemci paylaşılınca 3 dakikayı aşabilir
+  }, 600_000)
 })

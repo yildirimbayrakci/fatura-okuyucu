@@ -990,6 +990,42 @@ td.cp .ellipsis {
   font-size: 12px;
 }
 
+/* Mükellef formu: entegratör portalı hesapları */
+.portal-accounts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.portal-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) 1.2fr 1.2fr auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.portal-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.portal-add {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 6px;
+}
+
+.portal-add-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 6px;
+}
+
 /* Mükellef yükleme önizlemesinde kutular süzgeç düğmesidir */
 .stat-filter {
   background: var(--panel);
@@ -2389,6 +2425,115 @@ button.url-line.active {
 .bulk-bar .link-btn {
   color: #9cc0ff;
   margin-left: auto;
+}
+
+/* "Son yükleme" görünümü */
+.batch-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--info-border);
+  border-left: 4px solid var(--primary);
+  border-radius: var(--radius);
+  background: var(--primary-weak);
+  color: var(--text);
+}
+
+.batch-banner > svg {
+  color: var(--primary);
+  flex: none;
+}
+
+.batch-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.batch-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.batch-stats .badge:first-child {
+  margin-left: 0;
+}
+
+.batch-warn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+  color: var(--warn-text);
+  font-size: 12.5px;
+}
+
+.tree-batch svg {
+  flex: none;
+  opacity: 0.8;
+}
+
+/* Yüklemeden önce mükellef seçimi */
+.pick-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pick-search {
+  max-width: none;
+}
+
+.pick-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 360px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.pick-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pick-item:last-child {
+  border-bottom: 0;
+}
+
+.pick-item:hover,
+.pick-item:focus-visible {
+  background: var(--hover);
+  outline: none;
+}
+
+.pick-name {
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pick-recent {
+  margin-left: 8px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--primary);
 }
 
 /* Dönem çubuğu */

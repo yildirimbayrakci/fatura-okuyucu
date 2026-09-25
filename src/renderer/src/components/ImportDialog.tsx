@@ -72,6 +72,9 @@ export function ImportDialog() {
         </div>
       )}
 
+      {!state.running && state.batchId && state.total > 0 && (
+        <p className="muted small">Yüklenen belgeler listede “Son yükleme” olarak açıldı; kenar çubuğundan da ulaşabilirsiniz.</p>
+      )}
       {!state.running && state.outcomes.some((o) => o.reread) && (
         <p className="muted small">
           {state.outcomes.reduce((s, o) => s + (o.reread ?? 0), 0)} fiş büyük boyutta yeniden okundu (Ayarlar › Fiş okuma).

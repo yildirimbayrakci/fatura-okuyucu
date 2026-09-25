@@ -1,5 +1,6 @@
 // Karekod / metin / XML verilerinden Invoice nesnesi üretme ve tutarlılık kontrolleri.
 
+import { NOTARY_SCENARIO } from './docTypes'
 import { isStandardInvoiceNo, isValidEttn, isValidTaxId } from './ids'
 import { formatRate, formatTr, round2 } from './money'
 import { partyNameForId, type TextInvoiceData } from './pdfText'
@@ -26,7 +27,8 @@ export function finalizeInvoice(inv: Invoice): Invoice {
   if (!inv.buyer.id) add('warn', 'Alıcı VKN/TCKN okunamadı')
   if (inv.ettn && !isValidEttn(inv.ettn)) add('warn', 'ETTN biçimi hatalı')
   if (!inv.ettn) add('info', 'ETTN yok; mükerrer kontrolü satıcı + fatura no ile yapılır')
-  if (inv.no && !isStandardInvoiceNo(inv.no)) add('info', `Fatura numarası standart biçimde değil (${inv.no})`)
+  // Noter makbuzunun belge numarası fatura seri biçiminde değildir
+  if (inv.no && inv.scenario !== NOTARY_SCENARIO && !isStandardInvoiceNo(inv.no)) add('info', `Fatura numarası standart biçimde değil (${inv.no})`)
   if (!/^\d{4}-\d{2}-\d{2}$/.test(inv.date) || Number.isNaN(Date.parse(inv.date))) add('warn', 'Fatura tarihi okunamadı')
 
   const vatSum = round2(inv.vat.reduce((s, v) => s + v.amount, 0))
@@ -111,7 +113,6 @@ export function invoiceFromQr(
     ettn: qr.ettn ?? t?.ettn,
     no,
     date: qr.date ?? t?.date ?? '',
-    time: t?.time,
     scenario: qr.scenario ?? t?.scenario,
     type: qr.type ?? t?.type,
     currency: qr.currency ?? t?.currency ?? 'TRY',
@@ -168,7 +169,6 @@ export function invoiceFromText(text: TextInvoiceData, lines: string[], source: 
     ettn: text.ettn,
     no: text.no ?? '',
     date: text.date,
-    time: text.time,
     scenario: text.scenario,
     type: text.type,
     currency: text.currency ?? 'TRY',
@@ -193,7 +193,6 @@ export function invoiceFromUbl(u: UblInvoiceData, source: InvoiceSource): Invoic
     ettn: u.ettn,
     no: u.no,
     date: u.date,
-    time: u.time,
     scenario: u.scenario,
     type: u.type,
     currency: u.currency,
@@ -227,7 +226,6 @@ export function mergeInvoices(existing: Invoice, incoming: Invoice): Invoice {
     ...primary,
     seller: { id: primary.seller.id || secondary.seller.id, name: primary.seller.name || secondary.seller.name },
     buyer: { id: primary.buyer.id || secondary.buyer.id, name: primary.buyer.name || secondary.buyer.name },
-    time: primary.time ?? secondary.time,
     lines: primary.lines ?? secondary.lines,
     itemsText: primary.itemsText ?? secondary.itemsText,
     qrRaw: primary.qrRaw ?? secondary.qrRaw,

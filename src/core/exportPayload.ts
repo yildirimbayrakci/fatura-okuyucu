@@ -1,5 +1,6 @@
 // Excel dışa aktarımı için düz veri. Renderer hazırlar, main süreci ExcelJS ile yazar.
 
+import { NOTARY_SCENARIO } from './docTypes'
 import { formatRate } from './money'
 import {
   DIRECTION_LABEL,
@@ -19,7 +20,6 @@ export interface ExportInvoiceRow {
   period: string
   status: string
   date: string
-  time: string
   no: string
   scenario: string
   type: string
@@ -66,9 +66,10 @@ export interface ExportPayload {
 
 const SOURCE_LABEL = { qr: 'Karekod', text: 'PDF metni', xml: 'XML', photo: 'Fotoğraf (OCR)' } as const
 
-/** Belge türü: e-Fatura, e-Arşiv ya da yazar kasa fişi. */
+/** Belge türü: e-Fatura, e-Arşiv, yazar kasa fişi ya da noter makbuzu. */
 export function docTypeLabel(scenario?: string): string {
   if (scenario === 'OKCFIS') return 'Yazar kasa fişi'
+  if (scenario === NOTARY_SCENARIO) return 'Noter makbuzu'
   if (scenario === 'EARSIVFATURA') return 'e-Arşiv'
   return 'e-Fatura'
 }
@@ -99,7 +100,6 @@ export function buildExportPayload(rows: Row[], db: Db, filterDescription: strin
         period: r.period,
         status: STATUS_LABEL[r.status],
         date: r.inv.date,
-        time: r.inv.time ?? '',
         no: r.inv.no,
         scenario: r.inv.scenario ?? '',
         type: r.inv.type ?? '',
