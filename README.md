@@ -104,20 +104,38 @@ on new receipt layouts until more samples are added to the truth file.
   belonging to two different clients) before anything is saved. A VKN whose leading zero Excel dropped is restored.
 - **Integrator portals** (client form › *Entegratör portalı*): add the client's portal account (Kolaysoft platform: Mikrokom, Kolaysoft,
   İsteksoft, SmartDönüşüm, Uni-dox…; Trendyol e-Faturam; or any other address) with username and password. **Portalı aç** (client row,
-  or the month bar when a client is selected) opens the portal in its own Aphos window with a remembered session per account; the
+  the top bar when a client and month are selected, or *Yükle ▾* on the Belgeler page) opens the portal in its own Aphos window with a remembered session per account; the
   saved username/password are filled into the login form (never submitted automatically, and only on the portal's own domain). Every
   file downloaded there is saved under `%USERPROFILE%\Aphos\Portaldan Gelenler\<client>\<date>\`; XML / ZIP / PDF are imported for that
   client. Passwords are encrypted with Windows' own protection (`userData\portal-sifreleri.bin`); they are never in the database,
   backups or the UI. In the portals, pick the XML / UBL download (bulk ZIP for a month is fine), not PDF or Excel. Fully automatic
   fetching will only be built on the integrators' official web services.
 - **Many clients (thousands)**: the Mükellefler page and the import preview show 100 rows per page with search (title words or any
-  part of a VKN/TCKN). Once there are more than 15 clients the sidebar gets a search box, and above 100 it lists only clients that have
-  documents (plus the selected one); the rest are found by typing. The phone page also gets a search box above its client list.
+  part of a VKN/TCKN). The sidebar client list has a search box and shows at most 100
+  clients per group; the rest are found by typing (or with Ctrl+K). The phone page also gets a search box above its client list.
   Data from 0.3 ("Firmalarım") is converted automatically; receipts keep the company they belonged to.
 - **Receipts** show only the shop's number, not the buyer's, so they go to the client chosen when importing: the client selected in the
-  sidebar tree (drag & drop, *Dosya ekle*), or the client picked on the phone page. A receipt that prints a client's VKN/TCKN is matched to it;
+  sidebar (drag & drop, *Dosya ekle*), or the client picked on the phone page. A receipt that prints a client's VKN/TCKN is matched to it;
   with a single client everything goes to that client. Anything else lands in **Atanmamış** and can be assigned in the drawer or in bulk.
-- **Sidebar tree**: client › year › month (booking period) with processed / total counts; a lock marks closed months.
+- **Layout**: a narrow page rail on the left (*Pano, Belgeler, Mükellefler, Raporlar*, then *Tanımlar*: *Kategoriler, Cariler*; *Ara*,
+  theme and *Ayarlar* at the bottom), the client list next to it, and the page on the right.
+- **One period for the whole app**: the top bar of Pano, Belgeler and Raporlar shows **which client** (searchable switcher) and **which
+  period** (`‹ Ağustos 2026 ›`, click for a month / year picker, *Tüm dönemler*, *Tarihsiz*). The period is remembered; on first start it
+  is the previous month (in September the accountant works on August). A closed month shows *Kapalı* next to it.
+- **Client list** (sidebar): no year / month folders. Every client shows this period's state: open documents, `?` for questions, ✓ when all
+  are processed, a lock for a closed month. Groups: ★ *Sabitlenenler* (pin with the star), *Bu dönem belgesi olanlar*, *Diğerleri* (folded).
+  *Tüm mükellefler*, *Son yükleme* and *Atanmamış* sit at the top. Each client has coloured initials, used everywhere it appears.
+- **Dönem panosu** (start page): every client for the selected period with documents, progress, waiting, questions, receipts awaiting
+  review, warnings, uncategorized and whether the month is closed, the busiest first. Clicking a row or a number opens that list;
+  **Sıradaki** starts processing mode on the client with the most open work. Unassigned and undated documents are flagged above.
+- **Belgeler page**: top bar (client · period · Alış/Satış, and for a client's month: *Portalı aç*, *Dönem raporu*, *Soruları kopyala*,
+  *Dönemi kapat*), one toolbar (search, *Filtre ▾* for document type / category / warnings / awaiting review with removable chips,
+  **Yükle ▾** = file / folder / phone / portal, *Excel*, *İşleme modu*), status tabs (the bulk bar replaces them while rows are ticked),
+  the list, and a totals line under it (Alış / Satış base, VAT, total, withholding; uncategorized / warnings / awaiting review shortcuts).
+  The detail drawer and processing mode start with **whose document it is**: client, Alış/Satış, booking period, status; then counterparty
+  and number.
+- **Keyboard**: `Ctrl+K` command palette (go to a client by name or VKN, a page, or an action), `/` list search, `↑` / `↓` previous / next
+  document, `Esc` closes the drawer, `Alt+←` / `Alt+→` previous / next period, `?` lists the shortcuts.
 - **Status per client**: *Yeni → Kontrol edildi → İşlendi*, plus *Sorulacak* (with the question text) and *Hariç* (left out of totals and
   exports). Tabs above the list filter by status; checkboxes allow bulk status change, client assignment and moving to another period.
 - **Booking period** defaults to the invoice month and can be changed per document (late invoices booked in a later month).
@@ -130,7 +148,7 @@ on new receipt layouts until more samples are added to the truth file.
 
 ## Reports (Raporlar)
 
-Per client and month (open from the sidebar, or *Dönem raporu* on the month bar). *Excel'e aktar* writes all of it to one workbook
+Per client and month: the same client and period as the top bar (or *Dönem raporu* on a client's month in Belgeler). *Excel'e aktar* writes all of it to one workbook
 (*Özet*, *Form Ba*, *Form Bs*, *Numara Boşlukları*). Documents marked *Hariç* and documents in other currencies are left out (and counted).
 
 - **Dönem durumu** — documents, processed, waiting, questions, uncategorized, warnings, receipts (and vehicle contracts) awaiting review;
@@ -143,7 +161,29 @@ Per client and month (open from the sidebar, or *Dönem raporu* on the month bar
 - **Numara boşlukları** — gaps in the client's own sales invoice series (GİB numbering: series + year + sequence) for the selected year; a gap
   may be a cancelled invoice or one not imported yet.
 
-Documents whose date could not be read have no month; they are listed under **Tarihsiz** in the sidebar tree until a date or period is set.
+Documents whose date could not be read have no month; they are listed under **Tarihsiz** (period picker; the dashboard shows the count) until a date or period is set.
+
+## Document files (Belgeler folder)
+
+- Every imported file also gets a copy with a readable name in **`%USERPROFILE%\Aphos\Belgeler`**:
+  `<Client (VKN)>\<year>\<08 Ağustos>\<Alış|Satış>\2026-08-12_<counterparty>_<number>.pdf` (unassigned: `_Atanmamış`, no date:
+  `Tarihsiz`). Your own files are never touched; files that arrived through Aphos (phone, portal, Gelen Kutusu) are moved instead of
+  copied. A PDF / photo with several documents stays one file (earliest date + original name); a document inside a ZIP becomes its own
+  file; an invoice between two clients also appears in the other client's folder (a hard link, no extra space).
+- The folder follows the data: when a document's client, booking period or date changes, its file moves too; when a document is deleted,
+  its file goes to `Belgeler\_Silinenler\<day>` (never deleted for good). Aphos remembers each file's fingerprint (SHA-256), so a file
+  moved or renamed inside Belgeler is found again; if a document's file is missing, the viewer offers **Otomatik bul** / **Dosyayı seç…**.
+  Paths are stored relative to Belgeler, so copying the whole `Aphos` folder to a new PC just works.
+- *Ayarlar › Belge dosyaları*: on/off, status, **Belgeleri Aphos klasörüne topla** (copies the files of uploads made before this feature,
+  after a preview of how many files / how much space / how many are missing), **Dosyaları denetle** (documents whose file is missing →
+  *Otomatik bul*; files no document uses → *_Silinenler*). The database backups do not include these files: copy the Belgeler folder to
+  another disk now and then.
+- **Getting files out**: drag rows from the list onto an Explorer window (the files are copied), or tick rows and use **Dosyaları kopyala…**
+  in the bulk bar; the drawer has *Klasörde göster*.
+- **Gelen Kutusu** (`%USERPROFILE%\Aphos\Gelen Kutusu`): files pasted there in Explorer are imported in the background. A client's folder
+  (`ACME LTD (1234567890)`, created by *Yükle › Gelen kutusu klasörü* on the Belgeler page) assigns them to that client; files in the root
+  are matched by VKN/TCKN. Imported files move on into Belgeler; unreadable ones go to `_Okunamadı`, already known ones to
+  `_Zaten kayıtlı`. *Ayarlar › Gelen kutusu* turns watching off.
 
 ## Using it
 
@@ -154,7 +194,7 @@ The executables are not code-signed, so Windows SmartScreen may warn on first la
 **Updates**: the installed version checks GitHub (`yildirimbayrakci/aphos-releases`, a public repo that holds only the installers; the
 source repo stays private) a few seconds after start, or with *Ayarlar › Güncelleme › Güncellemeleri denetle*. Only the version file is
 downloaded; no data is sent. A new version downloads in the background, is verified against its SHA-512, and installs on
-*Yeniden başlat ve güncelle* (sidebar button) or when the app is closed. Data in `%APPDATA%\Aphos` is kept. The startup check can be turned
+*Yeniden başlat ve güncelle* (*Güncelle* button in the left rail) or when the app is closed. Data in `%APPDATA%\Aphos` is kept. The startup check can be turned
 off in *Ayarlar*. The portable exe cannot update itself; it only reports a new version and opens the download page.
 
 Drag PDF / XML / ZIP files, photos or whole folders onto the window (or use *Dosya ekle* / *Klasör ekle*). One upload belongs to one
@@ -173,8 +213,13 @@ the toolbar or Ctrl + mouse wheel). Drag the drawer's left edge to resize it (do
 is wide enough the document and the details are shown side by side. The width is remembered. In the viewer, hold the left mouse
 button on the page and drag to move around (hand tool).
 
-**Dark theme**: *Ayarlar › Görünüm* (Açık / Koyu / Sistem) or the moon / sun button at the bottom of the sidebar. Document pages stay white.
-Data is stored in `%APPDATA%\Aphos\fatura-veritabani.json` (a `.bak` of the previous save is kept). *Ayarlar* has backup / restore.
+**Dark theme**: *Ayarlar › Görünüm* (Açık / Koyu / Sistem) or the *Tema* button at the bottom of the left rail. Document pages stay white.
+Data is stored in a local SQLite database, `%APPDATA%\Aphos\aphos.sqlite`; only changed documents are written, and pending changes are
+saved when the window closes. The older `fatura-veritabani.json` is moved into it on first start (checked, then kept as
+`fatura-veritabani.json.tasindi-<date>`). Every day on first start a compressed copy goes to `%USERPROFILE%\Aphos\Yedekler\Otomatik`
+(the last 7 days, 4 weeks and 6 months are kept); *Ayarlar › Otomatik yedek* shows the last one, takes one now and restores one (the
+current state is backed up first). Document files (PDFs, photos) are not in these backups. *Ayarlar › Veri* also has a JSON backup /
+restore that works across versions.
 On first start, data from the old `%APPDATA%\Fatura Okuyucu\` folder is copied over automatically (the old folder is left untouched).
 
 ## Development

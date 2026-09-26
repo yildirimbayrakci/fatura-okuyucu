@@ -1,20 +1,42 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { clientFolder } from '../../core/archive'
+import { inPeriod, previousMonth, shiftPeriod } from '../../core/dashboard'
 import { buildExportPayload } from '../../core/exportPayload'
 import { newId } from '../../core/db'
 import { docKind } from '../../core/docTypes'
-import { suggestClients } from '../../core/report'
+import { findRow, suggestClients } from '../../core/report'
 import { api } from './api'
-import { ClientTree } from './components/ClientTree'
+import { ClientList } from './components/ClientList'
+import { CommandPalette, ShortcutSheet, type Command } from './components/CommandPalette'
 import { ImportDialog } from './components/ImportDialog'
 import { PhoneDialog } from './components/PhoneDialog'
 import { ProcessMode } from './components/ProcessMode'
-import { Button, Toasts } from './components/ui'
+import { Toasts } from './components/ui'
+import { dragOut } from './dragOut'
 import { DEFAULT_FILTERS, type InvoiceFilters } from './filters'
-import { sleep } from './format'
-import { IconBriefcase, IconChart, IconInvoices, IconMoon, IconRefresh, IconSettings, IconSun, IconTag, IconUpload, IconUsers } from './icons'
+import { periodLabel, sleep } from './format'
+import {
+  IconBriefcase,
+  IconChart,
+  IconFilePlus,
+  IconFolder,
+  IconGrid,
+  IconInvoices,
+  IconKeyboard,
+  IconMoon,
+  IconPhone,
+  IconRefresh,
+  IconSearch,
+  IconSettings,
+  IconSun,
+  IconTag,
+  IconUpload,
+  IconUsers,
+} from './icons'
 import { useImporter } from './importer'
 import { CategoriesPage } from './pages/CategoriesPage'
 import { ClientsPage } from './pages/ClientsPage'
+import { DashboardPage } from './pages/DashboardPage'
 import { InvoicesPage } from './pages/InvoicesPage'
 import { PartiesPage } from './pages/PartiesPage'
 import { ReportsPage } from './pages/ReportsPage'
@@ -23,7 +45,28 @@ import { useStore } from './store'
 import { setThemePref, useTheme } from './theme'
 import { updateText, useUpdateStatus } from './update'
 
-type Page = 'invoices' | 'clients' | 'reports' | 'categories' | 'parties' | 'settings'
+type Page = 'dashboard' | 'invoices' | 'clients' | 'reports' | 'categories' | 'parties' | 'settings'
+
+const PERIOD_KEY = 'aphos.period'
+
+/** Açılış dönemi: en son bakılan dönem; ilk açılışta bir önceki ay (Eylül'de Ağustos işlenir). */
+function initialPeriod(): string {
+  try {
+    const v = localStorage.getItem(PERIOD_KEY)
+    if (v && /^(all|\d{4}(-\d{2})?)$/.test(v)) return v
+  } catch {
+    // depolama yok: varsayılan
+  }
+  return previousMonth()
+}
+
+function savePeriod(p: string) {
+  try {
+    localStorage.setItem(PERIOD_KEY, p)
+  } catch {
+    // depolama yok: yalnız bu oturum
+  }
+}
 
 // StrictMode geliştirme modunda efektleri iki kez çalıştırır; dinleyiciler yalnızca bir kez kaydedilmeli.
 /** Otomatik test: çekmecedeki sekmeye tıklar. */
@@ -73,32 +116,35 @@ function dragResizer(toX: number) {
 
 let selfTestRegistered = false
 let phoneRegistered = false
+let inboxRegistered = false
 let updateChecked = false
 
 function installUpdate() {
   if (confirm('Aphos kapanıp yeni sürüm kurulacak ve yeniden açılacak. Verileriniz korunur. Devam edilsin mi?')) void api.updateInstall()
 }
 
-const NAV: { id: Page; label: string; icon: ReactNode }[] = [
-  { id: 'invoices', label: 'Belgeler', icon: <IconInvoices size={18} /> },
-  { id: 'clients', label: 'Mükellefler', icon: <IconBriefcase size={18} /> },
-  { id: 'reports', label: 'Raporlar', icon: <IconChart size={18} /> },
-  { id: 'categories', label: 'Kategoriler', icon: <IconTag size={18} /> },
-  { id: 'parties', label: 'Cariler', icon: <IconUsers size={18} /> },
-  { id: 'settings', label: 'Ayarlar', icon: <IconSettings size={18} /> },
+/** Sol şerit: sayfalar; "Tanımlar" grubu ayrı; Ayarlar en altta. */
+const NAV: { id: Page; label: string; icon: ReactNode; group?: 'defs' }[] = [
+  { id: 'dashboard', label: 'Pano', icon: <IconGrid size={20} /> },
+  { id: 'invoices', label: 'Belgeler', icon: <IconInvoices size={20} /> },
+  { id: 'clients', label: 'Mükellefler', icon: <IconBriefcase size={20} /> },
+  { id: 'reports', label: 'Raporlar', icon: <IconChart size={20} /> },
+  { id: 'categories', label: 'Kategoriler', icon: <IconTag size={20} />, group: 'defs' },
+  { id: 'parties', label: 'Cariler', icon: <IconUsers size={20} />, group: 'defs' },
 ]
 
 export function App() {
   const store = useStore()
   const { db, rows, ready, loadError } = store
   const { run, state: importState, close: closeImport, batches, focus, showBatch } = useImporter()
-  const [page, setPage] = useState<Page>('invoices')
-  const [filters, setFilters] = useState<InvoiceFilters>(DEFAULT_FILTERS)
+  const [page, setPage] = useState<Page>('dashboard')
+  const [filters, setFilters] = useState<InvoiceFilters>(() => ({ ...DEFAULT_FILTERS, period: initialPeriod() }))
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
   const [phoneOpen, setPhoneOpen] = useState(false)
   const [processing, setProcessing] = useState<{ queue: string[]; start: number; title: string } | null>(null)
-  const [reportCtx, setReportCtx] = useState<{ client?: string; period?: string }>({})
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const theme = useTheme()
   const dragDepth = useRef(0)
   // Sürükle-bırak dinleyicisi bir kez kurulur; seçili mükellefi ref'ten okur.
@@ -117,6 +163,36 @@ export function App() {
     })
   }, [run])
 
+  // Gelen kutusu (Aphos\Gelen Kutusu): Gezgin'de yapıştırılan dosyalar arka planda aktarılır. Belge çıkmayan dosya "_Okunamadı",
+  // hepsi zaten kayıtlı olan "_Zaten kayıtlı" alt klasörüne alınır; aktarılanları Belgeler klasörüne arşiv taşır.
+  useEffect(() => {
+    if (inboxRegistered) return
+    inboxRegistered = true
+    api.onInboxFile(
+      (path, clientId) =>
+        void run([path], {
+          quiet: true,
+          clientId,
+          origin: 'inbox',
+          onDone: (s, newKeys) => {
+            const o = s.outcomes[0]
+            if (!o || o.error || !o.invoices) void api.inboxSetAside(path, 'Okunamadı')
+            else if (!newKeys.length) void api.inboxSetAside(path, 'Zaten kayıtlı')
+            else if (storeRef.current.getDb().settings.archive?.off) void api.inboxSetAside(path, 'Aktarıldı')
+          },
+        }),
+    )
+  }, [run])
+  const inboxClients = useMemo(
+    () => db.settings.clients.map((c) => ({ id: c.id, folder: clientFolder(c), name: c.name, taxIds: c.taxIds })),
+    [db.settings.clients],
+  )
+  useEffect(() => {
+    if (!ready || loadError) return
+    if (db.settings.inbox === 'off') void api.inboxStop()
+    else void api.inboxStart(inboxClients).catch((err: Error) => storeRef.current.toast(`Gelen kutusu başlatılamadı: ${err.message}`, 'error'))
+  }, [ready, loadError, inboxClients, db.settings.inbox])
+
   // Güncelleme: açılıştan biraz sonra (Ayarlar'da kapatılmadıysa) sessizce denetlenir; indirilince haber verilir.
   const upd = useUpdateStatus()
   useEffect(() => {
@@ -131,16 +207,107 @@ export function App() {
     if (upd.state === 'ready') store.toast(`Aphos ${upd.version} indirildi`, 'success', { label: 'Yeniden başlat', run: () => installUpdate() })
   }, [upd.state])
 
-  const pickClient = (client: string, period: string) => {
-    setFilters({ ...filters, client, period, status: filters.client === client ? filters.status : 'all', batch: null })
+  // Dönem uygulama genelindedir ve hatırlanır
+  useEffect(() => savePeriod(filters.period), [filters.period])
+
+  /** Mükellef seçimi (kenar çubuğu, komut paleti): dönem değişmez; Raporlar'daysa orada kalınır. */
+  const pickClient = (client: string) => {
+    setFilters((f) => ({ ...f, client, status: f.client === client ? f.status : 'all', batch: null }))
+    setSelectedKey(null)
+    if (page !== 'reports') setPage('invoices')
+  }
+
+  /** Belgeler listesini bu süzgeçle açar (pano, raporlar, kategoriler); dönem verilmezse seçili dönem kalır. */
+  const openList = (patch: Partial<InvoiceFilters>) => {
+    setFilters((f) => ({ ...DEFAULT_FILTERS, period: f.period, ...patch }))
     setSelectedKey(null)
     setPage('invoices')
   }
 
-  // "Son yükleme": içe aktarma bitince (ya da bildirimdeki "Göster" ile) liste o yüklemenin belgelerine geçer
+  /** Panodaki "Sıradaki": mükellefin bu dönemde işlenmemiş belgeleri işleme modunda. */
+  const processClient = (clientId: string) => {
+    const client = db.settings.clients.find((c) => c.id === clientId)
+    const queue = rows
+      .filter((r) => r.clientId === clientId && inPeriod(r.period, filters.period) && r.status !== 'done' && r.status !== 'excluded')
+      .sort((a, b) => b.inv.date.localeCompare(a.inv.date))
+      .map((r) => r.key)
+    if (!queue.length) return store.toast('İşlenecek belge yok', 'info')
+    setFilters((f) => ({ ...DEFAULT_FILTERS, period: f.period, client: clientId }))
+    setPage('invoices')
+    setProcessing({ queue, start: 0, title: `${client?.name ?? ''} · ${filters.period === 'all' ? 'Tüm dönemler' : periodLabel(filters.period)}` })
+  }
+
+  const togglePin = (id: string) =>
+    store.update((d) => ({
+      ...d,
+      settings: {
+        ...d.settings,
+        clients: d.settings.clients.map((c) => {
+          if (c.id !== id) return c
+          if (!c.pinned) return { ...c, pinned: true }
+          const { pinned: _pinned, ...rest } = c
+          return rest
+        }),
+      },
+    }))
+
+  const pickAndImport = async (pick: () => Promise<string[]>) => {
+    const paths = await pick()
+    if (paths.length) void run(paths, { clientId: importClient.current })
+  }
+
+  const commands: Command[] = [
+    { id: 'dashboard', label: 'Dönem panosu', keywords: 'pano özet ilerleme', icon: <IconGrid size={16} />, run: () => setPage('dashboard') },
+    { id: 'invoices', label: 'Belgeler', keywords: 'fatura fiş liste', icon: <IconInvoices size={16} />, run: () => setPage('invoices') },
+    { id: 'reports', label: 'Raporlar', keywords: 'dönem raporu kdv ba bs numara', icon: <IconChart size={16} />, run: () => setPage('reports') },
+    { id: 'clients', label: 'Mükellefler', keywords: 'mükellef ekle excel', icon: <IconBriefcase size={16} />, run: () => setPage('clients') },
+    { id: 'categories', label: 'Kategoriler', keywords: 'anahtar kelime', icon: <IconTag size={16} />, run: () => setPage('categories') },
+    { id: 'parties', label: 'Cariler', keywords: 'unvan karşı taraf', icon: <IconUsers size={16} />, run: () => setPage('parties') },
+    { id: 'settings', label: 'Ayarlar', keywords: 'yedek güncelleme tema fiş okuma', icon: <IconSettings size={16} />, run: () => setPage('settings') },
+    { id: 'files', label: 'Dosya ekle', keywords: 'yükle pdf xml zip fotoğraf', icon: <IconFilePlus size={16} />, run: () => void pickAndImport(api.pickFiles) },
+    { id: 'folder', label: 'Klasör ekle', keywords: 'yükle', icon: <IconFolder size={16} />, run: () => void pickAndImport(api.pickFolder) },
+    { id: 'phone', label: 'Telefondan gönder', keywords: 'fiş fotoğraf karekod', icon: <IconPhone size={16} />, run: () => setPhoneOpen(true) },
+    { id: 'prev', label: 'Önceki dönem', hint: 'Alt+←', run: () => setFilters((f) => ({ ...f, period: shiftPeriod(f.period, -1) })) },
+    { id: 'next', label: 'Sonraki dönem', hint: 'Alt+→', run: () => setFilters((f) => ({ ...f, period: shiftPeriod(f.period, 1) })) },
+    { id: 'this', label: 'Geçen ay', keywords: 'dönem', run: () => setFilters((f) => ({ ...f, period: previousMonth() })) },
+    { id: 'all', label: 'Tüm dönemler', keywords: 'dönem', run: () => setFilters((f) => ({ ...f, period: 'all' })) },
+    {
+      id: 'theme',
+      label: theme.resolved === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç',
+      keywords: 'tema karanlık',
+      icon: theme.resolved === 'dark' ? <IconSun size={16} /> : <IconMoon size={16} />,
+      run: () => setThemePref(theme.resolved === 'dark' ? 'light' : 'dark'),
+    },
+    { id: 'keys', label: 'Klavye kısayolları', hint: '?', icon: <IconKeyboard size={16} />, run: () => setShortcutsOpen(true) },
+  ]
+
+  // Genel kısayollar: Ctrl+K komut paleti, ? kısayol listesi, Alt+←/→ dönem
+  useEffect(() => {
+    if (processing) return
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setPaletteOpen(true)
+        return
+      }
+      const typing = (e.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable="true"]')
+      if (typing || document.querySelector('.modal-backdrop')) return
+      if (e.key === '?') {
+        e.preventDefault()
+        setShortcutsOpen(true)
+      } else if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+        e.preventDefault()
+        setFilters((f) => ({ ...f, period: shiftPeriod(f.period, e.key === 'ArrowLeft' ? -1 : 1) }))
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [processing])
+
+  // "Son yükleme": içe aktarma bitince (ya da bildirimdeki "Göster" ile) liste o yüklemenin belgelerine geçer (dönem korunur)
   useEffect(() => {
     if (!focus) return
-    setFilters({ ...DEFAULT_FILTERS, batch: focus.id })
+    setFilters((f) => ({ ...DEFAULT_FILTERS, period: f.period, batch: focus.id }))
     setSelectedKey(null)
     setPage('invoices')
   }, [focus])
@@ -149,7 +316,7 @@ export function App() {
   // Dosya/klasör sürükle-bırak (her sayfada).
   useEffect(() => {
     const onDragEnter = (e: DragEvent) => {
-      if (!e.dataTransfer?.types.includes('Files')) return
+      if (!e.dataTransfer?.types.includes('Files') || dragOut.active) return
       dragDepth.current++
       setDragging(true)
     }
@@ -162,17 +329,22 @@ export function App() {
       e.preventDefault()
       dragDepth.current = 0
       setDragging(false)
+      // Listeden dışarı sürüklenen dosyalar pencereye geri bırakıldı: içe aktarma yok
+      if (dragOut.active) return dragOut.end()
       const paths = [...(e.dataTransfer?.files ?? [])].map((f) => api.getPathForFile(f)).filter(Boolean)
       if (paths.length) {
         setPage('invoices')
         void run(paths, { clientId: importClient.current })
       }
     }
+    const onMouseDown = () => dragOut.end()
+    window.addEventListener('mousedown', onMouseDown)
     window.addEventListener('dragenter', onDragEnter)
     window.addEventListener('dragleave', onDragLeave)
     window.addEventListener('dragover', onDragOver)
     window.addEventListener('drop', onDrop)
     return () => {
+      window.removeEventListener('mousedown', onMouseDown)
       window.removeEventListener('dragenter', onDragEnter)
       window.removeEventListener('dragleave', onDragLeave)
       window.removeEventListener('dragover', onDragOver)
@@ -250,9 +422,11 @@ export function App() {
           await sleep(2000)
           await api.selfTestShot('04b-fis-detay')
           // Elle "yüksek kalitede yeniden oku" yolu: OCR sürecinde bölge okuması
-          if (fis.inv.source.region) {
+          // Güncel satır: Belgeler klasörü dosyayı bu arada taşımış olabilir
+          const cur = findRow(storeRef.current.rows, fis.key) ?? fis
+          if (cur.inv.source.region) {
             const t = performance.now()
-            const [variants] = await api.ocrRegions(fis.inv.source.file, [fis.inv.source.region])
+            const [variants] = await api.ocrRegions(cur.inv.source.file, [cur.inv.source.region])
             summary.reread = { variants: variants?.length, lines: variants?.map((v) => v.lines.length), ms: Math.round(performance.now() - t) }
           }
           setSelectedKey(null)
@@ -323,7 +497,7 @@ export function App() {
           setPage('invoices')
           await sleep(800)
           await api.selfTestShot('03b-mukellef-donem')
-          summary.at03b = { title: document.querySelector('.page-head h1')?.textContent, drawer: !!document.querySelector('.drawer') }
+          summary.at03b = { title: document.querySelector('.context-title')?.textContent, drawer: !!document.querySelector('.drawer') }
           const queue = storeRef.current.rows.filter((r) => r.clientId === cid && r.period === period).map((r) => r.key)
           setProcessing({ queue, start: 0, title: 'Otomatik test' })
           await sleep(2000)
@@ -338,8 +512,16 @@ export function App() {
           summary.processed = { total: st.length, done: st.filter((r) => r.status === 'done').length, ask: st.filter((r) => r.status === 'ask').length }
           setProcessing(null)
           await sleep(300)
-          // Raporlar
-          setReportCtx({ client: cid, period })
+          // Dönem panosu (aynı dönem, tüm mükellefler)
+          setPage('dashboard')
+          await sleep(600)
+          await api.selfTestShot('03e-pano')
+          summary.dashboard = {
+            rows: document.querySelectorAll('.dash-table tbody tr').length,
+            tiles: [...document.querySelectorAll('.dash-tile strong')].map((e) => e.textContent),
+            sidebarRows: document.querySelectorAll('.client-row').length,
+          }
+          // Raporlar (bağlam çubuğundaki mükellef + dönem)
           setPage('reports')
           await sleep(800)
           await api.selfTestShot('09-raporlar')
@@ -398,21 +580,21 @@ export function App() {
           first: added.slice(0, 3).map((c) => ({ name: c.name, taxIds: c.taxIds })),
           pageRows: document.querySelectorAll('.page .table-wrap tbody tr').length,
           pager: document.querySelector('.page .pager')?.textContent,
-          treeGroups: document.querySelectorAll('.tree-group').length,
-          treeMore: document.querySelector('.tree-more')?.textContent,
+          sidebarRows: document.querySelectorAll('.client-row').length,
+          sidebarMore: document.querySelector('.client-more, .client-group-toggle')?.textContent,
         }
         await api.selfTestShot('05c-mukellefler-cok')
         // Arama: sayfada ve kenar çubuğunda
         typeInto('.page .search input', 'mükellef 0042')
-        typeInto('.tree-search input', '0042')
+        typeInto('.client-search input', '0042')
         await sleep(400)
         summary.clientSearch = {
           pageRows: [...document.querySelectorAll('.page .table-wrap tbody tr')].map((r) => r.querySelector('.strong')?.textContent),
-          treeGroups: [...document.querySelectorAll('.tree-group .tree-link')].map((b) => b.textContent),
+          sidebar: [...document.querySelectorAll('.client-row .client-name')].map((b) => b.textContent),
         }
         await api.selfTestShot('05d-mukellef-arama')
         typeInto('.page .search input', '')
-        typeInto('.tree-search input', '')
+        typeInto('.client-search input', '')
         // Entegratör portalı: hesap + şifre kaydı, pencere, form doldurma, indirilen XML'in o mükellefe aktarılması
         const ayse = storeRef.current.getDb().settings.clients.find((c) => c.taxIds.includes('10000000146'))
         if (cfg.portalUrl && ayse) {
@@ -469,12 +651,45 @@ export function App() {
           await sleep(800)
           summary.batchView = {
             asked,
-            title: document.querySelector('.page-head h1')?.textContent,
+            title: document.querySelector('.context-title')?.textContent,
             banner: document.querySelector('.batch-banner')?.textContent,
             rows: document.querySelectorAll('.table-wrap tbody tr').length,
-            sidebar: document.querySelector('.tree-batch')?.textContent,
+            sidebar: document.querySelector('.client-batch')?.textContent,
           }
           await api.selfTestShot('05h-son-yukleme')
+        }
+        // Belgeler klasörü: yeni yüklenenlerin dosyaları arka planda toplanır (mükellef / yıl / ay / Alış-Satış)
+        {
+          const t = performance.now()
+          const files = () => storeRef.current.getDb().invoices.filter((i) => i.source.file)
+          while (performance.now() - t < 60_000 && files().some((i) => !i.source.stored)) await sleep(500)
+          const stored = files().filter((i) => i.source.stored)
+          const sample = stored.find((i) => i.source.kind === 'qr') ?? stored[0]
+          summary.archive = {
+            total: files().length,
+            stored: stored.length,
+            files: new Set(stored.map((i) => i.source.stored!.rel)).size,
+            sample: sample?.source.stored?.rel,
+            sampleExists: sample ? (await api.archiveProbe([sample.source.file]))[0]?.exists : undefined,
+            links: stored.filter((i) => i.source.stored?.links?.length).length,
+            fromZip: stored.filter((i) => i.source.stored?.original?.includes(' › ')).length,
+            ms: Math.round(performance.now() - t),
+          }
+        }
+        // Gelen kutusu: mükellef klasörüne konan dosya aktarılır; zaten kayıtlı olduğundan "_Zaten kayıtlı" alt klasörüne alınır
+        {
+          const target = storeRef.current.getDb().settings.clients.find((c) => c.taxIds.includes('10000000146'))
+          const src = cfg.paths.find((p) => /\.pdf$/i.test(p))
+          if (target && src) {
+            const dropped = await api.selfTestInboxDrop(src, clientFolder(target))
+            const t = performance.now()
+            let gone = false
+            while (performance.now() - t < 30_000 && !gone) {
+              await sleep(500)
+              gone = !(await api.archiveProbe([dropped]))[0]?.exists
+            }
+            summary.inbox = { dropped, gone, ms: Math.round(performance.now() - t) }
+          }
         }
         setPage('categories')
         await sleep(500)
@@ -496,7 +711,21 @@ export function App() {
           summary.update = { ...s, ms: Math.round(performance.now() - t) }
           await sleep(500)
         }
+        // Veri deposu: veritabanı, taşıma, otomatik yedek
+        summary.storage = await api.storageInfo()
+        const tBackup = performance.now()
+        summary.backup = { ...(await api.backupNow()), ms: Math.round(performance.now() - tBackup) }
+        summary.backups = (await api.listBackups()).length
         await api.selfTestShot('07-ayarlar')
+        // Komut paleti (Ctrl+K): mükellef araması
+        setPage('invoices')
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }))
+        await sleep(300)
+        typeInto('.palette input', 'örnek 004')
+        await sleep(300)
+        await api.selfTestShot('11-komut-paleti')
+        summary.palette = { open: !!document.querySelector('.palette'), items: [...document.querySelectorAll('.palette-item')].slice(0, 5).map((b) => b.textContent) }
+        setPaletteOpen(false)
         setPage('invoices')
         setPhoneOpen(true)
         await sleep(2500)
@@ -528,73 +757,97 @@ export function App() {
   if (!ready) return <div className="splash">Yükleniyor…</div>
 
   const uncategorized = rows.filter((r) => r.categoryId === null).length
+  const listKeys = !processing && !paletteOpen && !shortcutsOpen && !phoneOpen
 
   return (
     <div className="app">
-      <nav className="sidebar">
-        <div className="brand">
-          <div className="brand-logo">A</div>
-          <div>
-            <div className="brand-name">Aphos</div>
-            <div className="brand-sub">e-Fatura · e-Arşiv · Fiş</div>
-          </div>
+      <nav className="rail" aria-label="Sayfalar">
+        <div className="rail-logo" title={`Aphos v${__APP_VERSION__}`}>
+          A
         </div>
-        {NAV.map((n) => (
-          <button
-            key={n.id}
-            type="button"
-            className={`nav-item ${page === n.id ? 'active' : ''}`}
-            onClick={() => {
-              if (n.id === 'reports') setReportCtx({ client: filters.client, period: filters.period })
-              setPage(n.id)
-            }}
-          >
-            {n.icon}
-            <span>{n.label}</span>
-            {n.id === 'invoices' && rows.length > 0 && <span className="nav-count">{db.invoices.length}</span>}
-            {n.id === 'categories' && uncategorized > 0 && (
-              <span className="nav-count nav-count-warn" title="Kategorisiz fatura">
-                {uncategorized}
-              </span>
-            )}
-          </button>
+        {NAV.map((n, i) => (
+          <Fragment key={n.id}>
+            {n.group === 'defs' && NAV[i - 1]?.group !== 'defs' && <div className="rail-sep">Tanımlar</div>}
+            <button
+              type="button"
+              className={`rail-item ${page === n.id ? 'active' : ''}`}
+              onClick={() => {
+                setPage(n.id)
+                setSelectedKey(null)
+              }}
+              title={n.label}
+            >
+              {n.icon}
+              <span className="rail-label">{n.label}</span>
+              {n.id === 'categories' && uncategorized > 0 && (
+                <span className="rail-badge" title="Kategorisiz belge">
+                  {uncategorized > 999 ? '999+' : uncategorized}
+                </span>
+              )}
+            </button>
+          </Fragment>
         ))}
-        <ClientTree
+        <div className="rail-foot">
+          {(upd.state === 'ready' || (upd.state === 'available' && upd.portable)) && (
+            <button
+              type="button"
+              className="rail-item rail-update"
+              title={updateText(upd, __APP_VERSION__)}
+              onClick={() => (upd.state === 'ready' ? installUpdate() : setPage('settings'))}
+            >
+              <IconRefresh size={18} />
+              <span className="rail-label">{upd.state === 'ready' ? 'Güncelle' : 'Yeni sürüm'}</span>
+            </button>
+          )}
+          <button type="button" className="rail-item" onClick={() => setPaletteOpen(true)} title="Mükellef, sayfa ya da işlem ara (Ctrl+K)">
+            <IconSearch size={18} />
+            <span className="rail-label">Ara</span>
+          </button>
+          <button
+            type="button"
+            className="rail-item"
+            onClick={() => setThemePref(theme.resolved === 'dark' ? 'light' : 'dark')}
+            title={theme.resolved === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç'}
+          >
+            {theme.resolved === 'dark' ? <IconSun size={18} /> : <IconMoon size={18} />}
+            <span className="rail-label">Tema</span>
+          </button>
+          <button type="button" className={`rail-item ${page === 'settings' ? 'active' : ''}`} onClick={() => setPage('settings')} title="Ayarlar">
+            <IconSettings size={20} />
+            <span className="rail-label">Ayarlar</span>
+          </button>
+          <div className="app-version">v{__APP_VERSION__}</div>
+        </div>
+      </nav>
+
+      <aside className="client-panel" aria-label="Mükellefler">
+        <ClientList
           rows={rows}
           clients={db.settings.clients}
           filters={filters}
           onPick={pickClient}
           onManage={() => setPage('clients')}
+          onTogglePin={togglePin}
           batch={latestBatch && { id: latestBatch.id, count: latestBatch.keys.length }}
           onPickBatch={showBatch}
         />
-        <div className="sidebar-foot">
-          {(upd.state === 'ready' || (upd.state === 'available' && upd.portable)) && (
-            <Button
-              size="sm"
-              variant="primary"
-              icon={<IconRefresh size={14} />}
-              title={updateText(upd, __APP_VERSION__)}
-              onClick={() => (upd.state === 'ready' ? installUpdate() : setPage('settings'))}
-            >
-              {upd.state === 'ready' ? `Güncelle: v${upd.version}` : `Yeni sürüm: v${upd.version}`}
-            </Button>
-          )}
-          <div className="app-version">Aphos v{__APP_VERSION__}</div>
-          <button
-            type="button"
-            className="theme-toggle"
-            onClick={() => setThemePref(theme.resolved === 'dark' ? 'light' : 'dark')}
-            title={theme.resolved === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç'}
-            aria-label={theme.resolved === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç'}
-          >
-            {theme.resolved === 'dark' ? <IconSun size={16} /> : <IconMoon size={16} />}
-          </button>
-        </div>
-      </nav>
+      </aside>
 
       <main className="content">
-        {loadError && <div className="banner banner-error">Veri dosyası okunamadı: {loadError}</div>}
+        {loadError && (
+          <div className="banner banner-error">
+            Veri dosyası okunamadı: {loadError}. Değişiklikler kaydedilmiyor; Ayarlar › Veri'den bir yedeği geri yükleyin.
+          </div>
+        )}
+        {page === 'dashboard' && (
+          <DashboardPage
+            filters={filters}
+            setFilters={setFilters}
+            onOpenList={openList}
+            onProcessClient={processClient}
+            onManageClients={() => setPage('clients')}
+          />
+        )}
         {page === 'invoices' && (
           <InvoicesPage
             filters={filters}
@@ -604,41 +857,14 @@ export function App() {
             onOpenPhone={() => setPhoneOpen(true)}
             onProcess={(queue, start, title) => setProcessing({ queue, start, title })}
             onManageClients={() => setPage('clients')}
-            onOpenReport={(client, period) => {
-              setReportCtx({ client, period })
-              setPage('reports')
-            }}
+            onOpenReport={() => setPage('reports')}
+            keyboard={listKeys}
           />
         )}
-        {page === 'reports' && (
-          <ReportsPage
-            key={`${reportCtx.client}|${reportCtx.period}`}
-            initialClient={reportCtx.client}
-            initialPeriod={reportCtx.period}
-            onShowList={(f) => {
-              setFilters({ ...DEFAULT_FILTERS, ...f })
-              setSelectedKey(null)
-              setPage('invoices')
-            }}
-          />
-        )}
-        {page === 'clients' && <ClientsPage onShowClient={(id) => pickClient(id, 'all')} />}
-        {page === 'categories' && (
-          <CategoriesPage
-            onShowInvoices={(categoryId) => {
-              setFilters({ ...DEFAULT_FILTERS, category: categoryId })
-              setPage('invoices')
-            }}
-          />
-        )}
-        {page === 'parties' && (
-          <PartiesPage
-            onShowParty={(id) => {
-              setFilters({ ...DEFAULT_FILTERS, search: id })
-              setPage('invoices')
-            }}
-          />
-        )}
+        {page === 'reports' && <ReportsPage filters={filters} setFilters={setFilters} onShowList={openList} />}
+        {page === 'clients' && <ClientsPage onShowClient={(id) => pickClient(id)} />}
+        {page === 'categories' && <CategoriesPage onShowInvoices={(categoryId) => openList({ category: categoryId, period: 'all' })} />}
+        {page === 'parties' && <PartiesPage onShowParty={(id) => openList({ search: id, period: 'all' })} />}
         {page === 'settings' && <SettingsPage />}
       </main>
 
@@ -658,6 +884,8 @@ export function App() {
       {processing && (
         <ProcessMode queue={processing.queue} start={processing.start} title={processing.title} onClose={() => setProcessing(null)} />
       )}
+      {paletteOpen && <CommandPalette commands={commands} onPickClient={pickClient} onClose={() => setPaletteOpen(false)} />}
+      {shortcutsOpen && <ShortcutSheet onClose={() => setShortcutsOpen(false)} />}
       {importState?.running && importState.quiet && (
         <div className="bg-task">
           <span className="spinner" /> Telefondan gelen fotoğraf okunuyor… ({importState.done + 1}/{importState.total})

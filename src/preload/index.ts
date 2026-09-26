@@ -6,6 +6,31 @@ import { IPC, type AppApi } from '../shared/api'
 const api: AppApi = {
   loadDb: () => ipcRenderer.invoke(IPC.loadDb),
   saveDb: (db) => ipcRenderer.invoke(IPC.saveDb, db),
+  saveChanges: (changes) => ipcRenderer.invoke(IPC.saveChanges, changes),
+  storageInfo: () => ipcRenderer.invoke(IPC.storageInfo),
+  backupNow: () => ipcRenderer.invoke(IPC.backupNow),
+  listBackups: () => ipcRenderer.invoke(IPC.listBackups),
+  restoreBackup: (name) => ipcRenderer.invoke(IPC.restoreBackup, name),
+  onFlushRequest: (cb) => {
+    ipcRenderer.on(IPC.flushRequest, () => cb())
+  },
+  flushDone: () => ipcRenderer.send(IPC.flushDone),
+  archiveInfo: () => ipcRenderer.invoke(IPC.archiveInfo),
+  archiveApply: (actions) => ipcRenderer.invoke(IPC.archiveApply, actions),
+  archiveTrash: (items) => ipcRenderer.invoke(IPC.archiveTrash, items),
+  archiveLocate: (want) => ipcRenderer.invoke(IPC.archiveLocate, want),
+  archiveProbe: (paths) => ipcRenderer.invoke(IPC.archiveProbe, paths),
+  archiveList: () => ipcRenderer.invoke(IPC.archiveList),
+  archiveHash: (path) => ipcRenderer.invoke(IPC.archiveHash, path),
+  copyFilesTo: (paths) => ipcRenderer.invoke(IPC.copyFilesTo, paths),
+  startDrag: (paths) => ipcRenderer.send(IPC.startDrag, paths),
+  inboxStart: (clients) => ipcRenderer.invoke(IPC.inboxStart, clients),
+  inboxStop: () => ipcRenderer.invoke(IPC.inboxStop),
+  inboxSetAside: (path, label) => ipcRenderer.invoke(IPC.inboxSetAside, path, label),
+  inboxOpen: (folder) => ipcRenderer.invoke(IPC.inboxOpen, folder),
+  onInboxFile: (cb) => {
+    ipcRenderer.on(IPC.inboxFile, (_e, path: string, clientId?: string) => cb(path, clientId))
+  },
   pickFiles: () => ipcRenderer.invoke(IPC.pickFiles),
   pickFolder: () => ipcRenderer.invoke(IPC.pickFolder),
   expandPaths: (paths) => ipcRenderer.invoke(IPC.expandPaths, paths),
@@ -49,6 +74,7 @@ const api: AppApi = {
   selfTestShot: (name) => ipcRenderer.invoke(IPC.selfTestShot, name),
   selfTestDone: (summary) => ipcRenderer.invoke(IPC.selfTestDone, summary),
   selfTestPortalProbe: (accountId) => ipcRenderer.invoke(IPC.selfTestPortalProbe, accountId),
+  selfTestInboxDrop: (source, folder) => ipcRenderer.invoke(IPC.selfTestInboxDrop, source, folder),
 }
 
 contextBridge.exposeInMainWorld('api', api)

@@ -3,7 +3,7 @@
 
 import type { Row } from './report'
 
-export type BatchOrigin = 'manual' | 'phone' | 'portal'
+export type BatchOrigin = 'manual' | 'phone' | 'portal' | 'inbox'
 
 export interface ImportBatch {
   id: string

@@ -9,17 +9,25 @@ import { isReceipt } from '../../../core/receipt/toInvoice'
 import type { DocStatus } from '../../../core/types'
 import { nextOpenPeriod, STATUS_LABEL, STATUS_ORDER } from '../../../core/work'
 import { api } from '../api'
+import { clientFolder } from '../../../core/archive'
+import { portalName } from '../../../core/portals'
+import { ContextBar } from '../components/ContextBar'
 import { InvoiceDetail } from '../components/InvoiceDetail'
-import { PortalButtons } from '../components/PortalAccounts'
-import { Badge, Button, CategoryPill, PageHeader, Segmented, StatusPill } from '../components/ui'
-import { DEFAULT_FILTERS, matchesClient, needsReview, rowMatches, type InvoiceFilters } from '../filters'
+import { openPortal, PortalButtons } from '../components/PortalAccounts'
+import { Badge, Button, CategoryPill, ClientAvatar, Dropdown, Field, MenuItem, PageHeader, StatusPill } from '../components/ui'
+import { needsReview, rowMatches, type InvoiceFilters } from '../filters'
 import { DIR_SHORT, money, monthLabel, periodLabel, SOURCE_SHORT, trDate, typeLabel } from '../format'
 import {
   IconBriefcase,
   IconChart,
+  IconDown,
   IconExcel,
+  IconExternal,
   IconFilePlus,
+  IconFilter,
+  IconCopy,
   IconFolder,
+  IconInbox,
   IconLock,
   IconPhone,
   IconPlay,
@@ -29,6 +37,7 @@ import {
   IconWarn,
   IconX,
 } from '../icons'
+import { dragOut } from '../dragOut'
 import { useImporter } from '../importer'
 import { useStore } from '../store'
 import { assignClient, patchRows, setPeriodClosed } from '../workActions'
@@ -142,6 +151,7 @@ export function InvoicesPage({
   onProcess,
   onManageClients,
   onOpenReport,
+  keyboard,
 }: {
   filters: InvoiceFilters
   setFilters: (f: InvoiceFilters) => void
@@ -150,7 +160,10 @@ export function InvoicesPage({
   onOpenPhone: () => void
   onProcess: (queue: string[], start: number, title: string) => void
   onManageClients: () => void
-  onOpenReport: (client: string, period: string) => void
+  /** Seçili mükellef + ayın dönem raporu */
+  onOpenReport: () => void
+  /** Liste kısayolları (/, ↑/↓, Esc) açık mı (işleme modu, pencereler kapalıyken) */
+  keyboard: boolean
 }) {
   const { db, rows, update, toast } = useStore()
   const { run, batches } = useImporter()
@@ -164,6 +177,9 @@ export function InvoicesPage({
   const [sel, setSel] = useState<Set<string>>(() => new Set())
   const [movePeriod, setMovePeriod] = useState('')
   const set = (patch: Partial<InvoiceFilters>) => setFilters({ ...filters, ...patch })
+  // "Son yükleme" görünümü yüklemenin tüm belgelerini gösterir: mükellef ve dönem seçimi uygulanmaz
+  const match: InvoiceFilters = batch ? { ...filters, client: 'all', period: 'all' } : filters
+  const searchRef = useRef<HTMLInputElement>(null)
   const catColor = useMemo(() => new Map(db.categories.map((c) => [c.id, c.color])), [db.categories])
   const clientById = useMemo(() => new Map(db.settings.clients.map((c) => [c.id, c])), [db.settings.clients])
   const client = clientById.get(filters.client)
@@ -176,18 +192,10 @@ export function InvoicesPage({
     if (filters.batch && !batch) setFilters({ ...filters, batch: null })
   }, [filters, batch, setFilters])
 
-  const periods = useMemo(() => {
-    const ps = new Set<string>()
-    for (const r of rows) if (matchesClient(r, filters.client)) ps.add(r.period)
-    const months = [...ps].filter(Boolean).sort().reverse()
-    const years = [...new Set(months.map((m) => m.slice(0, 4)))]
-    return { months, years, undated: ps.has('') }
-  }, [rows, filters.client])
-
   const statusCounts = useMemo(() => {
     const c: Record<'all' | DocStatus, number> = { all: 0, new: 0, checked: 0, ask: 0, done: 0, excluded: 0 }
     for (const r of rows) {
-      if (!inBatch(r) || !rowMatches(r, filters, true)) continue
+      if (!inBatch(r) || !rowMatches(r, match, true)) continue
       c[r.status]++
       if (r.status !== 'excluded') c.all++
     }
@@ -196,7 +204,7 @@ export function InvoicesPage({
   }, [rows, filters, batchKeys])
 
   const filtered = useMemo(() => {
-    const list = rows.filter((r) => inBatch(r) && rowMatches(r, filters))
+    const list = rows.filter((r) => inBatch(r) && rowMatches(r, match))
     const dir = sort.desc ? -1 : 1
     return list.sort((a, b) => {
       const va = sortValue(a, sort.key)
@@ -240,7 +248,6 @@ export function InvoicesPage({
     toast(`${name || id} mükellef olarak eklendi`, 'success')
   }
 
-  const title = batch ? 'Son yükleme' : client ? client.name : filters.client === 'none' ? 'Atanmamış belgeler' : 'Belgeler'
   const contextLabel = [client?.name ?? (filters.client === 'none' ? 'Atanmamış' : 'Tüm mükellefler'), filters.period !== 'all' && periodLabel(filters.period)]
     .filter(Boolean)
     .join(' · ')
@@ -333,6 +340,17 @@ export function InvoicesPage({
     toast(`${selectedRows.filter((r) => !r.locked).length} belge ${monthLabel(movePeriod)} dönemine taşındı`, 'success')
     setSel(new Set())
   }
+  /** Satırların dosyaları (aynı dosyadan çıkan belgeler tek dosya). */
+  const filesOf = (list: Row[]) => [...new Set(list.map((r) => r.inv.source.file).filter(Boolean))]
+  const copySelectedFiles = async () => {
+    const files = filesOf(selectedRows)
+    const r = await api.copyFilesTo(files)
+    if (!r) return
+    toast(`${r.copied} dosya kopyalandı${r.missing ? ` · ${r.missing} dosya bulunamadı` : ''}`, r.missing ? 'error' : 'success', {
+      label: 'Klasörü aç',
+      run: () => void api.openPath(r.folder),
+    })
+  }
   const moveLate = () => {
     update((d) => {
       let next = d
@@ -352,6 +370,31 @@ export function InvoicesPage({
       else n.add(key)
       return n
     })
+
+  // Liste kısayolları: "/" arama, ↑/↓ önceki / sonraki belge (ayrıntı açılır), Esc ayrıntıyı kapatır
+  useEffect(() => {
+    if (!keyboard) return
+    const onKey = (e: KeyboardEvent) => {
+      const typing = (e.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable="true"]')
+      if (typing || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('.modal-backdrop, .dropdown-panel')) return
+      if (e.key === '/') {
+        e.preventDefault()
+        searchRef.current?.focus()
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        const keys = visible.map((r) => r.key)
+        if (!keys.length) return
+        e.preventDefault()
+        const i = selectedKey ? keys.indexOf(selectedKey) : -1
+        const next = e.key === 'ArrowDown' ? Math.min(keys.length - 1, i + 1) : Math.max(0, i - 1)
+        setSelectedKey(keys[next])
+        requestAnimationFrame(() => document.querySelector('.grid tbody tr.selected')?.scrollIntoView({ block: 'nearest' }))
+      } else if (e.key === 'Escape' && selectedKey) {
+        setSelectedKey(null)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [keyboard, visible, selectedKey, setSelectedKey])
 
   const th = (key: SortKey, label: string, cls = '') => (
     <th className={`sortable ${cls}`} onClick={() => setSort((s) => ({ key, desc: s.key === key ? !s.desc : key !== 'counterparty' && key !== 'no' && key !== 'category' }))}>
@@ -395,6 +438,44 @@ export function InvoicesPage({
   }
 
   const isAll = filters.client === 'all'
+  const docTypeLabel: Record<InvoiceFilters['docType'], string> = {
+    all: 'Tüm belge türleri',
+    fatura: 'Faturalar',
+    fis: 'Fişler',
+    noter: 'Noter makbuzları',
+    smm: 'e-SMM',
+    arac: 'Araç satış sözleşmeleri',
+  }
+  const chips: { label: string; clear: Partial<InvoiceFilters> }[] = [
+    ...(filters.docType !== 'all' ? [{ label: `Tür: ${docTypeLabel[filters.docType]}`, clear: { docType: 'all' as const } }] : []),
+    ...(filters.category !== 'all'
+      ? [
+          {
+            label: `Kategori: ${filters.category === 'none' ? 'Kategorisiz' : (db.categories.find((c) => c.id === filters.category)?.name ?? '?')}`,
+            clear: { category: 'all' },
+          },
+        ]
+      : []),
+    ...(filters.onlyIssues ? [{ label: 'Yalnız uyarılı', clear: { onlyIssues: false } }] : []),
+    ...(filters.onlyUnreviewed ? [{ label: 'Kontrol bekleyen', clear: { onlyUnreviewed: false } }] : []),
+  ]
+  const showUnassigned = db.settings.clients.length > 0 && unassigned > 0 && (isAll || filters.client === 'none')
+  const monthActions = client && isMonth && !batch && (
+    <>
+      <PortalButtons client={client} />
+      <Button size="sm" icon={<IconChart size={14} />} onClick={onOpenReport}>
+        Dönem raporu
+      </Button>
+      {periodStat.ask > 0 && (
+        <Button size="sm" icon={<IconQuestion size={14} />} onClick={() => copyQuestions(periodRows.filter((r) => r.status === 'ask'))}>
+          Soruları kopyala
+        </Button>
+      )}
+      <Button size="sm" variant={periodClosedAt ? 'ghost' : 'secondary'} icon={periodClosedAt ? undefined : <IconLock size={14} />} onClick={togglePeriodClosed}>
+        {periodClosedAt ? 'Dönemi yeniden aç' : 'Dönemi kapat'}
+      </Button>
+    </>
+  )
 
   return (
     <div
@@ -402,40 +483,32 @@ export function InvoicesPage({
       className={`page page-with-drawer ${selected ? 'drawer-open' : ''}`}
       style={selected ? { gridTemplateColumns: `minmax(${LIST_MIN}px, 1fr) min(${drawer.width}px, calc(100% - ${LIST_MIN}px))` } : undefined}
     >
-      <div className="page-main">
-        <PageHeader
-          title={title}
-          subtitle={
-            <>
-              {filters.period !== 'all' ? `${periodLabel(filters.period)} · ` : ''}
-              {statusCounts.all} belge
-              {(filters.client !== 'all' || filters.period !== 'all') && (
-                <button type="button" className="link-btn clear-context" onClick={() => set({ client: 'all', period: 'all' })} title="Tüm mükellefler, tüm dönemler">
-                  <IconX size={12} /> tümünü göster
-                </button>
-              )}
-            </>
-          }
-          actions={
-            <>
-              <Button icon={<IconPhone />} onClick={onOpenPhone}>
-                Telefondan
-              </Button>
-              <Button icon={<IconFolder />} onClick={pickFolder}>
-                Klasör ekle
-              </Button>
-              <Button icon={<IconFilePlus />} onClick={pickFiles}>
-                Dosya ekle
-              </Button>
-              <Button icon={<IconExcel />} onClick={exportExcel} className="btn-excel">
-                Excel'e aktar
-              </Button>
-              <Button variant="primary" icon={<IconPlay size={14} />} onClick={startProcess} disabled={!filtered.length} title="Listedeki belgeleri sırayla işle">
-                İşleme modu
-              </Button>
-            </>
-          }
-        />
+      <div className="page-main list-layout">
+        {batch ? (
+          <header className="context-bar">
+            <div className="context-row">
+              <div className="context-main">
+                <span className="avatar avatar-all" style={{ width: 26, height: 26 }}>
+                  <IconUpload size={14} />
+                </span>
+                <span className="context-title context-title-plain">Son yükleme</span>
+              </div>
+            </div>
+          </header>
+        ) : (
+          <ContextBar filters={filters} onChange={set} showDirection right={monthActions}>
+            {statusCounts.all} belge
+            {client && isMonth && (
+              <>
+                {' '}
+                · {periodStat.done} işlendi
+                {periodStat.ask > 0 && ` · ${periodStat.ask} sorulacak`}
+                {periodStat.total - periodStat.done - periodStat.ask > 0 && ` · ${periodStat.total - periodStat.done - periodStat.ask} bekliyor`}
+                {periodClosedAt && ` · ${trDate(periodClosedAt.slice(0, 10))} tarihinde kapatıldı`}
+              </>
+            )}
+          </ContextBar>
+        )}
 
         {!db.settings.clients.length && (
           <div className="banner">
@@ -456,43 +529,38 @@ export function InvoicesPage({
             </div>
           </div>
         )}
-        {db.settings.clients.length > 0 && unassigned > 0 && (isAll || filters.client === 'none') && (
-          <div className="banner banner-subtle">
-            <IconWarn />
-            <div className="banner-text">
-              <strong>{unassigned} belge</strong> hiçbir mükellefe bağlı değil (VKN/TCKN eşleşmedi ya da fişte alıcı yazmıyor).
-              {suggestions[0] && (
-                <>
-                  {' '}
-                  Bunlarda sık geçen: <strong>{suggestions[0].name ?? suggestions[0].id}</strong> <span className="mono">({suggestions[0].id})</span>.
-                </>
-              )}
-            </div>
-            <div className="banner-actions">
-              {filters.client !== 'none' && (
-                <Button size="sm" onClick={() => set({ client: 'none', period: 'all' })}>
-                  Göster
-                </Button>
-              )}
-              {suggestions[0] && (
-                <Button size="sm" onClick={() => addClient(suggestions[0].id, suggestions[0].name)}>
-                  Mükellef olarak ekle
-                </Button>
-              )}
-            </div>
-          </div>
-        )}
-        {lateRows.length > 0 && (
-          <div className="banner banner-subtle">
-            <IconLock />
-            <div className="banner-text">
-              <strong>{lateRows.length} belge</strong> kapatılmış (beyan edilmiş) bir döneme ait ama dönem kapatıldıktan sonra geldi.
-            </div>
-            <div className="banner-actions">
-              <Button size="sm" onClick={moveLate}>
-                Sonraki açık döneme taşı
-              </Button>
-            </div>
+        {(showUnassigned || lateRows.length > 0) && (
+          <div className="attention">
+            <IconWarn size={15} className="warn-icon" />
+            {showUnassigned && (
+              <span className="attention-item">
+                <strong>{unassigned} belge</strong> hiçbir mükellefe bağlı değil
+                {suggestions[0] && (
+                  <>
+                    {' '}
+                    (sık geçen: <strong>{suggestions[0].name ?? suggestions[0].id}</strong>)
+                  </>
+                )}
+                {filters.client !== 'none' && (
+                  <button type="button" className="link-btn" onClick={() => set({ client: 'none', period: 'all' })}>
+                    Göster
+                  </button>
+                )}
+                {suggestions[0] && (
+                  <button type="button" className="link-btn" onClick={() => addClient(suggestions[0].id, suggestions[0].name)}>
+                    Mükellef olarak ekle
+                  </button>
+                )}
+              </span>
+            )}
+            {lateRows.length > 0 && (
+              <span className="attention-item">
+                <strong>{lateRows.length} belge</strong> kapatılmış döneme sonradan geldi
+                <button type="button" className="link-btn" onClick={moveLate}>
+                  Sonraki açık döneme taşı
+                </button>
+              </span>
+            )}
           </div>
         )}
 
@@ -501,13 +569,14 @@ export function InvoicesPage({
             const sum = summarizeBatch(batch, rows)
             const bc = batch.clientId ? clientById.get(batch.clientId) : undefined
             const when = new Date(batch.startedAt).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })
-            const source = batch.origin === 'phone' ? 'Telefondan · ' : batch.origin === 'portal' ? 'Portaldan · ' : ''
+            const source =
+              batch.origin === 'phone' ? 'Telefondan · ' : batch.origin === 'portal' ? 'Portaldan · ' : batch.origin === 'inbox' ? 'Gelen kutusundan · ' : ''
             return (
               <div className="batch-banner">
                 <IconUpload size={18} />
                 <div className="batch-info">
                   <div>
-                    <strong>Son yükleme</strong> · {when} · {source}
+                    {when} · {source}
                     {bc ? <strong>{bc.name}</strong> : 'mükellef seçilmeden'} · {batch.files} dosya → {sum.docs} belge
                   </div>
                   <div className="batch-stats">
@@ -526,8 +595,8 @@ export function InvoicesPage({
                     )}
                   </div>
                 </div>
-                <Button size="sm" onClick={() => setFilters({ ...DEFAULT_FILTERS, client: batch.clientId ?? 'all' })}>
-                  {bc ? 'Mükellefin tüm belgeleri' : 'Tüm belgeler'}
+                <Button size="sm" onClick={() => setFilters({ ...filters, client: batch.clientId ?? 'all', batch: null })}>
+                  {bc ? 'Mükellefin belgeleri' : 'Tüm belgeler'}
                 </Button>
                 <button type="button" className="icon-btn" onClick={() => set({ batch: null })} aria-label="Son yükleme görünümünü kapat">
                   <IconX size={15} />
@@ -536,115 +605,151 @@ export function InvoicesPage({
             )
           })()}
 
-        {client && isMonth && (
-          <div className={`period-bar ${periodClosedAt ? 'is-closed' : ''}`}>
-            <div className="period-info">
-              {periodClosedAt && <IconLock size={15} />}
-              <strong>{monthLabel(filters.period)}</strong>
-              <span>
-                {periodStat.total} belge · {periodStat.done} işlendi
-                {periodStat.ask > 0 && ` · ${periodStat.ask} sorulacak`}
-                {periodStat.total - periodStat.done - periodStat.ask > 0 && ` · ${periodStat.total - periodStat.done - periodStat.ask} bekliyor`}
-              </span>
-              {periodClosedAt && <span className="muted">· {trDate(periodClosedAt.slice(0, 10))} tarihinde kapatıldı</span>}
-            </div>
-            <div className="period-actions">
-              <PortalButtons client={client} />
-              <Button size="sm" icon={<IconChart size={14} />} onClick={() => onOpenReport(client.id, filters.period)}>
-                Dönem raporu
-              </Button>
-              {periodStat.ask > 0 && (
-                <Button size="sm" icon={<IconQuestion size={14} />} onClick={() => copyQuestions(periodRows.filter((r) => r.status === 'ask'))}>
-                  Soruları kopyala
-                </Button>
-              )}
-              <Button size="sm" variant={periodClosedAt ? 'ghost' : 'secondary'} icon={periodClosedAt ? undefined : <IconLock size={14} />} onClick={togglePeriodClosed}>
-                {periodClosedAt ? 'Dönemi yeniden aç' : 'Dönemi kapat (beyan edildi)'}
-              </Button>
-            </div>
-          </div>
-        )}
-
-        <div className="filters">
-          <Segmented
-            value={filters.direction}
-            onChange={(direction) => set({ direction })}
-            options={[
-              { value: 'all', label: 'Tümü' },
-              { value: 'in', label: 'Alış' },
-              { value: 'out', label: 'Satış' },
-            ]}
-          />
-          <select value={filters.docType} onChange={(e) => set({ docType: e.target.value as InvoiceFilters['docType'] })} aria-label="Belge türü">
-            <option value="all">Tüm belge türleri</option>
-            <option value="fatura">Yalnız faturalar</option>
-            <option value="fis">Yalnız fişler</option>
-            <option value="noter">Yalnız noter makbuzları</option>
-            <option value="smm">Yalnız e-SMM (serbest meslek makbuzu)</option>
-            <option value="arac">Yalnız araç satış sözleşmeleri</option>
-          </select>
-          <select value={filters.period} onChange={(e) => set({ period: e.target.value })} aria-label="Dönem">
-            <option value="all">Tüm dönemler</option>
-            {periods.undated && <option value="none">Tarihsiz</option>}
-            {periods.years.map((y) => (
-              <optgroup key={y} label={y}>
-                <option value={y}>{y} (tüm yıl)</option>
-                {periods.months
-                  .filter((m) => m.startsWith(y))
-                  .map((m) => (
-                    <option key={m} value={m}>
-                      {monthLabel(m)}
-                    </option>
-                  ))}
-              </optgroup>
-            ))}
-            {filters.period !== 'all' && filters.period !== 'none' && !periods.months.includes(filters.period) && !periods.years.includes(filters.period) && (
-              <option value={filters.period}>{periodLabel(filters.period)}</option>
-            )}
-          </select>
-          <select value={filters.category} onChange={(e) => set({ category: e.target.value })} aria-label="Kategori">
-            <option value="all">Tüm kategoriler</option>
-            <option value="none">Kategorisiz</option>
-            {db.categories.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
+        <div className="toolbar">
           <div className="search">
             <IconSearch size={15} />
-            <input value={filters.search} placeholder="Ara: belge no, unvan, VKN, kalem, soru…" onChange={(e) => set({ search: e.target.value })} />
+            <input
+              ref={searchRef}
+              value={filters.search}
+              placeholder="Ara: belge no, unvan, VKN, kalem, soru…  ( / )"
+              onChange={(e) => set({ search: e.target.value })}
+              onKeyDown={(e) => e.key === 'Escape' && (e.currentTarget.blur(), filters.search && set({ search: '' }))}
+            />
           </div>
-          <label className="check">
-            <input type="checkbox" checked={filters.onlyIssues} onChange={(e) => set({ onlyIssues: e.target.checked })} />
-            Yalnız uyarılı
-          </label>
-          {JSON.stringify({ ...filters, client: 'all', period: 'all' }) !== JSON.stringify(DEFAULT_FILTERS) && (
-            <button type="button" className="link-btn" onClick={() => setFilters({ ...DEFAULT_FILTERS, client: filters.client, period: filters.period })}>
-              Filtreleri temizle
-            </button>
-          )}
-        </div>
-
-        <div className="status-tabs" role="tablist" aria-label="Durum">
-          {(['all', ...STATUS_ORDER] as const).map((s) => (
-            <button
-              key={s}
-              type="button"
-              role="tab"
-              aria-selected={filters.status === s}
-              className={`status-tab st-${s} ${filters.status === s ? 'active' : ''}`}
-              onClick={() => set({ status: s })}
-            >
-              {s === 'all' ? 'Tümü' : STATUS_LABEL[s]}
-              <span className="status-count">{statusCounts[s]}</span>
-            </button>
+          <Dropdown
+            trigger={
+              <>
+                <IconFilter size={14} />
+                <span>Filtre{chips.length ? ` (${chips.length})` : ''}</span>
+              </>
+            }
+            triggerClass={`btn btn-${chips.length ? 'primary' : 'secondary'} btn-sm`}
+            panelClass="filter-panel"
+          >
+            {() => (
+              <div className="filter-form">
+                <Field label="Belge türü">
+                  <select value={filters.docType} onChange={(e) => set({ docType: e.target.value as InvoiceFilters['docType'] })}>
+                    <option value="all">Tüm belge türleri</option>
+                    <option value="fatura">Yalnız faturalar</option>
+                    <option value="fis">Yalnız fişler</option>
+                    <option value="noter">Yalnız noter makbuzları</option>
+                    <option value="smm">Yalnız e-SMM (serbest meslek makbuzu)</option>
+                    <option value="arac">Yalnız araç satış sözleşmeleri</option>
+                  </select>
+                </Field>
+                <Field label="Kategori">
+                  <select value={filters.category} onChange={(e) => set({ category: e.target.value })}>
+                    <option value="all">Tüm kategoriler</option>
+                    <option value="none">Kategorisiz</option>
+                    {db.categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <label className="check">
+                  <input type="checkbox" checked={filters.onlyIssues} onChange={(e) => set({ onlyIssues: e.target.checked })} />
+                  Yalnız uyarılı
+                </label>
+                <label className="check">
+                  <input type="checkbox" checked={filters.onlyUnreviewed} onChange={(e) => set({ onlyUnreviewed: e.target.checked })} />
+                  Yalnız kontrol bekleyen fiş / sözleşme
+                </label>
+                {chips.length > 0 && (
+                  <button type="button" className="link-btn" onClick={() => set({ docType: 'all', category: 'all', onlyIssues: false, onlyUnreviewed: false })}>
+                    Filtreleri temizle
+                  </button>
+                )}
+              </div>
+            )}
+          </Dropdown>
+          {chips.map((c) => (
+            <span key={c.label} className="filter-chip">
+              {c.label}
+              <button type="button" onClick={() => set(c.clear)} aria-label={`${c.label} filtresini kaldır`}>
+                <IconX size={11} />
+              </button>
+            </span>
           ))}
-          {filters.status === 'ask' && filtered.length > 0 && (
-            <Button size="sm" variant="ghost" icon={<IconQuestion size={14} />} onClick={() => copyQuestions(filtered)}>
-              Soruları kopyala
-            </Button>
-          )}
+          <span className="toolbar-spacer" />
+          <Dropdown
+            trigger={
+              <>
+                <IconUpload size={15} />
+                <span>Yükle</span>
+                <IconDown size={12} />
+              </>
+            }
+            align="right"
+            panelClass="menu-panel"
+            title={client ? `Belgeler ${client.name} mükellefine yüklenir` : 'Belge yükle'}
+          >
+            {(close) => (
+              <>
+                <MenuItem
+                  icon={<IconFilePlus size={15} />}
+                  onClick={() => {
+                    close()
+                    void pickFiles()
+                  }}
+                >
+                  Dosya ekle
+                </MenuItem>
+                <MenuItem
+                  icon={<IconFolder size={15} />}
+                  onClick={() => {
+                    close()
+                    void pickFolder()
+                  }}
+                >
+                  Klasör ekle
+                </MenuItem>
+                <MenuItem
+                  icon={<IconPhone size={15} />}
+                  onClick={() => {
+                    close()
+                    onOpenPhone()
+                  }}
+                >
+                  Telefondan gönder
+                </MenuItem>
+                {client?.portals?.map((a) => (
+                  <MenuItem
+                    key={a.id}
+                    icon={<IconExternal size={15} />}
+                    onClick={() => {
+                      close()
+                      void openPortal(client, a, toast)
+                    }}
+                  >
+                    Portaldan indir: {portalName(a)}
+                  </MenuItem>
+                ))}
+                <MenuItem
+                  icon={<IconInbox size={15} />}
+                  onClick={() => {
+                    close()
+                    void api.inboxOpen(client ? clientFolder(client) : undefined)
+                  }}
+                  hint="Gezgin"
+                >
+                  {client ? 'Gelen kutusu klasörü' : 'Gelen kutusu'}
+                </MenuItem>
+                <div className="menu-note">
+                  {client ? `Yüklenenler ${client.name} mükellefine atanır. ` : 'Pencereye sürükleyip bırakarak da yükleyebilirsiniz. '}
+                  Gelen kutusuna yapıştırılan dosyalar kendiliğinden aktarılır.
+                </div>
+              </>
+            )}
+          </Dropdown>
+          <Button icon={<IconExcel />} onClick={exportExcel} className="btn-excel">
+            Excel
+          </Button>
+          <Button variant="primary" icon={<IconPlay size={14} />} onClick={startProcess} disabled={!filtered.length} title="Listedeki belgeleri sırayla işle">
+            İşleme modu
+          </Button>
         </div>
 
         {sel.size > 0 ? (
@@ -674,59 +779,33 @@ export function InvoicesPage({
                 Döneme taşı
               </Button>
             </div>
+            <Button size="sm" icon={<IconCopy size={14} />} onClick={() => void copySelectedFiles()} title="Seçili belgelerin dosyalarını bir klasöre kopyala">
+              Dosyaları kopyala…
+            </Button>
             <button type="button" className="link-btn" onClick={() => setSel(new Set())}>
               Seçimi kaldır
             </button>
           </div>
         ) : (
-          <div className="cards">
-            {(
-              [
-                ['in', 'Alışlar (gelen)', totalsIn],
-                ['out', 'Satışlar (giden)', totalsOut],
-              ] as const
-            ).map(([dir, label, t]) => (
-              <div key={dir} className={`card card-${dir}`}>
-                <div className="card-title">
-                  {label} <span className="muted">· {t.count} belge</span>
-                </div>
-                <div className="card-metrics">
-                  <div>
-                    <span>KDV matrahı</span>
-                    <strong>{money(t.base)}</strong>
-                  </div>
-                  <div>
-                    <span>KDV</span>
-                    <strong>{money(t.vat)}</strong>
-                  </div>
-                  <div>
-                    <span>Vergiler dahil</span>
-                    <strong>{money(t.taxInclusive)}</strong>
-                  </div>
-                  <div>
-                    <span>Tevkifat</span>
-                    <strong>{money(t.withholding)}</strong>
-                  </div>
-                </div>
-              </div>
+          <div className="status-tabs" role="tablist" aria-label="Durum">
+            {(['all', ...STATUS_ORDER] as const).map((s) => (
+              <button
+                key={s}
+                type="button"
+                role="tab"
+                aria-selected={filters.status === s}
+                className={`status-tab st-${s} ${filters.status === s ? 'active' : ''}`}
+                onClick={() => set({ status: s })}
+              >
+                {s === 'all' ? 'Tümü' : STATUS_LABEL[s]}
+                <span className="status-count">{statusCounts[s]}</span>
+              </button>
             ))}
-            <div className="card card-side">
-              <button type="button" className="chip-btn" onClick={() => set({ category: 'none' })} disabled={!uncategorized}>
-                <strong>{uncategorized}</strong> kategorisiz
-              </button>
-              <button type="button" className="chip-btn chip-warn" onClick={() => set({ onlyIssues: true })} disabled={!withIssues}>
-                <strong>{withIssues}</strong> uyarılı
-              </button>
-              {unreviewed > 0 && (
-                <button
-                  type="button"
-                  className="chip-btn chip-review"
-                  onClick={() => set({ onlyUnreviewed: true, docType: !unreviewedContracts ? 'fis' : unreviewedContracts === unreviewed ? 'arac' : 'all' })}
-                >
-                  <strong>{unreviewed}</strong> {!unreviewedContracts ? 'fiş' : unreviewedContracts === unreviewed ? 'sözleşme' : 'fiş / sözleşme'} kontrol bekliyor
-                </button>
-              )}
-            </div>
+            {filters.status === 'ask' && filtered.length > 0 && (
+              <Button size="sm" variant="ghost" icon={<IconQuestion size={14} />} onClick={() => copyQuestions(filtered)}>
+                Soruları kopyala
+              </Button>
+            )}
           </div>
         )}
 
@@ -761,6 +840,7 @@ export function InvoicesPage({
                     : isVehicle(r.inv)
                       ? 'Araç satış sözleşmesi'
                       : r.inv.type && r.inv.type !== 'SATIS' && r.inv.type !== 'FIS' ? typeLabel(r.inv.type) : ''
+                const rowClient = r.clientId ? clientById.get(r.clientId) : undefined
                 return (
                   <tr
                     key={r.key}
@@ -768,6 +848,15 @@ export function InvoicesPage({
                       .filter(Boolean)
                       .join(' ')}
                     onClick={() => setSelectedKey(r.key === selectedKey ? null : r.key)}
+                    draggable
+                    onDragStart={(e) => {
+                      // Dosyanın kendisi sürüklenir (Gezgin'e bırakınca kopyalanır); seçiliyse seçilenlerin hepsi
+                      e.preventDefault()
+                      const files = filesOf(sel.has(r.key) ? selectedRows : [r])
+                      if (!files.length) return
+                      dragOut.start()
+                      api.startDrag(files)
+                    }}
                   >
                     <td className="col-check" onClick={(e) => e.stopPropagation()}>
                       <input type="checkbox" checked={sel.has(r.key)} onChange={() => toggleOne(r.key)} aria-label="Seç" />
@@ -807,7 +896,14 @@ export function InvoicesPage({
                     </td>
                     {isAll && (
                       <td className="cp">
-                        <div className="ellipsis small">{r.clientId ? clientById.get(r.clientId)?.name : <span className="muted">atanmamış</span>}</div>
+                        {rowClient ? (
+                          <div className="row-client" title={rowClient.name}>
+                            <ClientAvatar client={rowClient} size={18} />
+                            <span className="ellipsis small">{rowClient.name}</span>
+                          </div>
+                        ) : (
+                          <span className="muted small">atanmamış</span>
+                        )}
                       </td>
                     )}
                     <td title={r.question}>
@@ -826,7 +922,9 @@ export function InvoicesPage({
               {!filtered.length && (
                 <tr>
                   <td colSpan={isAll ? 13 : 12} className="empty-row">
-                    Filtreye uyan belge yok.
+                    {chips.length || filters.search || filters.status !== 'all'
+                      ? 'Filtreye uyan belge yok.'
+                      : `${contextLabel} için belge yok. Başka bir dönem seçin ya da “Yükle” ile belge ekleyin.`}
                   </td>
                 </tr>
               )}
@@ -834,6 +932,49 @@ export function InvoicesPage({
           </table>
           {filtered.length > MAX_ROWS && (
             <div className="muted small pad">İlk {MAX_ROWS} satır gösteriliyor; daraltmak için filtre kullanın (Excel'e hepsi aktarılır).</div>
+          )}
+        </div>
+
+        <div className="totals-bar">
+          {(
+            [
+              ['in', 'Alış', totalsIn],
+              ['out', 'Satış', totalsOut],
+            ] as const
+          ).map(
+            ([dir, label, t]) =>
+              t.count > 0 && (
+                <span key={dir} className="totals-item">
+                  <Badge tone={dir}>{label}</Badge>
+                  {t.count} belge · Matrah <strong>{money(t.base)}</strong> · KDV <strong>{money(t.vat)}</strong> · Toplam <strong>{money(t.taxInclusive)}</strong>
+                  {t.withholding > 0 && (
+                    <>
+                      {' '}
+                      · Tevkifat <strong>{money(t.withholding)}</strong>
+                    </>
+                  )}
+                </span>
+              ),
+          )}
+          <span className="toolbar-spacer" />
+          {uncategorized > 0 && (
+            <button type="button" className="chip-btn" onClick={() => set({ category: 'none' })}>
+              <strong>{uncategorized}</strong> kategorisiz
+            </button>
+          )}
+          {withIssues > 0 && (
+            <button type="button" className="chip-btn chip-warn" onClick={() => set({ onlyIssues: true })}>
+              <strong>{withIssues}</strong> uyarılı
+            </button>
+          )}
+          {unreviewed > 0 && (
+            <button
+              type="button"
+              className="chip-btn chip-review"
+              onClick={() => set({ onlyUnreviewed: true, docType: !unreviewedContracts ? 'fis' : unreviewedContracts === unreviewed ? 'arac' : 'all' })}
+            >
+              <strong>{unreviewed}</strong> {!unreviewedContracts ? 'fiş' : unreviewedContracts === unreviewed ? 'sözleşme' : 'fiş / sözleşme'} kontrol bekliyor
+            </button>
           )}
         </div>
       </div>
@@ -849,4 +990,3 @@ export function InvoicesPage({
     </div>
   )
 }
-

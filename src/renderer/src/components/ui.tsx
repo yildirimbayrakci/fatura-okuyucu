@@ -1,6 +1,6 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
-import { useEffect, useState } from 'react'
-import type { DocStatus } from '../../../core/types'
+import { useEffect, useRef, useState } from 'react'
+import type { Client, DocStatus } from '../../../core/types'
 import { STATUS_LABEL } from '../../../core/work'
 import { api } from '../api'
 import { IconCheck, IconCopy, IconInfo, IconLeft, IconRight, IconWarn, IconX } from '../icons'
@@ -216,5 +216,107 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
       </div>
       {actions && <div className="page-actions">{actions}</div>}
     </header>
+  )
+}
+
+/** Açılır menü / panel: düğmeye tıklayınca açılır; dışarı tıklama ya da Esc ile kapanır. */
+export function Dropdown({
+  trigger,
+  triggerClass = 'btn btn-secondary btn-md',
+  title,
+  label,
+  align = 'left',
+  panelClass = '',
+  children,
+}: {
+  trigger: ReactNode
+  triggerClass?: string
+  title?: string
+  label?: string
+  align?: 'left' | 'right'
+  panelClass?: string
+  children: (close: () => void) => ReactNode
+}) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.stopPropagation()
+      setOpen(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    window.addEventListener('keydown', onKey, true)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      window.removeEventListener('keydown', onKey, true)
+    }
+  }, [open])
+  return (
+    <div className="dropdown" ref={ref}>
+      <button type="button" className={triggerClass} title={title} aria-label={label} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        {trigger}
+      </button>
+      {open && <div className={`dropdown-panel dropdown-${align} ${panelClass}`}>{children(() => setOpen(false))}</div>}
+    </div>
+  )
+}
+
+export function MenuItem({
+  icon,
+  children,
+  hint,
+  active,
+  onClick,
+  disabled,
+}: {
+  icon?: ReactNode
+  children: ReactNode
+  hint?: ReactNode
+  active?: boolean
+  onClick: () => void
+  disabled?: boolean
+}) {
+  return (
+    <button type="button" className={`menu-item ${active ? 'active' : ''}`} onClick={onClick} disabled={disabled}>
+      {icon && <span className="menu-icon">{icon}</span>}
+      <span className="menu-label">{children}</span>
+      {hint && <span className="menu-hint">{hint}</span>}
+    </button>
+  )
+}
+
+const AVATAR_TONES = 8
+
+/** Unvanın ilk iki kelimesinin baş harfleri (Türkçe büyük harf). */
+export function clientInitials(name: string): string {
+  const words = name.replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean)
+  return (words.slice(0, 2).map((w) => w[0]).join('') || '?').toLocaleUpperCase('tr')
+}
+
+/** Mükellefe sabit bir renk (kimliğinden; veri değişmez). */
+export function avatarTone(id: string): number {
+  let h = 0
+  for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0
+  return h % AVATAR_TONES
+}
+
+/** Mükellefin renkli baş harfleri: kenar çubuğu, bağlam çubuğu, çekmece ve işleme modunda aynı. */
+export function ClientAvatar({ client, size = 22 }: { client?: Pick<Client, 'id' | 'name'>; size?: number }) {
+  const style = { width: size, height: size, fontSize: Math.round(size * 0.42) }
+  if (!client)
+    return (
+      <span className="avatar avatar-none" style={style} aria-hidden="true">
+        ?
+      </span>
+    )
+  return (
+    <span className={`avatar av-${avatarTone(client.id)}`} style={style} aria-hidden="true">
+      {clientInitials(client.name)}
+    </span>
   )
 }

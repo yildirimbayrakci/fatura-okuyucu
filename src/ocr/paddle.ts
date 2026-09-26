@@ -1,6 +1,7 @@
 // PaddleOCR (PP-OCRv6, çok dilli) ONNX çıkarımı: metin algılama (DB) -> yön sınıflandırma -> tanıma (CTC).
 // RapidOCR'ın Python ön/son işlemesinin TypeScript karşılığıdır. Tamamen yerel çalışır.
 
+import { readFile } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import * as ort from 'onnxruntime-node'
@@ -42,8 +43,12 @@ const CLS_W = 192
 const BATCH = 6
 const TEXT_SCORE = 0.5
 
-/** Fotoğrafı yükler, EXIF yönünü düzeltir, en uzun kenarı maxSide'a indirir. */
-export async function loadImage(input: string | Buffer, maxSide = 2000): Promise<LoadedImage> {
+/**
+ * Fotoğrafı yükler, EXIF yönünü düzeltir, en uzun kenarı maxSide'a indirir. Yol verilirse dosya önce belleğe okunur: sharp (libvips)
+ * Windows'ta 260 karakterden uzun yolları açamıyor ("Input file is missing"), Node'un fs'i açabiliyor.
+ */
+export async function loadImage(source: string | Buffer, maxSide = 2000): Promise<LoadedImage> {
+  const input = typeof source === 'string' ? await readFile(source) : source
   const meta = await sharp(input, { failOn: 'none' }).metadata()
   const swap = (meta.orientation ?? 1) >= 5
   const origWidth = (swap ? meta.height : meta.width) ?? 0

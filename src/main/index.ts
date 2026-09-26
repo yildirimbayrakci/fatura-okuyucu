@@ -1,17 +1,23 @@
 // Electron ana süreç: pencere, yerel app:// protokolü, dosya işlemleri, veritabanı, Excel ve güncelleme.
 
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, protocol, shell } from 'electron'
-import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, nativeTheme, protocol, shell } from 'electron'
+import { copyFile, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import type { ExportPayload } from '../core/exportPayload'
 import { isValidVkn } from '../core/ids'
 import type { ReportPayload } from '../core/reports'
-import { IPC, type AppInfo, type ClientSheet, type PhoneClient, type PortalOpenRequest, type SelfTestConfig } from '../shared/api'
+import type { ArchiveAction } from '../core/archive'
+import type { DbChanges } from '../core/dbDiff'
+import type { Db } from '../core/types'
+import { IPC, type AppInfo, type ClientSheet, type PhoneClient, type PortalOpenRequest, type SelfTestConfig, type StorageInfo } from '../shared/api'
+import { applyArchiveActions, copyFilesTo, hashFile, isInside, listArchive, locateFile, probeFiles, trashStored } from './archive'
+import { backupNow, hasBackupToday, listBackups, restoreBackup } from './backups'
+import { Inbox, type InboxClient } from './inbox'
 import { readSheetRows, writeReportWorkbook, writeSheetRows, writeWorkbook } from './excel'
 import { runOcr, runOcrRegions, runOcrStamp, stopOcr } from './ocrHost'
 import { phoneInfo, startPhoneServer, stopPhoneServer } from './phoneServer'
-import { dataFilePath, loadDb, migrateLegacyData, saveDb } from './store'
+import { migrateLegacyData, Storage } from './store'
 import { checkForUpdates, initUpdater, installUpdate, openReleasesPage, updateStatus } from './updater'
 import { closeAllPortals, forgetPortal, initPortals, openPortal, portalWindowFor } from './portal'
 import { portalPasswordStatus, setPortalPassword } from './secrets'
@@ -98,6 +104,10 @@ async function expandPaths(paths: string[]): Promise<string[]> {
 
 let mainWindow: BrowserWindow | null = null
 
+/** Veri deposu: uygulama hazır olunca açılır; IPC işleyicileri bunu bekler. */
+let storageReady: Promise<Storage> | undefined
+const getStorage = () => storageReady ?? Promise.reject(new Error('Veri deposu henüz açılmadı'))
+
 // Tema tercihi renderer'da tutulur; açılışta pencere rengi doğru olsun diye burada da saklanır.
 const uiPrefsPath = () => join(app.getPath('userData'), 'arayuz.json')
 
@@ -107,6 +117,77 @@ const uiPrefsPath = () => join(app.getPath('userData'), 'arayuz.json')
  * engeller. Bu klasör OneDrive ile de eşitlenmez (mükellef belgeleri buluta gitmez).
  */
 const incomingRoot = () => join(app.getPath('home'), 'Aphos')
+
+/** Belgeler klasörü: içe aktarılan dosyaların okunur adlı kopyaları (otomatik testte test klasörüne). */
+const archiveRoot = () => (selfTestOut ? join(selfTestOut, 'Belgeler') : join(incomingRoot(), 'Belgeler'))
+/** Gelen kutusu: buraya yapıştırılan dosyalar kendiliğinden içe aktarılır. */
+const inboxRoot = () => (selfTestOut ? join(selfTestOut, 'Gelen Kutusu') : join(incomingRoot(), 'Gelen Kutusu'))
+const portalRoot = () => (selfTestOut ? join(selfTestOut, 'portal') : join(incomingRoot(), 'Portaldan Gelenler'))
+/** Aphos'un kendi gelen klasörleri: Belgeler'e alınırken kopyalanmaz, taşınır. */
+const archiveRoots = () => ({ root: archiveRoot(), incoming: [join(incomingRoot(), 'Telefondan Gelenler'), portalRoot(), inboxRoot()] })
+
+let inbox: Inbox | undefined
+const getInbox = () => (inbox ??= new Inbox(inboxRoot(), (path, clientId) => mainWindow?.webContents.send(IPC.inboxFile, path, clientId)))
+
+/** Sürüklenen dosyaların simgesi (32×32 sayfa; macOS dışında boş da olabilir, yine de görünsün). */
+let dragIconCache: Electron.NativeImage | undefined
+function dragIcon(): Electron.NativeImage {
+  if (dragIconCache) return dragIconCache
+  const w = 32
+  const buf = Buffer.alloc(w * w * 4)
+  for (let y = 2; y < 30; y++) {
+    for (let x = 6; x < 26; x++) {
+      const edge = x === 6 || x === 25 || y === 2 || y === 29
+      const band = y >= 5 && y <= 9 && x > 8 && x < 23
+      const i = (y * w + x) * 4
+      // BGRA
+      const [b, g, r] = edge ? [120, 110, 100] : band ? [211, 88, 36] : [255, 255, 255]
+      buf[i] = b
+      buf[i + 1] = g
+      buf[i + 2] = r
+      buf[i + 3] = 255
+    }
+  }
+  dragIconCache = nativeImage.createFromBitmap(buf, { width: w, height: w })
+  return dragIconCache
+}
+
+/** Otomatik veritabanı yedekleri (otomatik testte test klasörüne). */
+const autoBackupFolder = () => (selfTestOut ? join(selfTestOut, 'yedekler') : join(incomingRoot(), 'Yedekler', 'Otomatik'))
+
+async function storageInfo(): Promise<StorageInfo> {
+  const storage = await getStorage()
+  const folder = autoBackupFolder()
+  await mkdir(folder, { recursive: true }).catch(() => undefined)
+  return storage.info({ backupFolder: folder, lastBackup: (await listBackups(folder))[0] })
+}
+
+/** Günün ilk açılışında otomatik yedek (arka planda; hata yalnız günlüğe). */
+async function dailyBackup() {
+  const folder = autoBackupFolder()
+  if (await hasBackupToday(folder)) return
+  const storage = await getStorage()
+  if (storage.sqlite) await backupNow(storage, folder)
+}
+
+/**
+ * Pencere kapanırken renderer'daki bekleyen kaydın yazılmasını bekler (en çok 3 sn).
+ */
+function requestFlush(win: BrowserWindow): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer)
+      ipcMain.removeListener(IPC.flushDone, onDone)
+      resolve()
+    }
+    const onDone = (e: Electron.IpcMainEvent) => {
+      if (e.sender === win.webContents) done()
+    }
+    const timer = setTimeout(done, 3000)
+    ipcMain.on(IPC.flushDone, onDone)
+    win.webContents.send(IPC.flushRequest)
+  })
+}
 
 /** Kaydetme penceresinin önerdiği yol: Aphos klasöründeki alt klasör (yoksa oluşturulur). Kullanıcı başka yer seçebilir. */
 async function saveDefault(sub: 'Raporlar' | 'Yedekler', name: string): Promise<string> {
@@ -162,6 +243,16 @@ function createWindow() {
   win.on('ready-to-show', () => {
     if (!selfTestOut) win.show()
   })
+  // Kapatmadan önce bekleyen kayıt yazılır (değişiklikler 0,4 sn gecikmeyle kaydedilir)
+  let flushed = false
+  win.on('close', (e) => {
+    if (flushed) return
+    e.preventDefault()
+    flushed = true
+    void requestFlush(win).finally(() => {
+      if (!win.isDestroyed()) win.close()
+    })
+  })
   // Ana pencere kapanınca açık portal pencereleri de kapanır (uygulama arkada açık kalmasın)
   win.on('closed', () => closeAllPortals())
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -178,8 +269,57 @@ function createWindow() {
 }
 
 function registerIpc() {
-  ipcMain.handle(IPC.loadDb, () => loadDb())
-  ipcMain.handle(IPC.saveDb, (_e, db: unknown) => saveDb(db))
+  ipcMain.handle(IPC.loadDb, async () => (await getStorage()).load())
+  ipcMain.handle(IPC.saveDb, async (_e, db: Db) => (await getStorage()).saveAll(db))
+  ipcMain.handle(IPC.saveChanges, async (_e, changes: DbChanges) => (await getStorage()).saveChanges(changes))
+  ipcMain.handle(IPC.storageInfo, () => storageInfo())
+  ipcMain.handle(IPC.backupNow, async () => backupNow(await getStorage(), autoBackupFolder()))
+  ipcMain.handle(IPC.listBackups, () => listBackups(autoBackupFolder()))
+  ipcMain.handle(IPC.restoreBackup, async (_e, name: string) => restoreBackup(await getStorage(), autoBackupFolder(), String(name)))
+  ipcMain.handle(IPC.archiveInfo, async () => {
+    await mkdir(archiveRoot(), { recursive: true }).catch(() => undefined)
+    return { root: archiveRoot(), inboxRoot: inboxRoot() }
+  })
+  ipcMain.handle(IPC.archiveApply, (_e, actions: ArchiveAction[]) => applyArchiveActions(archiveRoots(), Array.isArray(actions) ? actions : []))
+  ipcMain.handle(IPC.archiveTrash, (_e, items: { rel: string; links?: string[] }[]) => trashStored(archiveRoot(), Array.isArray(items) ? items : []))
+  ipcMain.handle(IPC.archiveLocate, async (_e, want: { name?: string; size?: number; sha256?: string }) => {
+    const r = archiveRoots()
+    return (await locateFile([r.root, ...r.incoming], want ?? {})) ?? null
+  })
+  ipcMain.handle(IPC.archiveProbe, (_e, paths: string[]) => probeFiles(Array.isArray(paths) ? paths.map(String) : []))
+  ipcMain.handle(IPC.archiveList, () => listArchive(archiveRoot()))
+  ipcMain.handle(IPC.archiveHash, (_e, path: string) => hashFile(String(path)))
+  ipcMain.handle(IPC.copyFilesTo, async (_e, paths: string[]) => {
+    const r = await dialog.showOpenDialog(mainWindow!, {
+      title: 'Dosyaların kopyalanacağı klasörü seçin',
+      properties: ['openDirectory', 'createDirectory'],
+      defaultPath: app.getPath('downloads'),
+    })
+    if (r.canceled || !r.filePaths[0]) return null
+    const folder = r.filePaths[0]
+    let res = { copied: 0, missing: 0 }
+    await writeGuarded(folder, async () => (res = await copyFilesTo(Array.isArray(paths) ? paths.map(String) : [], folder)))
+    return { folder, ...res }
+  })
+  // Satırları Gezgin'e sürükleme: dosyanın kendisi (kopyası) bırakılır
+  ipcMain.on(IPC.startDrag, (e, paths: string[]) => {
+    const files = (Array.isArray(paths) ? paths.map(String) : []).filter((p) => existsSync(p))
+    if (files.length) e.sender.startDrag({ file: files[0], files, icon: dragIcon() })
+  })
+  ipcMain.handle(IPC.inboxStart, async (_e, clients: InboxClient[]) => {
+    const box = getInbox()
+    box.setClients(Array.isArray(clients) ? clients : [])
+    await box.start()
+  })
+  ipcMain.handle(IPC.inboxStop, () => inbox?.stop())
+  ipcMain.handle(IPC.inboxSetAside, async (_e, path: string, label: string) => {
+    if (isInside(inboxRoot(), String(path))) await getInbox().setAside(String(path), String(label))
+  })
+  ipcMain.handle(IPC.inboxOpen, async (_e, folder?: string) => {
+    const dir = folder ? await getInbox().clientDir(String(folder)) : inboxRoot()
+    await mkdir(dir, { recursive: true })
+    await shell.openPath(dir)
+  })
   ipcMain.handle(IPC.pickFiles, async () => {
     const r = await dialog.showOpenDialog(mainWindow!, {
       title: 'Fatura dosyalarını seçin',
@@ -303,7 +443,7 @@ function registerIpc() {
     return JSON.parse(await readFile(r.filePaths[0], 'utf8'))
   })
   initPortals({
-    folder: selfTestOut ? join(selfTestOut, 'portal') : join(incomingRoot(), 'Portaldan Gelenler'),
+    folder: portalRoot(),
     onFile: (path, clientId, importable) => mainWindow?.webContents.send(IPC.portalFile, path, clientId, importable),
     hidden: !!selfTestOut,
   })
@@ -324,7 +464,10 @@ function registerIpc() {
   ipcMain.handle(IPC.appInfo, async (): Promise<AppInfo> => {
     // "Klasörü aç" çalışsın diye gelen belgeler klasörü yoksa oluşturulur
     await mkdir(incomingRoot(), { recursive: true }).catch(() => undefined)
-    return { version: app.getVersion(), dataFile: dataFilePath(), incomingFolder: incomingRoot(), selfTest: !!selfTestOut }
+    const dataFile = await storageInfo()
+      .then((i) => i.path)
+      .catch(() => app.getPath('userData'))
+    return { version: app.getVersion(), dataFile, incomingFolder: incomingRoot(), selfTest: !!selfTestOut }
   })
   ipcMain.handle(IPC.openDataFolder, () => shell.openPath(app.getPath('userData')))
 
@@ -351,6 +494,13 @@ function registerIpc() {
     })()`)
     return { open: true, title: win.getTitle(), ...values }
   })
+  ipcMain.handle(IPC.selfTestInboxDrop, async (_e, source: string, folder: string) => {
+    if (!selfTestOut) return ''
+    const dir = await getInbox().clientDir(String(folder))
+    const to = join(dir, basename(String(source)))
+    await copyFile(String(source), to)
+    return to
+  })
   ipcMain.handle(IPC.selfTestShot, async (_e, name: string) => {
     if (!selfTestOut || !mainWindow) return
     // Gizli pencere yalnızca yakalama istenince çizilir; ilk yakalama bir önceki kareyi döndürebilir.
@@ -372,17 +522,28 @@ app.whenReady().then(async () => {
   // Program adı "Fatura Okuyucu"dan "Aphos"a değişti: eski veri klasöründeki kayıtlar bir kez kopyalanır.
   // APHOS_LEGACY_DIR: yalnız testte, gerçek veriye dokunmadan taşımayı denemek için
   const legacyDir = process.env.APHOS_LEGACY_DIR
-  if (!selfTestOut || legacyDir) await migrateLegacyData(legacyDir).catch((err) => console.error('Eski veri taşınamadı', err))
+  const dataDir = app.getPath('userData')
+  if (!selfTestOut || legacyDir) {
+    await migrateLegacyData(dataDir, legacyDir || join(app.getPath('appData'), 'Fatura Okuyucu')).catch((err) =>
+      console.error('Eski veri taşınamadı', err),
+    )
+  }
+  // Veritabanı; ilk açılışta eski JSON dosyası buraya taşınır
+  storageReady = Storage.open(dataDir)
+  storageReady.catch((err) => console.error('Veri deposu açılamadı', err))
   registerAppProtocol()
   registerIpc()
   applySavedTheme()
   createWindow()
   // Güvenlik ağı: otomatik test takılırsa kapanır (örnek klasöründe fiş OCR'ı birkaç dakika sürebilir)
   if (selfTestOut) setTimeout(() => app.quit(), 600_000)
+  else setTimeout(() => void dailyBackup().catch((err) => console.error('Otomatik yedek alınamadı', err)), 20_000)
 })
 
 app.on('window-all-closed', () => app.quit())
 app.on('will-quit', () => {
   stopOcr()
   void stopPhoneServer()
+  void storageReady?.then((s) => s.close()).catch(() => undefined)
+  inbox?.stop()
 })

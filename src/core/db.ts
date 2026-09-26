@@ -3,7 +3,7 @@
 import { mergeInvoices } from './build'
 import { normalizePortals } from './portals'
 import { RECEIPT_SCENARIO } from './receipt/toInvoice'
-import type { Category, Client, Db, Invoice } from './types'
+import type { Category, Client, Db, Invoice, Settings } from './types'
 
 export const CATEGORY_COLORS = [
   '#2563eb',
@@ -63,9 +63,15 @@ function normalizeClients(raw: unknown): Client[] {
   if (!Array.isArray(raw)) return []
   return raw
     .filter((c): c is Client => !!c && typeof c === 'object' && typeof (c as Client).id === 'string')
-    .map(({ portals, ...c }) => {
+    .map(({ portals, pinned, ...c }) => {
       const p = normalizePortals(portals)
-      return { ...c, name: c.name || c.id, taxIds: Array.isArray(c.taxIds) ? c.taxIds.filter((t) => typeof t === 'string') : [], ...(p ? { portals: p } : {}) }
+      return {
+        ...c,
+        name: c.name || c.id,
+        taxIds: Array.isArray(c.taxIds) ? c.taxIds.filter((t) => typeof t === 'string') : [],
+        ...(p ? { portals: p } : {}),
+        ...(pinned === true ? { pinned: true } : {}),
+      }
     })
 }
 
@@ -79,6 +85,13 @@ function dropTimeAndZ<T extends LegacyInvoice>(inv: T): T {
   const receipt = inv.receipt ? { ...inv.receipt } : undefined
   if (receipt) delete (receipt as { zNo?: string }).zNo
   return { ...rest, no: inv.no.replace(/^Z\d+-(?=F)/, ''), ...(receipt ? { receipt } : {}) } as T
+}
+
+function normalizeArchive(raw: unknown): { archive?: Settings['archive'] } {
+  if (!raw || typeof raw !== 'object') return {}
+  const a = raw as NonNullable<Settings['archive']>
+  const archive = { ...(a.off === true ? { off: true as const } : {}), ...(typeof a.since === 'string' ? { since: a.since } : {}) }
+  return Object.keys(archive).length ? { archive } : {}
 }
 
 /** Diskten okunan veriyi güvenli biçimde Db'ye çevirir (eksik alanları tamamlar, eski sürümleri taşır). */
@@ -112,6 +125,8 @@ export function normalizeDb(raw: unknown): Db {
       ...(typeof r.settings?.babsLimit === 'number' && r.settings.babsLimit > 0 ? { babsLimit: r.settings.babsLimit } : {}),
       ...(r.settings?.receiptOcr === 'suspicious' || r.settings?.receiptOcr === 'all' ? { receiptOcr: r.settings.receiptOcr } : {}),
       ...(r.settings?.updateCheck === 'manual' ? { updateCheck: 'manual' as const } : {}),
+      ...normalizeArchive(r.settings?.archive),
+      ...(r.settings?.inbox === 'off' ? { inbox: 'off' as const } : {}),
     },
   }
 }

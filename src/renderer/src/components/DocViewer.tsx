@@ -4,9 +4,12 @@ import JSZip from 'jszip'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import type { Invoice, PhotoRegion } from '../../../core/types'
 import { api } from '../api'
+import { useArchiver } from '../archiver'
 import { closeViewerDoc, openViewerDoc, renderViewerPage, type ViewerDoc } from '../engine/client'
-import { IMAGE_EXT } from '../format'
-import { IconExternal, IconFolder } from '../icons'
+import { baseName, IMAGE_EXT } from '../format'
+import { IconExternal, IconFolder, IconWarn } from '../icons'
+import { useStore } from '../store'
+import { Button } from './ui'
 
 const ZOOMS = [0.5, 0.67, 0.8, 1, 1.25, 1.5, 2, 2.5, 3]
 
@@ -350,9 +353,65 @@ export function XmlViewer({ path, entry }: { path: string; entry?: string }) {
   )
 }
 
+/** Dosya yerinde değil: Belgeler ve gelen klasörlerinde parmak iziyle / adıyla aranır ya da elle gösterilir. */
+function MissingFile({ inv }: { inv: Invoice }) {
+  const { relink } = useArchiver()
+  const { toast } = useStore()
+  const [busy, setBusy] = useState(false)
+  const s = inv.source
+  const auto = async () => {
+    setBusy(true)
+    try {
+      const found = await api.archiveLocate({ name: baseName(s.file), size: s.stored?.size, sha256: s.stored?.sha256 })
+      if (found) {
+        relink(inv, found)
+        toast('Dosya bulundu ve belgeye bağlandı', 'success')
+      } else toast('Belgeler ve gelen klasörlerinde bulunamadı; “Dosyayı seç…” ile gösterin', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const pick = async () => {
+    const [path] = await api.pickFiles()
+    if (!path) return
+    if (s.stored?.sha256 && (await api.archiveHash(path)).sha256 !== s.stored.sha256) {
+      if (!confirm('Seçilen dosyanın içeriği kayıtlı dosyadan farklı. Yine de bu belgeye bağlansın mı?')) return
+    }
+    relink(inv, path)
+    toast('Dosya belgeye bağlandı', 'success')
+  }
+  return (
+    <div className="viewer-msg missing-file">
+      <IconWarn size={22} className="warn-icon" />
+      <strong>Dosya bulunamadı</strong>
+      <span className="mono small">{s.file}</span>
+      <span className="muted small">Taşınmış, adı değişmiş ya da silinmiş olabilir.</span>
+      <div className="btn-row center">
+        <Button size="sm" variant="primary" onClick={() => void auto()} disabled={busy}>
+          {busy ? 'Aranıyor…' : 'Otomatik bul'}
+        </Button>
+        <Button size="sm" onClick={() => void pick()} disabled={busy}>
+          Dosyayı seç…
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 export function DocViewer({ inv }: { inv: Invoice }) {
   const s = inv.source
-  const name = s.entry ?? s.fileName
+  const [missing, setMissing] = useState(false)
+  useEffect(() => {
+    let alive = true
+    setMissing(false)
+    void api.archiveProbe([s.file]).then(([p]) => alive && setMissing(!p?.exists))
+    return () => {
+      alive = false
+    }
+  }, [s.file])
+  if (missing) return <MissingFile inv={inv} />
+  // Tür dosyanın kendisinden (Belgeler'e çıkarılan ZIP girişi artık ayrı dosya)
+  const name = s.entry ?? s.file
   if (s.kind === 'photo' || IMAGE_EXT.test(name)) return <PhotoViewer path={s.file} region={s.region} />
   if (/\.pdf$/i.test(name)) return <PdfViewer path={s.file} entry={s.entry} startPage={s.pages?.[0] ?? 1} />
   if (/\.xml$/i.test(name)) return <XmlViewer path={s.file} entry={s.entry} />

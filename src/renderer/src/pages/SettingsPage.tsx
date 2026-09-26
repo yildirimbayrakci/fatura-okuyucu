@@ -1,22 +1,77 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { normalizeDb } from '../../../core/db'
-import type { AppInfo } from '../../../shared/api'
+import type { AppInfo, BackupEntry, StorageInfo } from '../../../shared/api'
 import { api } from '../api'
+import { useArchiver } from '../archiver'
+import { ArchivePanel } from '../components/ArchivePanel'
 import { Button, PageHeader, Segmented } from '../components/ui'
 import { IconFolder, IconRefresh, IconTrash, IconUpload } from '../icons'
 import { useStore } from '../store'
 import { setThemePref, useTheme, type ThemePref } from '../theme'
 import { updateText, useUpdateStatus } from '../update'
 
+/** 12,3 MB */
+function sizeText(bytes: number): string {
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024)).toLocaleString('tr-TR')} KB`
+  return `${(bytes / 1024 / 1024).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} MB`
+}
+
+/** 26.09.2026 09:14 */
+function dateTimeText(iso: string): string {
+  return new Date(iso).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })
+}
+
 export function SettingsPage() {
-  const { db, update, replaceDb, toast } = useStore()
+  const { db, update, replaceDb, flush, suspendSaving, loadError, toast } = useStore()
+  const { removeInvoices } = useArchiver()
   const [info, setInfo] = useState<AppInfo>()
+  const [storage, setStorage] = useState<StorageInfo>()
+  const [backups, setBackups] = useState<BackupEntry[]>([])
+  const [pickedBackup, setPickedBackup] = useState('')
+  const [busy, setBusy] = useState(false)
   const theme = useTheme()
   const upd = useUpdateStatus()
 
+  const refreshStorage = useCallback(() => {
+    api.storageInfo().then(setStorage).catch(() => undefined)
+    api.listBackups().then(setBackups).catch(() => undefined)
+  }, [])
+
   useEffect(() => {
     api.appInfo().then(setInfo)
-  }, [])
+    refreshStorage()
+  }, [refreshStorage])
+
+  const backupNow = async () => {
+    setBusy(true)
+    try {
+      const b = await api.backupNow()
+      toast(`Yedek alındı (${sizeText(b.size)})`, 'success')
+      refreshStorage()
+    } catch (err) {
+      toast(`Yedek alınamadı: ${(err as Error).message}`, 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const restoreAuto = async () => {
+    const b = backups.find((x) => x.name === pickedBackup)
+    if (!b) return
+    if (!confirm(`${dateTimeText(b.at)} tarihli otomatik yedek geri yüklensin mi? Şu anki veriler bu yedekle DEĞİŞTİRİLİR (önce şu anki durumun da yedeği alınır).`))
+      return
+    setBusy(true)
+    await flush()
+    suspendSaving(true)
+    try {
+      await api.restoreBackup(b.name)
+      location.reload()
+    } catch (err) {
+      suspendSaving(!!loadError)
+      toast(`Geri yüklenemedi: ${(err as Error).message}`, 'error')
+      setBusy(false)
+    }
+  }
 
   const backup = async () => {
     const p = await api.exportBackup(db)
@@ -33,9 +88,13 @@ export function SettingsPage() {
   }
 
   const clearInvoices = () => {
-    if (!confirm(`${db.invoices.length} belgenin tamamı listeden silinsin mi? Mükellefler, kategoriler, cariler ve ayarlar korunur. Dosyalarınız silinmez.`))
+    if (
+      !confirm(
+        `${db.invoices.length} belgenin tamamı listeden silinsin mi? Mükellefler, kategoriler, cariler ve ayarlar korunur. Asıl dosyalarınız silinmez; Belgeler klasöründeki kopyalar _Silinenler klasörüne taşınır.`,
+      )
+    )
       return
-    update((d) => ({ ...d, invoices: [] }))
+    removeInvoices(() => false)
     toast('Belge listesi temizlendi', 'info')
   }
 
@@ -98,9 +157,28 @@ export function SettingsPage() {
 
       <div className="panel">
         <h3 className="panel-title">Veri</h3>
+        {storage?.engine === 'json' && (
+          <div className="banner banner-subtle">
+            <div className="banner-text">
+              Veriler veritabanına taşınamadı ({storage.problem}). Bu sürüm eski veri dosyasıyla çalışmaya devam ediyor; verileriniz korunuyor.
+            </div>
+          </div>
+        )}
+        {storage?.engine === 'failed' && (
+          <div className="banner banner-error">
+            <div className="banner-text">{storage.problem}. Değişiklikler kaydedilmiyor; aşağıdan bir yedeği geri yükleyin.</div>
+          </div>
+        )}
         <p className="muted">
-          Tüm veriler bu bilgisayarda tek bir dosyada tutulur: <span className="mono small">{info?.dataFile}</span>
+          Tüm veriler bu bilgisayarda tek bir veritabanı dosyasında tutulur: <span className="mono small">{storage?.path ?? info?.dataFile}</span>
+          {storage && ` · ${sizeText(storage.sizeBytes)}`}
+          {storage?.documents != null && ` · ${storage.documents.toLocaleString('tr-TR')} belge`}
         </p>
+        {storage?.migratedAt && (
+          <p className="muted small">
+            Eski veri dosyasından {dateTimeText(storage.migratedAt)} tarihinde taşındı; eski dosya aynı klasörde “.tasindi” ekiyle duruyor.
+          </p>
+        )}
         <p className="muted">
           Aphos klasörü (telefondan ve portaldan gelen belgeler, Excel raporları, yedekler): <span className="mono small">{info?.incomingFolder}</span>.
           Belgeler klasörü kullanılmaz: Windows'un fidye yazılımı koruması oraya yazmayı engelleyebilir; bu klasör OneDrive'a da yüklenmez.
@@ -113,12 +191,49 @@ export function SettingsPage() {
             Aphos klasörünü aç
           </Button>
           <Button icon={<IconUpload />} onClick={backup}>
-            Yedek al (JSON)
+            JSON yedeği al
           </Button>
-          <Button onClick={restore}>Yedekten geri yükle</Button>
+          <Button onClick={restore}>JSON yedeğinden geri yükle</Button>
           <Button variant="danger" icon={<IconTrash />} onClick={clearInvoices} disabled={!db.invoices.length}>
             Tüm belgeleri temizle
           </Button>
+        </div>
+      </div>
+
+      <ArchivePanel />
+
+      <div className="panel">
+        <h3 className="panel-title">Otomatik yedek</h3>
+        <p className="muted">
+          Her gün ilk açılışta veritabanının sıkıştırılmış bir kopyası alınır: <span className="mono small">{storage?.backupFolder}</span>. Son 7 günün, 4
+          haftanın ve 6 ayın yedeği tutulur. Belge dosyaları (PDF, fotoğraf) bu yedeğe dahil değildir; onlar için Aphos klasörünü ara sıra başka bir diske
+          kopyalayın.
+        </p>
+        <p className="muted small">
+          Son yedek: {storage?.lastBackup ? `${dateTimeText(storage.lastBackup.at)} · ${sizeText(storage.lastBackup.size)}` : 'henüz yok'}
+        </p>
+        <div className="btn-row">
+          <Button icon={<IconUpload />} onClick={backupNow} disabled={busy || storage?.engine !== 'sqlite'}>
+            Şimdi yedekle
+          </Button>
+          <Button icon={<IconFolder />} onClick={() => storage && void api.openPath(storage.backupFolder)} disabled={!storage}>
+            Yedekler klasörünü aç
+          </Button>
+          {backups.length > 0 && (
+            <>
+              <select value={pickedBackup} onChange={(e) => setPickedBackup(e.target.value)} aria-label="Geri yüklenecek otomatik yedek">
+                <option value="">Geri yüklenecek yedeği seçin…</option>
+                {backups.map((b) => (
+                  <option key={b.name} value={b.name}>
+                    {dateTimeText(b.at)} · {sizeText(b.size)}
+                  </option>
+                ))}
+              </select>
+              <Button onClick={restoreAuto} disabled={!pickedBackup || busy}>
+                Geri yükle
+              </Button>
+            </>
+          )}
         </div>
       </div>
 

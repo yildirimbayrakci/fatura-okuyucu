@@ -9,13 +9,13 @@ import { isReceipt } from '../../../core/receipt/toInvoice'
 import type { DocStatus } from '../../../core/types'
 import { STATUS_LABEL, STATUS_ORDER } from '../../../core/work'
 import { api } from '../api'
-import { money, plainAmount, scenarioLabel, trDate, typeLabel } from '../format'
+import { money, monthLabel, plainAmount, scenarioLabel, trDate, typeLabel } from '../format'
 import { IconCheck, IconCopy, IconLeft, IconWarn } from '../icons'
 import { useStore } from '../store'
 import { patchRows } from '../workActions'
 import { DocViewer } from './DocViewer'
 import { ReceiptEditor } from './ReceiptPanel'
-import { Badge, Button, StatusPill } from './ui'
+import { Badge, Button, ClientAvatar, StatusPill } from './ui'
 import { VehicleEditor } from './VehiclePanel'
 import { WorkPanel } from './WorkPanel'
 
@@ -26,7 +26,7 @@ interface CopyField {
 }
 
 export function ProcessMode({ queue, start, title, onClose }: { queue: string[]; start: number; title: string; onClose: () => void }) {
-  const { rows, update, toast } = useStore()
+  const { db, rows, update, toast } = useStore()
   const byKey = useMemo(() => new Map(rows.map((r) => [r.key, r])), [rows])
   const [idx, setIdx] = useState(Math.min(Math.max(0, start), queue.length))
   const [flash, setFlash] = useState<number | null>(null)
@@ -187,15 +187,28 @@ export function ProcessMode({ queue, start, title, onClose }: { queue: string[];
           </div>
           <aside className="process-side">
             <div className="process-head">
-              <div className="drawer-title">{row.inv.no || '(numarasız)'}</div>
+              {(() => {
+                const c = row.clientId ? db.settings.clients.find((x) => x.id === row.clientId) : undefined
+                return (
+                  <div className="drawer-context">
+                    <ClientAvatar client={c} size={22} />
+                    <span className="drawer-client">{c?.name ?? 'Atanmamış'}</span>
+                    <Badge tone={row.direction === 'in' ? 'in' : row.direction === 'out' ? 'out' : 'neutral'}>
+                      {row.direction === 'in' ? 'Alış' : row.direction === 'out' ? 'Satış' : 'Yön belirsiz'}
+                    </Badge>
+                    <span className="drawer-period">{row.period ? monthLabel(row.period) : 'Tarihsiz'}</span>
+                    <StatusPill status={row.status} />
+                  </div>
+                )
+              })()}
+              <div className="drawer-title">
+                <span className="drawer-party ellipsis">{row.counterparty.name || row.counterparty.id || '—'}</span>
+                <span className="drawer-no">{row.inv.no || '(numarasız)'}</span>
+              </div>
               <div className="drawer-badges">
-                <Badge tone={row.direction === 'in' ? 'in' : row.direction === 'out' ? 'out' : 'neutral'}>
-                  {row.direction === 'in' ? 'Alış' : row.direction === 'out' ? 'Satış' : 'Yön belirsiz'}
-                </Badge>
                 <Badge>{typeLabel(row.inv.type)}</Badge>
                 <Badge>{scenarioLabel(row.inv.scenario)}</Badge>
                 {row.inv.currency !== 'TRY' && <Badge tone="warn">{row.inv.currency}</Badge>}
-                <StatusPill status={row.status} />
               </div>
             </div>
 

@@ -1,6 +1,9 @@
 // Renderer <-> main süreci arasındaki API sözleşmesi (preload bunu window.api olarak açar).
 
 import type { Db, PortalKind } from '../core/types'
+import type { DbChanges } from '../core/dbDiff'
+import type { ArchiveAction, ArchiveResult } from '../core/archive'
+import type { InboxClient } from '../main/inbox'
 import type { ExportPayload } from '../core/exportPayload'
 import type { ReportPayload } from '../core/reports'
 import type { OcrResult } from '../ocr/paddle'
@@ -11,6 +14,35 @@ export interface AppInfo {
   /** Telefondan / portaldan gelen belgelerin klasörü (kullanıcı klasörü\Aphos) */
   incomingFolder: string
   selfTest: boolean
+}
+
+/** Veri deposunun durumu (Ayarlar › Veri). */
+export interface StorageInfo {
+  /** sqlite: veritabanı · json: taşıma yapılamadı, eski dosyayla devam · failed: açılamadı, kayıt yapılmıyor */
+  engine: 'sqlite' | 'json' | 'failed'
+  path: string
+  sizeBytes: number
+  documents?: number
+  /** JSON dosyasından taşındıysa zamanı (ISO) */
+  migratedAt?: string
+  /** json / failed durumunun nedeni */
+  problem?: string
+  backupFolder: string
+  lastBackup?: BackupEntry
+}
+
+/** Belgeler klasörü ve gelen kutusu yerleri. */
+export interface ArchiveInfo {
+  root: string
+  inboxRoot: string
+}
+
+/** Otomatik yedek dosyası. */
+export interface BackupEntry {
+  name: string
+  /** Alındığı an (ISO) */
+  at: string
+  size: number
 }
 
 export interface PhoneServerInfo {
@@ -67,7 +99,42 @@ export interface SelfTestConfig {
 
 export interface AppApi {
   loadDb(): Promise<unknown | null>
+  /** Tüm veriyi yazar (ilk kayıt, JSON yedeğinden geri yükleme, kayıt hatasından sonra). */
   saveDb(db: Db): Promise<void>
+  /** Yalnız değişen belgeleri / listeleri yazar. */
+  saveChanges(changes: DbChanges): Promise<void>
+  storageInfo(): Promise<StorageInfo>
+  /** Otomatik yedek klasörüne hemen yedek alır. */
+  backupNow(): Promise<BackupEntry>
+  listBackups(): Promise<BackupEntry[]>
+  /** Otomatik yedeği geri yükler; ardından pencere yeniden yüklenmeli. */
+  restoreBackup(name: string): Promise<void>
+  /** Pencere kapanırken bekleyen kayıtları yazması istenir; bitince flushDone çağrılır. */
+  onFlushRequest(cb: () => void): void
+  flushDone(): void
+  archiveInfo(): Promise<ArchiveInfo>
+  /** Belgeler klasörü: dosyaları topla / taşı (plan renderer'da) */
+  archiveApply(actions: ArchiveAction[]): Promise<ArchiveResult[]>
+  /** Silinen belgelerin dosyaları Belgeler\_Silinenler'e */
+  archiveTrash(items: { rel: string; links?: string[] }[]): Promise<number>
+  /** Kaybolan dosyayı Belgeler ve gelen klasörlerinde arar */
+  archiveLocate(want: { name?: string; size?: number; sha256?: string }): Promise<string | null>
+  archiveProbe(paths: string[]): Promise<{ exists: boolean; size: number }[]>
+  /** Belgeler'deki tüm dosyalar (göreli) */
+  archiveList(): Promise<string[]>
+  archiveHash(path: string): Promise<{ sha256: string; size: number }>
+  /** Klasör seçtirip dosyaları kopyalar; iptal edilirse null */
+  copyFilesTo(paths: string[]): Promise<{ folder: string; copied: number; missing: number } | null>
+  /** Satırları Gezgin'e sürükleme: dosyaların kendisi sürüklenir */
+  startDrag(paths: string[]): void
+  /** Gelen kutusunu başlatır (çalışıyorsa mükellef listesini günceller) */
+  inboxStart(clients: InboxClient[]): Promise<void>
+  inboxStop(): Promise<void>
+  /** Aktarılmayan dosyayı "_<etiket>" alt klasörüne alır */
+  inboxSetAside(path: string, label: string): Promise<void>
+  /** Gelen kutusunu (verilirse mükellefin klasörünü) Gezgin'de açar */
+  inboxOpen(folder?: string): Promise<void>
+  onInboxFile(cb: (path: string, clientId?: string) => void): void
   pickFiles(): Promise<string[]>
   pickFolder(): Promise<string[]>
   /** Klasörleri alt klasörleriyle açar; yalnızca PDF / XML / ZIP dosyalarını döndürür. */
@@ -124,11 +191,35 @@ export interface AppApi {
   selfTestDone(summary: unknown): Promise<void>
   /** Otomatik test: portal penceresindeki doldurulmuş değerleri okur ve "XML indir"e tıklar. */
   selfTestPortalProbe(accountId: string): Promise<unknown>
+  /** Otomatik test: gelen kutusuna (mükellef klasörüne) bir dosya kopyalar */
+  selfTestInboxDrop(source: string, folder: string): Promise<string>
 }
 
 export const IPC = {
   loadDb: 'db:load',
   saveDb: 'db:save',
+  saveChanges: 'db:saveChanges',
+  storageInfo: 'db:info',
+  backupNow: 'db:backupNow',
+  listBackups: 'db:listBackups',
+  restoreBackup: 'db:restoreBackup',
+  flushRequest: 'db:flushRequest',
+  flushDone: 'db:flushDone',
+  archiveInfo: 'archive:info',
+  archiveApply: 'archive:apply',
+  archiveTrash: 'archive:trash',
+  archiveLocate: 'archive:locate',
+  archiveProbe: 'archive:probe',
+  archiveList: 'archive:list',
+  archiveHash: 'archive:hash',
+  copyFilesTo: 'files:copyTo',
+  startDrag: 'files:startDrag',
+  inboxStart: 'inbox:start',
+  inboxStop: 'inbox:stop',
+  inboxSetAside: 'inbox:setAside',
+  inboxOpen: 'inbox:open',
+  inboxFile: 'inbox:file',
+  selfTestInboxDrop: 'selftest:inboxDrop',
   pickFiles: 'files:pick',
   pickFolder: 'files:pickFolder',
   expandPaths: 'files:expand',

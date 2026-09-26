@@ -33,6 +33,8 @@ OCR: PaddleOCR PP-OCRv6 small (det + multilingual rec) + ch_ppocr v2 cls, ONNX m
 
 - `src/core/` — pure logic shared by renderer, main and tests (no DOM, no Electron).
   - `types.ts` data model · `db.ts` defaults, `normalizeDb` (migrations!), merge · `build.ts` invoice finalize/merge
+  - `dashboard.ts` per-period client stats (`periodOverview`, `inPeriod`, `shiftPeriod`, `previousMonth`) for the sidebar and Pano
+  - `dbDiff.ts` save diff (`diffDb` by object identity, `applyChanges`, `dedupeInvoices`)
   - `qr.ts`, `pdfText.ts`, `pdfium.ts`, `pdfPipeline.ts` (`readPdf`: pages + embedded e-SMM XML), `ubl.ts` — invoice readers
   - `notary.ts` noter makbuzu · `smm.ts` e-SMM (GİB `eArsivVeri` XML, standard + short QR, text layer) · `docTypes.ts` document kinds
   - `vehicle.ts` araç satış sözleşmesi from photo OCR (`isVehicleContract`, `stampRegion`, `stampNumber`, parties by column, body
@@ -40,6 +42,8 @@ OCR: PaddleOCR PP-OCRv6 small (det + multilingual rec) + ch_ppocr v2 cls, ONNX m
   - `categorize.ts` client assignment (`assignClients`) + direction + category · `report.ts` rows (`buildRows`), summaries
   - `work.ts` per-client status / booking period / closed months · `reports.ts` VAT summary, Ba/Bs, invoice-number gaps
   - `clientImport.ts` client list from Excel (`planClientImport`: match by TCKN/VKN, rename + add numbers, create, skip)
+  - `archive.ts` Belgeler folder planner (pure): `clientFolder`, `placementFolder`, file names, `planArchive` (store / move / path
+    fixes, hard-link folders for two-client documents), `applyArchiveResults`, `releasedFiles`, `relinkGroup`
   - `portals.ts` portal kinds/presets, `portalName`, `normalizePortals` (`Client.portals`: id, kind, url, username; never passwords)
   - `docTypes.ts` document kinds (`docKind`: fatura / fis / noter / smm / arac; `awaitsReview` / `isReviewed` for photo documents) · `notary.ts` noter e-makbuzu
     parser (scrambled text layer → fields by shape; KDV base = printed amount matching KDV at a legal rate; rest as 0 % line)
@@ -50,18 +54,25 @@ OCR: PaddleOCR PP-OCRv6 small (det + multilingual rec) + ch_ppocr v2 cls, ONNX m
 - `src/ocr/` — `paddle.ts` (PaddleOcr, `loadImage` caps at 2000 px, `cropForOcr`, `recognizeCrop`), `enhance.ts` (shadow
   flattening + faded-ink darkening), `refineRegions.ts` (second read with early stop), `stamp.ts` (blue-ink-only read of a region,
   OCR request kind `stamp` / IPC `ocrStamp`), `geometry.ts`, `image.ts`
-- `src/main/` — `index.ts` window, `app://` protocol + CSP, IPC, self-test hooks · `store.ts` JSON DB (atomic write + `.bak`,
-  legacy migration from `%APPDATA%\Fatura Okuyucu`) · `ocrHost.ts`/`ocrWorker.ts` OCR utility process · `phoneServer.ts`/
+- `src/main/` — `index.ts` window, `app://` protocol + CSP, IPC, self-test hooks, flush-before-close · `store.ts` `Storage`
+  (electron-free: JSON → SQLite migration with verify, JSON fallback, serialized writes, legacy copy from `%APPDATA%\Fatura Okuyucu`)
+  · `archive.ts` Belgeler file ops (hash, copy vs move, ZIP entry extraction, "(2)" names, hard links, locate by SHA-256, `_Silinenler`)
+  · `inbox.ts` Gelen Kutusu watcher (`fs.watch` recursive, size-stable, folder → client, `_Okunamadı` / `_Zaten kayıtlı`)
+  · `sqliteStore.ts` `node:sqlite` store (WAL, `PRAGMA user_version` schema) · `backups.ts` daily gzip backups + retention + restore
+  · `ocrHost.ts`/`ocrWorker.ts` OCR utility process · `phoneServer.ts`/
   `phonePage.ts` phone upload page (client search, crop editor after camera, gallery tray with optional crop) · `excel.ts` list export + period report workbook +
   `readSheetRows` · `updater.ts` electron-updater (GitHub feed, status events, portable = notify only) · `portal.ts` integrator
   portal windows (partition `persist:portal-<accountId>`, login-form fill on the account's own host only, downloads → import)
   · `secrets.ts`
   `safeStorage` password file `userData/portal-sifreleri.bin` · `fileNames.ts` safe names, `localDay` · `selfTestPortal.ts` fake portal
 - `src/preload/index.ts` — sandboxed contextBridge API; contract in `src/shared/api.ts` (IPC names + types)
-- `src/renderer/src/` — React app. `store.tsx` (db + rows + toasts), `importer.tsx` (import queue, photo OCR + second read),
+- `src/renderer/src/` — React app. `store.tsx` (db + rows + toasts; saves `diffDb` vs. last saved state, full save when unknown), `importer.tsx` (import queue, photo OCR + second read),
   `filters.ts`, `workActions.ts` (Db→Db status/assign/period/close), `theme.ts`, `engine/` (Web Worker: PDF/QR/XML/ZIP,
-  viewer rendering). Pages: Invoices (list, drawer, bulk bar, month bar), Clients, Reports, Categories, Parties, Settings.
-  Components: `ClientTree` (sidebar), `InvoiceDetail` (drawer), `DocViewer` (PDF/photo/XML, hand tool, zoom),
+  viewer rendering). Pages: Dashboard (*Dönem panosu*, start page), Invoices (context bar, toolbar, bulk bar, list, totals, drawer),
+  Clients, Reports (uses the global client + period), Categories, Parties, Settings. App layout: `.rail` (pages) + `.client-panel` + content.
+  Components: `ContextBar` (client switcher + `PeriodStepper`, shared by Pano/Belgeler/Raporlar), `ClientList` (sidebar, per-period
+  counts via `core/dashboard.ts`), `CommandPalette` + `ShortcutSheet` (Ctrl+K, ?), `ui.tsx` `Dropdown` / `MenuItem` / `ClientAvatar`,
+  `InvoiceDetail` (drawer), `DocViewer` (PDF/photo/XML, hand tool, zoom),
   `WorkPanel`, `ProcessMode` (keyboard processing), `ReceiptPanel` (crop + editor + high-quality re-read), `VehiclePanel` (contract
   editor), `PhoneDialog`.
 - `tests/` — unit tests + e2e tests on the sample files (skipped if the samples are missing).
@@ -76,14 +87,21 @@ Use `APHOS_SELFTEST_INPUT=<project>/examples` for the screenshot self-test.
 ## Data model essentials
 
 - `Db = { version: 1, invoices, categories, settings: { clients, parties, babsLimit?, receiptOcr? } }`, stored in
-  `%APPDATA%\Aphos\fatura-veritabani.json`. `normalizeDb` migrates older data (0.3 `settings.companies` → `clients`,
-  `Invoice.companyId` → `clientId`). Any schema change needs a migration there + a test in `tests/clients.test.ts`.
+  `%APPDATA%\Aphos\aphos.sqlite` (Node's built-in `node:sqlite`, no native module). Step 1 of the move: each invoice / client /
+  category / party is a JSON row (`documents.json` etc., plus a few copied columns), settings one row; the renderer still loads the whole
+  `Db` and `normalizeDb` still does data migrations. Any data-shape change needs a migration in `normalizeDb` + a test in
+  `tests/clients.test.ts`; a table/column change needs `SCHEMA_VERSION` + a step in `SqliteStore.migrateSchema` + `tests/storage.test.ts`.
+- **Saving:** state is immutable; `update()` must return unchanged invoices as the same objects (the diff is by identity, an in-place
+  mutation is never saved). The old `fatura-veritabani.json` is migrated on first start, deep-compared inside the transaction, then renamed
+  `.tasindi-<stamp>`; if the compare fails this version keeps writing the JSON. If data can't be read, saves are refused (no overwrite).
+  Daily backup `Aphos\Yedekler\Otomatik\aphos-<date>_<time>.sqlite.gz` (quick_check first; keep 7 days / 4 weeks / 6 months);
+  restore swaps the file, keeps `aphos.sqlite.onceki-<stamp>` and reloads the window.
 - **Client (mükellef)** has several `taxIds` (VKN and/or TCKN). Assignment: invoice buyer/seller number → client (purchase/sale;
   an invoice between two clients yields two rows). Receipts have no buyer: explicit `clientId` (import context / phone page),
   else a client number printed on the receipt, else the only client, else unassigned. ID match beats explicit `clientId` for invoices.
 - **Row** = one invoice seen from one client; key `${inv.key}|${clientId ?? '_'}`. Use `findRow` when a key may change.
 - **Per-client work** in `inv.work[clientId]` (`'_'` = unassigned, used as fallback): status `new|checked|ask|done|excluded`,
-  booking `period` (YYYY-MM, default invoice month; empty date → undated, "Tarihsiz" in the tree), `question`, manual `categoryId`.
+  booking `period` (YYYY-MM, default invoice month; empty date → undated, "Tarihsiz" in the period picker), `question`, manual `categoryId`.
   Legacy `inv.categoryId` is a fallback. Closed months: `client.closed[period] = ISO`; rows get `locked` / `late`.
 - **No time of day on any document** (owner's request): `Invoice` has no `time`; `normalizeDb` strips it from older data.
 - **Receipts** (scenario `OKCFIS`): number shown as `F0001` (fiş no only); no Z no stored or shown. The parser still reads Z no
@@ -101,7 +119,14 @@ Use `APHOS_SELFTEST_INPUT=<project>/examples` for the screenshot self-test.
   e-SMM: `lineTotal` = brüt ücret, `incomeTaxWithholding` = G.V. stopajı, `withholding` = KDV tevkifatı (both optional),
   `payable` = net tahsilat; `finalizeInvoice` subtracts stopaj before the tevkifat/rounding check.
 - Category priority: manual → counterparty default → keywords (items/notes first, then counterparty name; Turkish folding + softening).
-- Documents store **absolute source file paths**; the viewer needs the files at the same path.
+- **Files:** `source.file` is always the absolute path to read. Since the archive (1c) an imported file is also copied into
+  `%USERPROFILE%\Aphos\Belgeler\<Client (VKN)>\<YYYY>\<MM Ay>\<Alış|Satış>\<date>_<party>_<no>.<ext>` and `source.stored` = { rel, sha256,
+  size, links?, original } (rel is relative, so a moved Aphos folder / new PC only needs a path fix). The renderer's `ArchiverProvider`
+  (`archiver.tsx`) reconciles 1.5 s after any db change: new uploads (after `settings.archive.since`) are stored, documents whose client /
+  period / date changed are moved; older uploads only via *Belgeleri Aphos klasörüne topla*. Files from Aphos' own incoming folders
+  (phone, portal, inbox) are moved, others copied; ZIP entries are extracted (entry cleared, fileName = entry name). Deleting documents
+  goes through `removeInvoices` (files to `Belgeler\_Silinenler\<day>`; nothing is ever hard-deleted). The viewer probes the file and
+  offers *Otomatik bul* (SHA-256 / name search) / *Dosyayı seç…*.
 
 ## Commands
 
@@ -131,6 +156,9 @@ form fill, downloads a UBL and checks it was imported for the right client (`sum
 - **Editing:** backslashes and regexes get mangled by Bash heredocs / inline Python; some heredocs make the Bash tool fail to
   parse. Use the Edit/Write tools for code with backslashes; for scripted edits write the script to a file first.
 - Paths contain Turkish characters (`yıldoş`): Node's `fs.cpSync` crashes on them; PDFium needs `thisProgram: 'pdfium'` in Node.
+- **Windows 260-character paths:** `sharp` (libvips) reports "Input file is missing" for paths over 260 characters even though the file
+  exists; Node's `fs` is fine. `loadImage` therefore reads the file into a Buffer first. The Belgeler archive keeps full paths
+  ≤ `MAX_PATH_LEN` (240): client folder name capped at 48 characters, file names shortened by `fitName` (Explorer copy also fails past 260).
 - Hidden-window screenshots can be a stale frame: the self-test invalidates + captures twice. Verify via DOM data in the summary.
 - React StrictMode double-registers listeners → module-level "registered" flags (`App.tsx`).
 - Clipboard goes through IPC (`copyText`); the sandboxed preload has no clipboard module.
@@ -147,7 +175,7 @@ form fill, downloads a UBL and checks it was imported for the right client (`sum
 - **Never write into Documents / Desktop / Pictures.** Windows' Controlled Folder Access (on on the dev PC) and antivirus ransomware
   shields block the unsigned app there (Defender event 1123), and the portable exe's path changes every build so it can't be
   allow-listed. Everything Aphos writes goes to `%USERPROFILE%\Aphos` (`incomingRoot()` in `index.ts`): `Telefondan Gelenler`,
-  `Portaldan Gelenler`, and the save dialogs' defaults `Raporlar` (Excel) / `Yedekler` (JSON backup); `writeGuarded` turns
+  `Portaldan Gelenler`, `Belgeler` (archive), `Gelen Kutusu` (watched), `Yedekler\Otomatik`, and the save dialogs' defaults `Raporlar` (Excel) / `Yedekler` (JSON backup); `writeGuarded` turns
   EPERM/EACCES into a readable message.
 - Smart App Control (Windows 11) can block `npm run dist` (it runs the unsigned installer) and Electron's `dxcompiler.dll`; rerun dist,
   and pass `--disable-gpu` to the screenshot self-test.
@@ -166,14 +194,18 @@ broke all receipt reading on a fresh checkout), phone firewall hint · 0.7 clien
 0.9 integrator portal window (saved logins, downloads auto-imported per client), Noter makbuzu document type, upload flow (ask client,
 "Son yükleme" view), gallery tray with optional crop on the phone, no time of day / receipt Z no, tests on `examples/` ·
 0.9.1 (not published yet) incoming files, reports and backups in `%USERPROFILE%\Aphos` (Controlled Folder Access), e-SMM document
-type (embedded XML / QR / text; G.V. stopajı field) · 0.9.2 version bump · unreleased: Araç satış sözleşmesi document type from photos
-(blue stamp read, first seller only, proxies ignored; 7/7 on the samples).
+type (embedded XML / QR / text; G.V. stopajı field) · 0.9.2 version bump · 0.9.3: Araç satış sözleşmesi document type from photos
+(blue stamp read, first seller only, proxies ignored; 7/7 on the samples) · unreleased: SQLite storage (step 1: JSON migration, diff saves,
+flush on close, daily automatic backups + restore in *Ayarlar › Otomatik yedek*) · UI rework (left rail + period-based client list, global
+period remembered in `localStorage` `aphos.period` (first run: previous month), `Client.pinned`, Dönem panosu start page, context bar,
+slimmer Belgeler page, "whose document" drawer header, Ctrl+K palette, list keys) · file archive `Aphos\Belgeler` (1c: copy on import,
+fingerprint, auto move/relink, `_Silinenler`), collect old uploads + copy-out (1d: drag rows to Explorer, *Dosyaları kopyala…*),
+`Aphos\Gelen Kutusu` watched folder per client (1e).
 
 ## Open items
 
-- **Phase D (agreed, not started):** watched folder per client (auto-import + assign); optional tidy archive copy
-  (`Arşiv\<Client>\<YYYY-MM>\<Alış|Satış>\<date>_<party>_<no>.pdf`).
-- **Relink files** after moving to another machine / folder (documents keep absolute paths).
+- **Archive root is fixed** at `%USERPROFILE%\Aphos\Belgeler`. Waiting for the accountant: where his own documents folder is and how he
+  names it; if it is outside Documents/Desktop the root could become a setting (needs a "move all files" step).
 - **Waiting for the accountant's answers:** which accounting program(s) (Luca, Zirve, Logo, Mikro, ETA…) and their import template
   → journal/voucher export with account-code mapping; how documents arrive (e-mail → IMAP intake?); client count/volume.
 - **Integrator connectors:** manual portal window + auto-import done and proven on real Mikrokom and Trendyol accounts (bulk XML ZIPs →

@@ -1,5 +1,6 @@
 // Belge listesi filtreleri (mükellef ağacı, sekmeler ve filtre çubuğu aynı durumu paylaşır).
 
+import { inPeriod } from '../../core/dashboard'
 import { awaitsReview, docKind, type DocKind } from '../../core/docTypes'
 import type { Row } from '../../core/report'
 import { foldTr } from '../../core/text'
@@ -39,9 +40,7 @@ export const DEFAULT_FILTERS: InvoiceFilters = {
 export const needsReview = (r: Row) => awaitsReview(r.inv)
 
 export function matchesPeriod(r: Row, period: string): boolean {
-  if (period === 'all') return true
-  if (period === 'none') return !r.period
-  return !!r.period && (r.period === period || r.period.startsWith(`${period}-`))
+  return inPeriod(r.period, period)
 }
 
 export function matchesClient(r: Row, client: string): boolean {

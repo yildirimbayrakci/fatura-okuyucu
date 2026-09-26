@@ -81,6 +81,21 @@ export interface InvoiceSource {
   /** Fotoğraftan okunduysa fişin fotoğraftaki yeri. */
   region?: PhotoRegion
   importedAt: string
+  /** Dosyanın Aphos'un Belgeler klasöründeki kopyası (varsa file bu kopyayı gösterir). */
+  stored?: StoredFile
+}
+
+/** Belgeler klasöründeki dosya: yer, parmak izi, diğer mükellef klasörlerindeki bağlantılar. */
+export interface StoredFile {
+  /** Belgeler klasörüne göre yol ("/" ile) */
+  rel: string
+  /** İçeriğin SHA-256 özeti (taşınan / yeniden adlandırılan dosyayı bulmak için) */
+  sha256: string
+  size: number
+  /** Belge başka mükellefin klasöründe de görünsün diye sabit bağlantılar (göreli) */
+  links?: string[]
+  /** İçe aktarıldığı ilk yer (ZIP içindeyse "arşiv.zip › giriş") */
+  original?: string
 }
 
 export interface Invoice {
@@ -160,6 +175,8 @@ export interface Client {
   closed?: Record<string, string>
   /** Mükellefin entegratör portalı hesapları (şifreler burada değil, şifreli ayrı dosyada). */
   portals?: PortalAccount[]
+  /** Kenar çubuğunda en üstte (sabitlenmiş). */
+  pinned?: boolean
 }
 
 /** kolaysoft: Kolaysoft altyapılı portallar (Mikrokom, Kolaysoft, İsteksoft, SmartDönüşüm, Uni-dox…). */
@@ -199,6 +216,10 @@ export interface Settings {
   receiptOcr?: 'fast' | 'suspicious' | 'all'
   /** Güncelleme denetimi: boşsa açılışta, 'manual' ise yalnız Ayarlar'daki düğmeyle. */
   updateCheck?: 'manual'
+  /** Belgeler klasörü: off = dosyalar olduğu yerde kalır; since = bu andan sonra yüklenenler kendiliğinden toplanır. */
+  archive?: { off?: true; since?: string }
+  /** Gelen kutusu klasörü izlensin mi (boşsa evet) */
+  inbox?: 'off'
 }
 
 export interface Db {

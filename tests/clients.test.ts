@@ -213,4 +213,10 @@ describe('eski veriden taşıma', () => {
     expect(normalizeDb({ invoices: [], settings: { clients: [], parties: {}, updateCheck: 'manual' } }).settings.updateCheck).toBe('manual')
     expect(normalizeDb({ invoices: [], settings: { clients: [], parties: {}, updateCheck: 'sometimes' } }).settings.updateCheck).toBeUndefined()
   })
+
+  it('sabitlenmiş mükellef: yalnız true korunur', () => {
+    const d = normalizeDb({ invoices: [], settings: { clients: [{ ...A, pinned: true }, { ...B, pinned: 'evet' }], parties: {} } })
+    expect(d.settings.clients[0].pinned).toBe(true)
+    expect('pinned' in d.settings.clients[1]).toBe(false)
+  })
 })

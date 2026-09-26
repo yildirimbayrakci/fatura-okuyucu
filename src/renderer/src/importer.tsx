@@ -49,12 +49,14 @@ export interface RunOptions {
   quiet?: boolean
   clientId?: string
   /** Arka plandaki bildirimin metni ve partilerin birleşmesi için kaynak */
-  origin?: 'phone' | 'portal'
+  origin?: 'phone' | 'portal' | 'inbox'
   /** Mükellef verilmemişse sorulsun mu (sessiz olmayanlarda varsayılan: evet) */
   askClient?: boolean
+  /** İş bitince (sıraya alınmış olsa da): sonuç ve bu işin yeni belge anahtarları */
+  onDone?: (state: ImportState, newKeys: string[]) => void
 }
 
-type Job = { paths: string[]; quiet: boolean; clientId?: string; origin?: RunOptions['origin'] }
+type Job = { paths: string[]; quiet: boolean; clientId?: string; origin?: RunOptions['origin']; onDone?: RunOptions['onDone'] }
 
 interface ImporterValue {
   state: ImportState | null
@@ -190,7 +192,7 @@ export function ImporterProvider({ children }: { children: ReactNode }) {
           paths = files
         }
       }
-      const next: Job = { paths, quiet: !!opts.quiet, clientId, origin: opts.origin }
+      const next: Job = { paths, quiet: !!opts.quiet, clientId, origin: opts.origin, onDone: opts.onDone }
       if (busy.current) {
         waiting.current.push(next)
         return null
@@ -203,12 +205,18 @@ export function ImporterProvider({ children }: { children: ReactNode }) {
           const { state: s, keys, newKeys } = await runOnce(job.paths, job.quiet, job.clientId)
           const batchId = s.total ? record(job, s, keys, newKeys) : undefined
           last = { ...s, batchId }
+          try {
+            job.onDone?.(last, newKeys)
+          } catch {
+            // çağıranın hatası içe aktarmayı durdurmasın
+          }
           if (s.quiet) {
             // Arka planda (telefondan / portaldan) gelenler: pencere yerine bildirim; "Göster" partiyi açar
             setState(null)
             const bad = s.outcomes.filter((o) => o.error || o.problems.length || !o.invoices).length
             const added = s.stats?.added ?? 0
-            const what = job.origin === 'portal' ? `Portaldan ${s.total} dosya` : `Telefondan ${s.total} fotoğraf`
+            const what =
+              job.origin === 'portal' ? `Portaldan ${s.total} dosya` : job.origin === 'inbox' ? `Gelen kutusundan ${s.total} dosya` : `Telefondan ${s.total} fotoğraf`
             toast(`${what} okundu: ${added} yeni kayıt${bad ? `, ${bad} sorunlu` : ''}`, bad ? 'error' : 'success', batchId ? { label: 'Göster', run: () => showBatch(batchId) } : undefined)
           } else {
             setState(last)

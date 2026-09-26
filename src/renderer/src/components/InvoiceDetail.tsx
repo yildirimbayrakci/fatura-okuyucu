@@ -3,18 +3,19 @@ import { isSmm, isVehicle } from '../../../core/docTypes'
 import { formatRate } from '../../../core/money'
 import type { Row } from '../../../core/report'
 import { api } from '../api'
+import { useArchiver } from '../archiver'
 import { renderPage } from '../engine/client'
-import { money, plainAmount, scenarioLabel, SOURCE_SHORT, trDate, typeLabel } from '../format'
-import { IconExternal, IconFolder, IconInfo, IconTrash, IconWarn, IconX } from '../icons'
+import { monthLabel, money, plainAmount, scenarioLabel, SOURCE_SHORT, trDate, typeLabel } from '../format'
+import { IconExternal, IconFolder, IconInfo, IconLock, IconTrash, IconWarn, IconX } from '../icons'
 import { useStore } from '../store'
 import { DocViewer, useElementWidth } from './DocViewer'
 import { PhotoCrop, ReceiptEditor } from './ReceiptPanel'
 import { VehicleEditor } from './VehiclePanel'
-import { Badge, Button, CopyBtn, Segmented, StatusPill } from './ui'
+import { Badge, Button, ClientAvatar, CopyBtn, Segmented, StatusPill } from './ui'
 import { WorkPanel } from './WorkPanel'
 
 /** Çekmece bu genişliğin üstündeyse belge ve bilgiler yan yana gösterilir. */
-export const SPLIT_MIN_WIDTH = 820
+export const SPLIT_MIN_WIDTH = 760
 
 type DrawerTab = 'belge' | 'bilgiler'
 const TAB_KEY = 'aphos.drawerTab'
@@ -72,8 +73,10 @@ export function InvoiceDetail({
   onResizeStart: (e: ReactPointerEvent) => void
   onResetWidth: () => void
 }) {
-  const { update, toast } = useStore()
+  const { db, update, toast } = useStore()
+  const { removeInvoices } = useArchiver()
   const inv = row.inv
+  const rowClient = row.clientId ? db.settings.clients.find((c) => c.id === row.clientId) : undefined
   const [tab, setTabState] = useState<DrawerTab>(loadTab)
   const setTab = (t: DrawerTab) => {
     setTabState(t)
@@ -114,14 +117,15 @@ export function InvoiceDetail({
 
   const remove = () => {
     if (row.locked) return toast('Kapatılmış dönemdeki belge silinemez', 'error')
-    if (!confirm(`${inv.no} numaralı belge listeden silinsin mi? (Dosyanın kendisi silinmez)`)) return
-    update((d) => ({ ...d, invoices: d.invoices.filter((i) => i.key !== inv.key) }))
+    const note = inv.source.stored ? ' Belgeler klasöründeki dosyası _Silinenler klasörüne taşınır.' : ' Dosyanın kendisi silinmez.'
+    if (!confirm(`${inv.no} numaralı belge listeden silinsin mi?${note}`)) return
+    removeInvoices((i) => i.key !== inv.key)
     onClose()
   }
 
   const warns = inv.issues.filter((i) => i.level === 'warn')
   const infos = inv.issues.filter((i) => i.level === 'info')
-  const isPdf = /\.pdf$/i.test(inv.source.fileName) && !inv.source.entry
+  const isPdf = /\.pdf$/i.test(inv.source.file) && !inv.source.entry
   const isPhoto = inv.source.kind === 'photo'
   const isFis = inv.scenario === 'OKCFIS'
   const smm = isSmm(inv)
@@ -138,18 +142,34 @@ export function InvoiceDetail({
         aria-orientation="vertical"
       />
       <div className="drawer-head">
-        <div>
-          <div className="drawer-title">
-            {inv.no || '(numarasız)'} <CopyBtn text={inv.no} label="Belge no" />
-          </div>
-          <div className="drawer-badges">
+        <div className="drawer-head-main">
+          {/* Kimin belgesi: mükellef · alış/satış · kayıt dönemi · durum */}
+          <div className="drawer-context">
+            <ClientAvatar client={rowClient} size={22} />
+            <span className="drawer-client" title={rowClient?.name}>
+              {rowClient?.name ?? 'Atanmamış'}
+            </span>
             <Badge tone={row.direction === 'in' ? 'in' : row.direction === 'out' ? 'out' : 'neutral'}>
               {row.direction === 'in' ? 'Alış' : row.direction === 'out' ? 'Satış' : 'Yön belirsiz'}
             </Badge>
+            <span className="drawer-period" title="Kayıt dönemi">
+              {row.locked && <IconLock size={12} aria-label="Dönem kapalı" />}
+              {row.period ? monthLabel(row.period) : 'Tarihsiz'}
+            </span>
+            <StatusPill status={row.status} />
+          </div>
+          <div className="drawer-title">
+            <span className="drawer-party ellipsis" title={row.counterparty.name}>
+              {row.counterparty.name || row.counterparty.id || '—'}
+            </span>
+            <span className="drawer-no">
+              {inv.no || '(numarasız)'} <CopyBtn text={inv.no} label="Belge no" />
+            </span>
+          </div>
+          <div className="drawer-badges">
             <Badge>{typeLabel(inv.type)}</Badge>
             <Badge>{scenarioLabel(inv.scenario)}</Badge>
             <Badge tone={inv.source.kind === 'text' ? 'warn' : 'good'}>{SOURCE_SHORT[inv.source.kind]}</Badge>
-            <StatusPill status={row.status} />
           </div>
         </div>
         <div className="drawer-head-right">
@@ -420,6 +440,12 @@ export function InvoiceDetail({
             {inv.source.entry && <span className="muted"> › {inv.source.entry}</span>}
             {inv.source.pages && <span className="muted"> · sayfa {inv.source.pages.join(', ')}</span>}
           </div>
+          {inv.source.stored && (
+            <div className="muted small source-stored" title={inv.source.file}>
+              Belgeler klasöründe: <span className="mono">{inv.source.stored.rel}</span>
+              {inv.source.stored.original && <> · ilk geldiği yer: {inv.source.stored.original}</>}
+            </div>
+          )}
           <div className="btn-row">
             {!split && (
               <Button size="sm" variant="primary" onClick={() => setTab('belge')}>

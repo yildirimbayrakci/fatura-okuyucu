@@ -1,6 +1,7 @@
 // Raporlar: seçilen mükellef ve ay için dönem durumu, KDV özeti, Ba/Bs listesi ve satış faturası numara boşlukları.
 
 import { useMemo, useState } from 'react'
+import { isMonthPeriod, previousMonth } from '../../../core/dashboard'
 import { formatRate } from '../../../core/money'
 import {
   babsLimitOf,
@@ -14,10 +15,11 @@ import {
   type VatSide,
 } from '../../../core/reports'
 import { api } from '../api'
+import { ContextBar } from '../components/ContextBar'
 import { Button, CopyBtn, PageHeader } from '../components/ui'
 import type { InvoiceFilters } from '../filters'
-import { money, monthLabel, plainAmount, thisMonth } from '../format'
-import { IconBriefcase, IconExcel, IconInvoices, IconWarn } from '../icons'
+import { money, monthLabel, periodLabel, plainAmount } from '../format'
+import { IconBriefcase, IconCalendar, IconExcel, IconInvoices, IconWarn } from '../icons'
 import { useStore } from '../store'
 
 function VatTable({ title, side, note }: { title: string; side: VatSide; note?: string }) {
@@ -128,27 +130,31 @@ function BabsTable({
   )
 }
 
+/**
+ * Raporlar: mükellef ve ay üstteki bağlam çubuğundan (Belgeler ve Pano ile aynı seçim). Rapor aylıktır; mükellef ya da ay seçili
+ * değilse seçim istenir.
+ */
 export function ReportsPage({
-  initialClient,
-  initialPeriod,
+  filters,
+  setFilters,
   onShowList,
 }: {
-  initialClient?: string
-  initialPeriod?: string
+  filters: InvoiceFilters
+  setFilters: (f: InvoiceFilters) => void
   onShowList: (f: Partial<InvoiceFilters>) => void
 }) {
   const { db, rows, update, toast } = useStore()
-  const clients = useMemo(() => [...db.settings.clients].sort((a, b) => a.name.localeCompare(b.name, 'tr')), [db.settings.clients])
-  const [clientId, setClientId] = useState(() => (clients.some((c) => c.id === initialClient) ? initialClient! : (clients[0]?.id ?? '')))
+  const clients = db.settings.clients
+  const clientId = clients.some((c) => c.id === filters.client) ? filters.client : ''
   const clientRows = useMemo(() => rows.filter((r) => r.clientId === clientId), [rows, clientId])
   const months = useMemo(() => [...new Set(clientRows.map((r) => r.period).filter(Boolean))].sort().reverse(), [clientRows])
-  const [periodState, setPeriod] = useState(() => (initialPeriod && /^\d{4}-\d{2}$/.test(initialPeriod) ? initialPeriod : ''))
-  const period = periodState || months[0] || thisMonth()
+  const period = isMonthPeriod(filters.period) ? filters.period : ''
+  const setContext = (patch: Partial<InvoiceFilters>) => setFilters({ ...filters, ...patch })
   const [includeReceipts, setIncludeReceipts] = useState(false)
   const [showBelow, setShowBelow] = useState(false)
   const client = clients.find((c) => c.id === clientId)
 
-  const pr = useMemo(() => periodRows(rows, clientId, period), [rows, clientId, period])
+  const pr = useMemo(() => (clientId && period ? periodRows(rows, clientId, period) : []), [rows, clientId, period])
   const checklist = useMemo(() => periodChecklist(pr), [pr])
   const vat = useMemo(() => vatReport(pr), [pr])
   const babs = useMemo(() => babsReport(pr, db, { includeReceipts }), [pr, db, includeReceipts])
@@ -164,6 +170,33 @@ export function ReportsPage({
           <IconBriefcase size={40} />
           <h2>Önce mükellef ekleyin</h2>
           <p>Raporlar mükellef ve dönem bazında hazırlanır.</p>
+        </div>
+      </div>
+    )
+  }
+
+  if (!clientId || !period) {
+    return (
+      <div className="page">
+        <ContextBar filters={filters} onChange={setContext} allowAllClients={false} />
+        <div className="empty-drop">
+          <IconCalendar size={40} />
+          <h2>{!clientId ? 'Rapor için bir mükellef seçin' : 'Rapor aylıktır: bir ay seçin'}</h2>
+          <p>
+            {!clientId
+              ? 'Yukarıdaki mükellef seçiciden, soldaki listeden ya da Ctrl+K ile mükellefi seçin.'
+              : `Şu an ${periodLabel(filters.period)} seçili. Dönem raporu (KDV özeti, Ba/Bs, numara boşlukları) tek bir ay için hazırlanır.`}
+          </p>
+          {clientId && (
+            <div className="btn-row center">
+              {months.slice(0, 3).map((m) => (
+                <Button key={m} onClick={() => setContext({ period: m })}>
+                  {monthLabel(m)}
+                </Button>
+              ))}
+              {!months.length && <Button onClick={() => setContext({ period: previousMonth() })}>{monthLabel(previousMonth())}</Button>}
+            </div>
+          )}
         </div>
       </div>
     )
@@ -210,39 +243,23 @@ export function ReportsPage({
 
   return (
     <div className="page">
-      <PageHeader
-        title="Raporlar"
-        subtitle={client ? `${client.name} · ${monthLabel(period)}` : undefined}
-        actions={
+      <ContextBar
+        filters={filters}
+        onChange={setContext}
+        allowAllClients={false}
+        right={
           <>
-            <Button icon={<IconInvoices />} onClick={() => show({})}>
+            <Button size="sm" icon={<IconInvoices size={14} />} onClick={() => show({})}>
               Belgeleri göster
             </Button>
-            <Button icon={<IconExcel />} className="btn-excel" onClick={exportReport}>
+            <Button size="sm" icon={<IconExcel size={14} />} className="btn-excel" onClick={exportReport}>
               Excel'e aktar
             </Button>
           </>
         }
-      />
-
-      <div className="filters">
-        <select value={clientId} onChange={(e) => (setClientId(e.target.value), setPeriod(''))} aria-label="Mükellef">
-          {clients.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </select>
-        <select value={period} onChange={(e) => setPeriod(e.target.value)} aria-label="Dönem">
-          {!months.includes(period) && <option value={period}>{monthLabel(period)}</option>}
-          {months.map((m) => (
-            <option key={m} value={m}>
-              {monthLabel(m)}
-            </option>
-          ))}
-        </select>
-        {client?.closed?.[period] && <span className="badge badge-good">Dönem kapatıldı</span>}
-      </div>
+      >
+        Dönem raporu · KDV özeti, Ba/Bs ve numara boşlukları
+      </ContextBar>
 
       <div className="report-card">
         <h3>Dönem durumu</h3>

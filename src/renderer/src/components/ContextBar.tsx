@@ -1,0 +1,231 @@
+// Bağlam çubuğu: hangi mükellefin hangi dönemine bakıldığı tek yerde (Pano, Belgeler, Raporlar).
+// Dönem uygulama genelindedir; ay okları ve ay/yıl seçici. Mükellef değiştirici aranabilir.
+
+import { useMemo, useState, type ReactNode } from 'react'
+import { isMonthPeriod, shiftPeriod } from '../../../core/dashboard'
+import { clientMatches, type InvoiceFilters } from '../filters'
+import { periodLabel } from '../format'
+import { IconCalendar, IconDown, IconGrid, IconLeft, IconLock, IconRight, IconSearch, IconWarn } from '../icons'
+import { useStore } from '../store'
+import { ClientAvatar, Dropdown, MenuItem, Segmented } from './ui'
+
+const MONTHS_SHORT = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara']
+
+/** Dönem: ‹ Ağustos 2026 › ve ay / yıl seçici. */
+export function PeriodStepper({ period, onChange }: { period: string; onChange: (p: string) => void }) {
+  const { rows } = useStore()
+  const info = useMemo(() => {
+    const years = new Set<string>([String(new Date().getFullYear())])
+    const months = new Set<string>()
+    let undated = 0
+    for (const r of rows) {
+      if (!r.period) {
+        if (r.status !== 'excluded') undated++
+        continue
+      }
+      years.add(r.period.slice(0, 4))
+      months.add(r.period)
+    }
+    return { years: [...years].sort().reverse(), months, undated }
+  }, [rows])
+  const stepable = isMonthPeriod(period) || /^\d{4}$/.test(period)
+  const label = period === 'all' ? 'Tüm dönemler' : periodLabel(period)
+  return (
+    <div className="period-stepper">
+      <button type="button" className="icon-btn" disabled={!stepable} onClick={() => onChange(shiftPeriod(period, -1))} aria-label="Önceki dönem" title="Önceki dönem">
+        <IconLeft size={16} />
+      </button>
+      <Dropdown
+        trigger={
+          <>
+            <IconCalendar size={15} />
+            <span className="period-label">{label}</span>
+            <IconDown size={12} />
+          </>
+        }
+        triggerClass="period-button"
+        label="Dönem seç"
+        panelClass="period-panel"
+      >
+        {(close) => {
+          const pick = (p: string) => {
+            onChange(p)
+            close()
+          }
+          return (
+            <>
+              <div className="period-quick">
+                <button type="button" className={period === 'all' ? 'active' : ''} onClick={() => pick('all')}>
+                  Tüm dönemler
+                </button>
+                {info.undated > 0 && (
+                  <button type="button" className={period === 'none' ? 'active' : ''} onClick={() => pick('none')}>
+                    <IconWarn size={12} /> Tarihsiz ({info.undated})
+                  </button>
+                )}
+              </div>
+              {info.years.map((y) => (
+                <div key={y} className="period-year">
+                  <button type="button" className={`period-year-btn ${period === y ? 'active' : ''}`} onClick={() => pick(y)} title={`${y} yılının tamamı`}>
+                    {y}
+                  </button>
+                  <div className="period-months">
+                    {MONTHS_SHORT.map((m, i) => {
+                      const ym = `${y}-${String(i + 1).padStart(2, '0')}`
+                      return (
+                        <button
+                          key={ym}
+                          type="button"
+                          className={`period-month ${period === ym ? 'active' : ''} ${info.months.has(ym) ? 'has-docs' : ''}`}
+                          onClick={() => pick(ym)}
+                        >
+                          {m}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              ))}
+            </>
+          )
+        }}
+      </Dropdown>
+      <button type="button" className="icon-btn" disabled={!stepable} onClick={() => onChange(shiftPeriod(period, 1))} aria-label="Sonraki dönem" title="Sonraki dönem">
+        <IconRight size={16} />
+      </button>
+    </div>
+  )
+}
+
+/** Mükellef değiştirici: ad ya da VKN/TCKN ile aranır; sabitlenenler önce. */
+export function ClientSwitcher({ client, onChange, allowAll = true }: { client: string; onChange: (id: string) => void; allowAll?: boolean }) {
+  const { db } = useStore()
+  const [query, setQuery] = useState('')
+  const clients = db.settings.clients
+  const current = clients.find((c) => c.id === client)
+  const label = current?.name ?? (client === 'none' ? 'Atanmamış belgeler' : allowAll ? 'Tüm mükellefler' : 'Mükellef seçin')
+  return (
+    <Dropdown
+      trigger={
+        <>
+          {current ? (
+            <ClientAvatar client={current} size={26} />
+          ) : (
+            <span className="avatar avatar-all" style={{ width: 26, height: 26 }}>
+              <IconGrid size={14} />
+            </span>
+          )}
+          <span className="context-title">{label}</span>
+          <IconDown size={13} />
+        </>
+      }
+      triggerClass="client-switch"
+      label="Mükellef seç"
+      panelClass="client-switch-panel"
+    >
+      {(close) => {
+        const pick = (id: string) => {
+          onChange(id)
+          setQuery('')
+          close()
+        }
+        const list = clients
+          .filter((c) => clientMatches(c, query))
+          .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || a.name.localeCompare(b.name, 'tr'))
+        return (
+          <>
+            <div className="dropdown-search">
+              <IconSearch size={13} />
+              <input
+                autoFocus
+                value={query}
+                placeholder="Mükellef ara: unvan ya da VKN/TCKN…"
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && list[0] && pick(list[0].id)}
+                aria-label="Mükellef ara"
+              />
+            </div>
+            <div className="dropdown-list">
+              {allowAll && !query && (
+                <>
+                  <MenuItem active={client === 'all'} onClick={() => pick('all')}>
+                    Tüm mükellefler
+                  </MenuItem>
+                  <MenuItem active={client === 'none'} onClick={() => pick('none')}>
+                    Atanmamış belgeler
+                  </MenuItem>
+                </>
+              )}
+              {list.slice(0, 60).map((c) => (
+                <MenuItem key={c.id} active={client === c.id} icon={<ClientAvatar client={c} size={20} />} onClick={() => pick(c.id)} hint={c.pinned ? '★' : undefined}>
+                  {c.name}
+                </MenuItem>
+              ))}
+              {list.length > 60 && <div className="menu-note">+{list.length - 60} sonuç daha: aramayı daraltın</div>}
+              {!list.length && <div className="menu-note">Eşleşen mükellef yok</div>}
+            </div>
+          </>
+        )
+      }}
+    </Dropdown>
+  )
+}
+
+/**
+ * Sayfanın üstü: mükellef (ya da başlık) · dönem · kapalı dönem işareti · Alış/Satış, sağda sayfaya özgü düğmeler,
+ * altında kısa özet.
+ */
+export function ContextBar({
+  filters,
+  onChange,
+  title,
+  showDirection,
+  allowAllClients = true,
+  right,
+  children,
+}: {
+  filters: InvoiceFilters
+  onChange: (patch: Partial<InvoiceFilters>) => void
+  /** Verilirse mükellef değiştirici yerine başlık (ör. "Dönem panosu") */
+  title?: ReactNode
+  showDirection?: boolean
+  allowAllClients?: boolean
+  right?: ReactNode
+  children?: ReactNode
+}) {
+  const { db } = useStore()
+  const client = db.settings.clients.find((c) => c.id === filters.client)
+  const closedAt = client && isMonthPeriod(filters.period) ? client.closed?.[filters.period] : undefined
+  return (
+    <header className="context-bar">
+      <div className="context-row">
+        <div className="context-main">
+          {title ? (
+            <span className="context-title context-title-plain">{title}</span>
+          ) : (
+            <ClientSwitcher client={filters.client} onChange={(id) => onChange({ client: id })} allowAll={allowAllClients} />
+          )}
+          <PeriodStepper period={filters.period} onChange={(period) => onChange({ period })} />
+          {closedAt && (
+            <span className="badge badge-good context-closed" title="Dönem kapatıldı (beyan edildi); belgeler kilitli">
+              <IconLock size={12} /> Kapalı
+            </span>
+          )}
+          {showDirection && (
+            <Segmented
+              value={filters.direction}
+              onChange={(direction) => onChange({ direction })}
+              options={[
+                { value: 'all', label: 'Tümü' },
+                { value: 'in', label: 'Alış' },
+                { value: 'out', label: 'Satış' },
+              ]}
+            />
+          )}
+        </div>
+        {right && <div className="context-actions">{right}</div>}
+      </div>
+      {children && <div className="context-sub">{children}</div>}
+    </header>
+  )
+}
