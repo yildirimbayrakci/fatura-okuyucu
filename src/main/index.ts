@@ -10,11 +10,12 @@ import type { ReportPayload } from '../core/reports'
 import type { ArchiveAction } from '../core/archive'
 import type { DbChanges } from '../core/dbDiff'
 import type { Db } from '../core/types'
-import { IPC, type AppInfo, type ClientSheet, type PhoneClient, type PortalOpenRequest, type SelfTestConfig, type StorageInfo } from '../shared/api'
+import { IPC, type AppInfo, type ClientSheet, type PhoneClient, type PortalOpenRequest, type SelfTestConfig, type SheetFile, type StorageInfo } from '../shared/api'
+import type { SheetSpec } from '../core/convert'
 import { applyArchiveActions, copyFilesTo, hashFile, isInside, listArchive, locateFile, probeFiles, trashStored } from './archive'
 import { backupNow, hasBackupToday, listBackups, restoreBackup } from './backups'
 import { Inbox, type InboxClient } from './inbox'
-import { readSheetRows, writeReportWorkbook, writeSheetRows, writeWorkbook } from './excel'
+import { readSheetRows, readSheetValues, writeReportWorkbook, writeSheetRows, writeSheetSpec, writeWorkbook } from './excel'
 import { runOcr, runOcrRegions, runOcrStamp, stopOcr } from './ocrHost'
 import { phoneInfo, startPhoneServer, stopPhoneServer } from './phoneServer'
 import { migrateLegacyData, Storage } from './store'
@@ -86,6 +87,13 @@ async function walk(dir: string, out: string[], depth = 0): Promise<void> {
       out.push(full)
     }
   }
+}
+
+/** Otomatik test: Excel dönüştürücü için örnek "Gelen Fatura Listesi" (examples/excel template). */
+async function convertSample(): Promise<string | undefined> {
+  if (!selfTestInput) return undefined
+  const path = join(selfTestInput, 'excel template', '08 mal alış HAM hali.xlsx')
+  return (await stat(path).catch(() => null)) ? path : undefined
 }
 
 async function expandPaths(paths: string[]): Promise<string[]> {
@@ -416,6 +424,34 @@ function registerIpc() {
     }
     return { fileName: basename(path), rows: await readSheetRows(path) }
   })
+  ipcMain.handle(IPC.openSheet, async (_e, given?: string): Promise<SheetFile | null> => {
+    let path = typeof given === 'string' && given ? given : undefined
+    if (!path) {
+      const r = await dialog.showOpenDialog(mainWindow!, {
+        title: 'Dönüştürülecek Excel dosyasını seçin',
+        properties: ['openFile'],
+        filters: [{ name: 'Excel', extensions: ['xlsx'] }],
+      })
+      if (r.canceled || !r.filePaths[0]) return null
+      path = r.filePaths[0]
+    }
+    return { fileName: basename(path), path, rows: await readSheetValues(path) }
+  })
+  ipcMain.handle(IPC.saveSheet, async (_e, spec: SheetSpec, suggestedName: string, targetPath?: string) => {
+    let path = selfTestOut ? targetPath : undefined
+    if (!path) {
+      const r = await dialog.showSaveDialog(mainWindow!, {
+        title: 'Dönüştürülen Excel dosyasını kaydet',
+        defaultPath: await saveDefault('Raporlar', suggestedName),
+        filters: [{ name: 'Excel', extensions: ['xlsx'] }],
+      })
+      if (r.canceled || !r.filePath) return null
+      path = r.filePath
+    }
+    const target = path
+    await writeGuarded(target, () => writeSheetSpec(spec, target))
+    return path
+  })
   ipcMain.handle(IPC.setTheme, async (_e, theme: string) => {
     const t = theme === 'dark' || theme === 'light' ? theme : 'system'
     nativeTheme.themeSource = t
@@ -478,6 +514,7 @@ function registerIpc() {
       excelPath: join(selfTestOut, 'rapor.xlsx'),
       updateTest: !!process.env.APHOS_UPDATE_TEST_CONFIG,
       portalUrl: await startFakePortal(),
+      convertSample: await convertSample(),
     }
   })
   ipcMain.handle(IPC.selfTestPortalProbe, async (_e, accountId: string) => {

@@ -1,6 +1,8 @@
-// ExcelJS ile rapor dosyası: Faturalar, Kategori Özeti, KDV Özeti, (varsa) Kalemler. Ayrıca mükellef listesi okuma.
+// ExcelJS ile rapor dosyası: Faturalar, Kategori Özeti, KDV Özeti, (varsa) Kalemler. Ayrıca mükellef listesi okuma ve
+// Excel dönüştürücünün okuma / yazma işleri.
 
 import ExcelJS from 'exceljs'
+import type { SheetCell, SheetSpec } from '../core/convert'
 import type { ExportPayload } from '../core/exportPayload'
 import type { ReportPayload } from '../core/reports'
 import { formatRate } from '../core/money'
@@ -333,8 +335,7 @@ export async function readSheetRows(path: string): Promise<string[][]> {
   try {
     await wb.xlsx.readFile(path)
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code) throw new Error(`Dosya açılamadı: ${(err as Error).message}`)
-    throw new Error('Dosya okunamadı. Yalnız .xlsx desteklenir; eski .xls dosyasını Excel\'de "Excel Çalışma Kitabı (.xlsx)" olarak kaydedin.')
+    throw openError(err)
   }
   const ws = wb.worksheets.find((w) => w.actualRowCount > 0)
   if (!ws) return []
@@ -346,6 +347,60 @@ export async function readSheetRows(path: string): Promise<string[][]> {
     rows.push(cells)
   }
   return rows
+}
+
+function openError(err: unknown): Error {
+  if ((err as NodeJS.ErrnoException).code) return new Error(`Dosya açılamadı: ${(err as Error).message}`)
+  return new Error('Dosya okunamadı. Yalnız .xlsx desteklenir; eski .xls dosyasını Excel\'de "Excel Çalışma Kitabı (.xlsx)" olarak kaydedin.')
+}
+
+/** Hücre değeri: sayı sayı olarak kalır, tarih "YYYY-MM-DDTHH:mm" metni, formül sonucu, zengin metin düz metin. */
+function cellValue(cell: ExcelJS.Cell): SheetCell {
+  const v = cell.value
+  if (v === null || v === undefined) return null
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null
+  if (typeof v === 'string') return v
+  if (typeof v === 'boolean') return v ? 'DOĞRU' : 'YANLIŞ'
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v.toISOString().slice(0, 16)
+  if (typeof v === 'object' && 'result' in v) {
+    const r = v.result
+    if (r instanceof Date) return r.toISOString().slice(0, 16)
+    if (typeof r === 'number' || typeof r === 'string') return r
+    return null
+  }
+  return cell.text || null
+}
+
+/** Excel dönüştürücü: ilk dolu sayfanın değerleri (Excel satır 1 = dizi 0). */
+export async function readSheetValues(path: string): Promise<SheetCell[][]> {
+  const wb = new ExcelJS.Workbook()
+  try {
+    await wb.xlsx.readFile(path)
+  } catch (err) {
+    throw openError(err)
+  }
+  const ws = wb.worksheets.find((w) => w.actualRowCount > 0)
+  if (!ws) return []
+  const rows: SheetCell[][] = []
+  for (let r = 1; r <= ws.rowCount; r++) {
+    const row = ws.getRow(r)
+    const cells: SheetCell[] = []
+    for (let c = 1; c <= row.cellCount; c++) cells.push(cellValue(row.getCell(c)))
+    rows.push(cells)
+  }
+  return rows
+}
+
+/** Excel dönüştürücü: şablon biçiminde sayfa (başlıklar ortalı + kaydırmalı, sütun genişlikleri ve sayı biçimleri). */
+export async function writeSheetSpec(spec: SheetSpec, path: string): Promise<void> {
+  const wb = new ExcelJS.Workbook()
+  const ws = wb.addWorksheet(spec.name || 'Sayfa1')
+  ws.columns = spec.columns.map((c) => ({ width: c.width ?? 12, style: c.numFmt ? { numFmt: c.numFmt } : {} }))
+  const head = ws.addRow(spec.columns.map((c) => c.header))
+  head.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }
+  if (spec.headerHeight) head.height = spec.headerHeight
+  for (const r of spec.rows) ws.addRow(r.map((v) => (v === null ? undefined : v)))
+  await wb.xlsx.writeFile(path)
 }
 
 export async function writeSheetRows(path: string, rows: (string | number)[][], sheetName = 'Sayfa1'): Promise<void> {

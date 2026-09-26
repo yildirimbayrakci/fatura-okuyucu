@@ -41,6 +41,10 @@ OCR: PaddleOCR PP-OCRv6 small (det + multilingual rec) + ch_ppocr v2 cls, ONNX m
     fallback) · `money.ts` `parseTrWords` (amount in words)
   - `categorize.ts` client assignment (`assignClients`) + direction + category · `report.ts` rows (`buildRows`), summaries
   - `work.ts` per-client status / booking period / closed months · `reports.ts` VAT summary, Ba/Bs, invoice-number gaps
+  - `convert.ts` Excel converter (Araçlar): `SheetCell` / `SheetSpec`, header lookup by folded name (`findHeader`), `CONVERTERS`;
+    the one converter so far, `convertIncomingToDbsPurchase`: integrator "Gelen Fatura Listesi" → "Mal Alış - Gider" (DBS) template
+    (one row per KDV rate, date without time, AÇIKLAMA = seller name, sorted by AÇIKLAMA; Hesap kodu/adı and DBS gider kayıt türü/alt
+    türü left empty, amount in ALINAN MAL BEDELİ; warnings for tevkifat, ek vergi, KDV Diğer, currency, totals, duplicates)
   - `clientImport.ts` client list from Excel (`planClientImport`: match by TCKN/VKN, rename + add numbers, create, skip)
   - `archive.ts` Belgeler folder planner (pure): `clientFolder`, `placementFolder`, file names, `planArchive` (store / move / path
     fixes, hard-link folders for two-client documents), `applyArchiveResults`, `releasedFiles`, `relinkGroup`
@@ -61,7 +65,7 @@ OCR: PaddleOCR PP-OCRv6 small (det + multilingual rec) + ch_ppocr v2 cls, ONNX m
   · `sqliteStore.ts` `node:sqlite` store (WAL, `PRAGMA user_version` schema) · `backups.ts` daily gzip backups + retention + restore
   · `ocrHost.ts`/`ocrWorker.ts` OCR utility process · `phoneServer.ts`/
   `phonePage.ts` phone upload page (client search, crop editor after camera, gallery tray with optional crop) · `excel.ts` list export + period report workbook +
-  `readSheetRows` · `updater.ts` electron-updater (GitHub feed, status events, portable = notify only) · `portal.ts` integrator
+  `readSheetRows` + converter I/O (`readSheetValues` keeps numbers, dates → `YYYY-MM-DDTHH:mm`; `writeSheetSpec`) · `updater.ts` electron-updater (GitHub feed, status events, portable = notify only) · `portal.ts` integrator
   portal windows (partition `persist:portal-<accountId>`, login-form fill on the account's own host only, downloads → import)
   · `secrets.ts`
   `safeStorage` password file `userData/portal-sifreleri.bin` · `fileNames.ts` safe names, `localDay` · `selfTestPortal.ts` fake portal
@@ -69,7 +73,8 @@ OCR: PaddleOCR PP-OCRv6 small (det + multilingual rec) + ch_ppocr v2 cls, ONNX m
 - `src/renderer/src/` — React app. `store.tsx` (db + rows + toasts; saves `diffDb` vs. last saved state, full save when unknown), `importer.tsx` (import queue, photo OCR + second read),
   `filters.ts`, `workActions.ts` (Db→Db status/assign/period/close), `theme.ts`, `engine/` (Web Worker: PDF/QR/XML/ZIP,
   viewer rendering). Pages: Dashboard (*Dönem panosu*, start page), Invoices (context bar, toolbar, bulk bar, list, totals, drawer),
-  Clients, Reports (uses the global client + period), Categories, Parties, Settings. App layout: `.rail` (pages) + `.client-panel` + content.
+  Clients, Reports (uses the global client + period), Tools (*Araçlar* › Excel dönüştürücü: pick/drop, preview, save; while on this
+  page a file dropped on the window goes to the converter via `TOOL_DROP_EVENT`, not the importer), Categories, Parties, Settings. App layout: `.rail` (pages) + `.client-panel` + content.
   Components: `ContextBar` (client switcher + `PeriodStepper`, shared by Pano/Belgeler/Raporlar), `ClientList` (sidebar, per-period
   counts via `core/dashboard.ts`), `CommandPalette` + `ShortcutSheet` (Ctrl+K, ?), `ui.tsx` `Dropdown` / `MenuItem` / `ClientAvatar`,
   `InvoiceDetail` (drawer), `DocViewer` (PDF/photo/XML, hand tool, zoom),
@@ -200,7 +205,7 @@ flush on close, daily automatic backups + restore in *Ayarlar › Otomatik yedek
 period remembered in `localStorage` `aphos.period` (first run: previous month), `Client.pinned`, Dönem panosu start page, context bar,
 slimmer Belgeler page, "whose document" drawer header, Ctrl+K palette, list keys) · file archive `Aphos\Belgeler` (1c: copy on import,
 fingerprint, auto move/relink, `_Silinenler`), collect old uploads + copy-out (1d: drag rows to Explorer, *Dosyaları kopyala…*),
-`Aphos\Gelen Kutusu` watched folder per client (1e).
+`Aphos\Gelen Kutusu` watched folder per client (1e) · *Araçlar › Excel dönüştürücü* (Gelen fatura listesi → Mal Alış - Gider).
 
 ## Open items
 
@@ -214,6 +219,9 @@ fingerprint, auto move/relink, `_Silinenler`), collect old uploads + copy-out (1
   support for web-service access and documentation. Waiting for the owner on both.
 - **Waiting for the owner:** 10–20 photos of problem receipts in `yıldoş\Kötü Fişler` → rerun the benchmark, extend the truth file;
   feedback on the invoice (app 1) side.
+- **Excel converter:** only the fixed "Gelen Fatura Listesi → Mal Alış - Gider" conversion so far (samples in `examples/excel template`,
+  different months). Later: user-defined template-to-template mappings. Open: tevkifat columns (only warned, left empty), whether the
+  accountant wants 61/71 + DBS gider türü suggested per seller (he chose to leave them empty for now).
 - Ideas not started: e-Fatura registered-user list check, TCMB exchange rates for foreign-currency invoices, text selection in the
   PDF viewer, per-field confidence highlighting in the receipt editor, blur/glare check on the phone page, POS slip as fallback for
   receipt total/date, remembering shop name/rate by VKN, configurable copy format (now `1234,56` / `10.07.2026`).

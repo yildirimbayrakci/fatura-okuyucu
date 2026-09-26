@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { clientFolder } from '../../core/archive'
 import { inPeriod, previousMonth, shiftPeriod } from '../../core/dashboard'
+import { CONVERTERS } from '../../core/convert'
 import { buildExportPayload } from '../../core/exportPayload'
 import { newId } from '../../core/db'
 import { docKind } from '../../core/docTypes'
@@ -30,6 +31,7 @@ import {
   IconSettings,
   IconSun,
   IconTag,
+  IconTool,
   IconUpload,
   IconUsers,
 } from './icons'
@@ -41,11 +43,12 @@ import { InvoicesPage } from './pages/InvoicesPage'
 import { PartiesPage } from './pages/PartiesPage'
 import { ReportsPage } from './pages/ReportsPage'
 import { SettingsPage } from './pages/SettingsPage'
+import { TOOL_DROP_EVENT, ToolsPage } from './pages/ToolsPage'
 import { useStore } from './store'
 import { setThemePref, useTheme } from './theme'
 import { updateText, useUpdateStatus } from './update'
 
-type Page = 'dashboard' | 'invoices' | 'clients' | 'reports' | 'categories' | 'parties' | 'settings'
+type Page = 'dashboard' | 'invoices' | 'clients' | 'reports' | 'tools' | 'categories' | 'parties' | 'settings'
 
 const PERIOD_KEY = 'aphos.period'
 
@@ -129,6 +132,7 @@ const NAV: { id: Page; label: string; icon: ReactNode; group?: 'defs' }[] = [
   { id: 'invoices', label: 'Belgeler', icon: <IconInvoices size={20} /> },
   { id: 'clients', label: 'Mükellefler', icon: <IconBriefcase size={20} /> },
   { id: 'reports', label: 'Raporlar', icon: <IconChart size={20} /> },
+  { id: 'tools', label: 'Araçlar', icon: <IconTool size={20} /> },
   { id: 'categories', label: 'Kategoriler', icon: <IconTag size={20} />, group: 'defs' },
   { id: 'parties', label: 'Cariler', icon: <IconUsers size={20} />, group: 'defs' },
 ]
@@ -147,6 +151,9 @@ export function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const theme = useTheme()
   const dragDepth = useRef(0)
+  // Araçlar sayfasında bırakılan dosya içe aktarılmaz, dönüştürücüye gider
+  const pageRef = useRef(page)
+  pageRef.current = page
   // Sürükle-bırak dinleyicisi bir kez kurulur; seçili mükellefi ref'ten okur.
   const importClient = useRef<string | undefined>(undefined)
   importClient.current = db.settings.clients.some((c) => c.id === filters.client) ? filters.client : undefined
@@ -261,6 +268,13 @@ export function App() {
     { id: 'invoices', label: 'Belgeler', keywords: 'fatura fiş liste', icon: <IconInvoices size={16} />, run: () => setPage('invoices') },
     { id: 'reports', label: 'Raporlar', keywords: 'dönem raporu kdv ba bs numara', icon: <IconChart size={16} />, run: () => setPage('reports') },
     { id: 'clients', label: 'Mükellefler', keywords: 'mükellef ekle excel', icon: <IconBriefcase size={16} />, run: () => setPage('clients') },
+    {
+      id: 'tools',
+      label: 'Excel dönüştürücü',
+      keywords: 'araçlar şablon mal alış gider gelen fatura listesi dbs',
+      icon: <IconTool size={16} />,
+      run: () => setPage('tools'),
+    },
     { id: 'categories', label: 'Kategoriler', keywords: 'anahtar kelime', icon: <IconTag size={16} />, run: () => setPage('categories') },
     { id: 'parties', label: 'Cariler', keywords: 'unvan karşı taraf', icon: <IconUsers size={16} />, run: () => setPage('parties') },
     { id: 'settings', label: 'Ayarlar', keywords: 'yedek güncelleme tema fiş okuma', icon: <IconSettings size={16} />, run: () => setPage('settings') },
@@ -332,6 +346,10 @@ export function App() {
       // Listeden dışarı sürüklenen dosyalar pencereye geri bırakıldı: içe aktarma yok
       if (dragOut.active) return dragOut.end()
       const paths = [...(e.dataTransfer?.files ?? [])].map((f) => api.getPathForFile(f)).filter(Boolean)
+      if (paths.length && pageRef.current === 'tools') {
+        window.dispatchEvent(new CustomEvent(TOOL_DROP_EVENT, { detail: paths }))
+        return
+      }
       if (paths.length) {
         setPage('invoices')
         void run(paths, { clientId: importClient.current })
@@ -717,6 +735,27 @@ export function App() {
         summary.backup = { ...(await api.backupNow()), ms: Math.round(performance.now() - tBackup) }
         summary.backups = (await api.listBackups()).length
         await api.selfTestShot('07-ayarlar')
+        // Araçlar › Excel dönüştürücü: örnek "Gelen Fatura Listesi" varsa sayfaya bırakılır, önizleme okunur, dosya yazılır
+        if (cfg.convertSample) {
+          setPage('tools')
+          await sleep(300)
+          window.dispatchEvent(new CustomEvent(TOOL_DROP_EVENT, { detail: [cfg.convertSample] }))
+          const ms = await waitFor('.convert-summary', performance.now())
+          await sleep(300)
+          await api.selfTestShot('12-excel-donusturucu')
+          const file = await api.openSheet(cfg.convertSample)
+          const res = file && CONVERTERS[0].convert(file.rows)
+          summary.convert = res && {
+            ms,
+            previewRows: document.querySelectorAll('.convert-preview tbody tr').length,
+            matchesSource: !!document.querySelector('.convert-check'),
+            invoices: res.invoices,
+            rows: res.sheet.rows.length,
+            issues: res.issues.length,
+            totals: res.totals,
+            saved: await api.saveSheet(res.sheet, 'mal-alis-gider.xlsx', cfg.excelPath.replace(/rapor\.xlsx$/, 'mal-alis-gider.xlsx')),
+          }
+        }
         // Komut paleti (Ctrl+K): mükellef araması
         setPage('invoices')
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }))
@@ -862,6 +901,7 @@ export function App() {
           />
         )}
         {page === 'reports' && <ReportsPage filters={filters} setFilters={setFilters} onShowList={openList} />}
+        {page === 'tools' && <ToolsPage />}
         {page === 'clients' && <ClientsPage onShowClient={(id) => pickClient(id)} />}
         {page === 'categories' && <CategoriesPage onShowInvoices={(categoryId) => openList({ category: categoryId, period: 'all' })} />}
         {page === 'parties' && <PartiesPage onShowParty={(id) => openList({ search: id, period: 'all' })} />}
@@ -872,8 +912,8 @@ export function App() {
         <div className="drop-overlay">
           <div className="drop-box">
             <IconUpload size={44} />
-            <div>Bırakın — PDF, XML, ZIP, fotoğraf veya klasör</div>
-            {importClient.current && (
+            <div>{page === 'tools' ? 'Bırakın — dönüştürülecek Excel (.xlsx)' : 'Bırakın — PDF, XML, ZIP, fotoğraf veya klasör'}</div>
+            {importClient.current && page !== 'tools' && (
               <div className="drop-client">Mükellef: {db.settings.clients.find((c) => c.id === importClient.current)?.name}</div>
             )}
           </div>

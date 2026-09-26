@@ -3,6 +3,7 @@
 import type { Db, PortalKind } from '../core/types'
 import type { DbChanges } from '../core/dbDiff'
 import type { ArchiveAction, ArchiveResult } from '../core/archive'
+import type { SheetCell, SheetSpec } from '../core/convert'
 import type { InboxClient } from '../main/inbox'
 import type { ExportPayload } from '../core/exportPayload'
 import type { ReportPayload } from '../core/reports'
@@ -64,6 +65,13 @@ export interface ClientSheet {
   rows: string[][]
 }
 
+/** Excel dönüştürücü için okunan dosya: ilk dolu sayfanın değerleri. */
+export interface SheetFile {
+  fileName: string
+  path: string
+  rows: SheetCell[][]
+}
+
 /** Portal penceresini açmak için gerekenler (şifre ana süreçte, şifreli dosyadan okunur). */
 export interface PortalOpenRequest {
   accountId: string
@@ -95,6 +103,8 @@ export interface SelfTestConfig {
   updateTest: boolean
   /** Sahte entegratör portalının adresi (portal penceresi, doldurma, indirme + içe aktarma denenir). */
   portalUrl?: string
+  /** Örnek klasörde "excel template/08 mal alış HAM hali.xlsx" varsa Excel dönüştürücü de denenir. */
+  convertSample?: string
 }
 
 export interface AppApi {
@@ -163,6 +173,10 @@ export interface AppApi {
   setTheme(theme: 'light' | 'dark' | 'system'): Promise<void>
   /** Mükellef listesi Excel'i seçtirir ve okur; iptal edilirse null. */
   pickClientSheet(): Promise<ClientSheet | null>
+  /** Excel dönüştürücü: path verilmezse dosya seçtirir (iptal: null), verilirse (sürükle-bırak) o dosyayı okur. */
+  openSheet(path?: string): Promise<SheetFile | null>
+  /** Excel dönüştürücü: kaydetme penceresi açar (Raporlar), iptal: null. targetPath yalnız otomatik testte. */
+  saveSheet(spec: SheetSpec, suggestedName: string, targetPath?: string): Promise<string | null>
   exportBackup(db: Db): Promise<string | null>
   importBackup(): Promise<unknown | null>
   /** Entegratör portalını Aphos içinde ayrı pencerede açar (hesap başına kalıcı oturum). */
@@ -238,6 +252,8 @@ export const IPC = {
   exportReport: 'report:export',
   setTheme: 'app:setTheme',
   pickClientSheet: 'clients:pickSheet',
+  openSheet: 'convert:openSheet',
+  saveSheet: 'convert:saveSheet',
   exportBackup: 'backup:export',
   importBackup: 'backup:import',
   portalOpen: 'portal:open',

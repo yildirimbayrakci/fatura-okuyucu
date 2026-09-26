@@ -4040,3 +4040,61 @@ button.dash-tile:disabled {
 .grid tbody tr[draggable='true'] {
   -webkit-user-drag: element;
 }
+
+/* Araçlar › Excel dönüştürücü */
+.convert-head {
+  gap: 8px;
+}
+
+.convert-pick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.convert-pick select {
+  min-width: 320px;
+}
+
+.convert-drop {
+  margin: 12px auto;
+}
+
+.convert-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.convert-stats .stat-box {
+  min-width: 110px;
+}
+
+.convert-file {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.convert-issues {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 260px;
+  overflow: auto;
+}
+
+.convert-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.convert-preview {
+  flex: none;
+  max-height: 520px;
+}

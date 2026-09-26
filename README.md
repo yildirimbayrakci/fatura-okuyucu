@@ -163,6 +163,20 @@ Per client and month: the same client and period as the top bar (or *Dönem rapo
 
 Documents whose date could not be read have no month; they are listed under **Tarihsiz** (period picker; the dashboard shows the count) until a date or period is set.
 
+## Tools (Araçlar) — Excel converter
+
+Turns an Excel downloaded from one system into another program's template, on this PC. Pick the file or drop it on the page, check the
+preview, then *Excel olarak kaydet* (default folder `%USERPROFILE%\Aphos\Raporlar`; the source file is never changed).
+
+- **Gelen fatura listesi → Mal Alış - Gider**: the integrator's incoming e-Fatura list (e.g. "08 mal alış HAM hali") becomes the
+  "Mal Alış - Gider" import template (e.g. "07-26 Mal Alış - Gider", suggested name `08-26 Mal Alış - Gider.xlsx`, prefixed with the
+  client's name when the buyer VKN is a known client). One row per KDV rate (an invoice with 1 %, 10 % and 20 % becomes three rows with
+  the same date / VKN / number / seller), *Belge tarihi* without the time, *Açıklama* = seller name, rows sorted by *Açıklama*. *Hesap
+  kodu*, *Hesap adı* and the DBS gider kayıt türü / alt türü are left empty for the accountant; the amount goes to *Alınan mal bedeli*.
+- The preview shows totals per rate, compared with the source's *Vergiler Hariç Tutar* / *KDV Toplamı*, and what to check: tevkifat
+  (columns left empty), additional taxes such as ÖİV (not carried over), *KDV Diğer* (rate calculated), foreign currency (converted with
+  *Kur*), rows whose rate totals don't match, duplicates, rejected / cancelled invoices, rows without amounts (skipped).
+
 ## Document files (Belgeler folder)
 
 - Every imported file also gets a copy with a readable name in **`%USERPROFILE%\Aphos\Belgeler`**:
@@ -274,6 +288,7 @@ src/core/        pure TypeScript domain logic (shared by app and tests; reusable
   pdfium.ts        thin PDFium wrapper (text, render, embedded images, attachments)
   pdfPipeline.ts   page scanning and page → invoice grouping
   categorize.ts    direction, counterparty, category rules
+  convert.ts       Excel converter (Araçlar): template conversions, e.g. Gelen fatura listesi → Mal Alış - Gider
   report.ts        rows, totals, category / VAT summaries
   exportPayload.ts data handed to the Excel writer
   receipt/         receipt photo pipeline: layout (segmentation), parse (fields + checks), toInvoice, photo
