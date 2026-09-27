@@ -24,7 +24,15 @@ Everything runs offline on this PC; no server, no paid service, no data leaves t
   whose number is the buyer (→ *Alış*) or the seller (→ *Satış*); an invoice between two clients shows up under both. See *Clients and workflow* below.
 - **Categories** — ordered rules. Priority: manual choice on the invoice → default category of the counterparty → keywords.
   Keywords are matched against item descriptions/notes first, then the counterparty name; case- and Turkish-character-insensitive (`nakliye` = `NAKLİYE`), with consonant softening (`toprak` matches `TOPRAĞI`).
-- **Excel export** of the filtered list: *Faturalar* (one row per invoice, a base/VAT column pair per rate, SUBTOTAL totals that follow Excel filters), *Kategori Özeti*, *KDV Özeti*, *Kalemler* (when XML lines exist). Return (İADE) invoices are summed on their own row, not mixed into categories.
+- **Excel export** of the filtered list (*Excel ▾* on the Belgeler page), three layouts:
+  - *Fatura raporu* (default): *Faturalar* (one row per invoice, a base/VAT column pair per rate, SUBTOTAL totals that follow Excel filters), *Kategori Özeti*, *KDV Özeti*, *Kalemler* (when XML lines exist). Return (İADE) invoices are summed on their own row, not mixed into categories.
+  - *İşletme Gider Şablonu* / *İşletme Satışlar Şablonu*: the two target templates of the Excel converter (*Mal Alış - Gider* /
+    *SATIŞLAR EARŞİV*, see *Tools*), filled from the listed purchases / sales with the same rules (one row per KDV rate, same headers
+    and constants). Suggested file name: `İşletme Gider Raporu 27_09_2026.xlsx` / `İşletme Satışlar Raporu 27_09_2026.xlsx` (the day of
+    the export, prefixed with the client's name when one is selected). *Belge türü* is EFAT for e-Fatura and EAFAT
+    for e-Arşiv; for receipts, notary receipts, e-SMM and vehicle contracts it is left empty and listed. A preview shows the document and
+    row counts, totals per rate and what to check (documents of the other side or without a client are not written; photos not yet
+    checked, undated, foreign currency, tevkifat, G.V. stopajı, other taxes, İade / İstisna types, several clients in one file).
 
 ## e-SMM (e-Serbest Meslek Makbuzu)
 
@@ -136,7 +144,7 @@ on new receipt layouts until more samples are added to the truth file.
   **Sıradaki** starts processing mode on the client with the most open work. Unassigned and undated documents are flagged above.
 - **Belgeler page**: top bar (client · period · Alış/Satış, and for a client's month: *Portalı aç*, *Dönem raporu*, *Soruları kopyala*,
   *Dönemi kapat*), one toolbar (search, *Filtre ▾* for document type / category / warnings / awaiting review with removable chips,
-  **Yükle ▾** = file / folder / phone / portal, *Excel*, *İşleme modu*), status tabs (the bulk bar replaces them while rows are ticked),
+  **Yükle ▾** = file / folder / phone / portal, *Excel ▾* (report or converter template), *İşleme modu*), status tabs (the bulk bar replaces them while rows are ticked),
   the list, and a totals line under it (Alış / Satış base, VAT, total, withholding; uncategorized / warnings / awaiting review shortcuts).
   The detail drawer and processing mode start with **whose document it is**: client, Alış/Satış, booking period, status; then counterparty
   and number.
@@ -183,10 +191,11 @@ a sales list while the expense conversion is selected (or the other way round), 
 - **İşletme Satışlar Dönüşümü**: the e-Arşiv sales list (e.g. "08 SATIŞLAR HAM") becomes the "SATIŞLAR EARŞİV" template (e.g.
   "07-26 SATIŞLAR EARŞİV", suggested name `08-26 SATIŞLAR EARŞİV.xlsx`). One row per KDV rate, in the source order, *Belge tarihi*
   without the time. Cancelled invoices (*Statü* "İptal Edildi") are left out and listed. The buyer's name goes to *Açıklama*, *Adı* and
-  *Soyadı* (two words: one each; three or more: the first two are *Adı*, the rest *Soyadı*). Every row gets hesap kodu 2 / Satış, EAFAT,
-  Normal Satışlar, Mal Satışı / Mal Satışı, işlem türü 1100 and *Nihai tük. satış* EVET; a buyer with a real VKN/TCKN (not 11111111111)
-  gets it in *TCK/VKN* and HAYIR. An *İstisna* invoice at 0 % is treated as an export: hesap kodu 21, *İst./İad. kodu* 301, DBS satış türü
-  "Tam İstisna Kapsamına Giren İşlemler", işlem türü empty, and it is listed for checking.
+  *Soyadı* (two words: one each; three or more: the first two are *Adı*, the rest *Soyadı*). *Hesap kodu* and *Hesap adı* are left
+  empty (each client has its own account codes; the accountant fills them). Every row gets EAFAT, Normal Satışlar, Mal Satışı /
+  Mal Satışı, işlem türü 1100 and *Nihai tük. satış* EVET; a buyer with a real VKN/TCKN (not 11111111111) gets it in *TCK/VKN* and
+  HAYIR. An *İstisna* invoice at 0 % is treated as an export: *İst./İad. kodu* 301, DBS satış türü "Tam İstisna Kapsamına Giren
+  İşlemler", işlem türü empty, and it is listed for checking.
 - The preview shows totals per rate, compared with the source's *Vergiler Hariç Tutar* / *KDV Toplamı*, and what to check: tevkifat
   (columns left empty), additional taxes such as ÖİV (not carried over), *KDV Diğer* (rate calculated), foreign currency (converted with
   *Kur*), rows whose rate totals don't match, duplicates, rejected / cancelled invoices, rows without amounts (skipped).
@@ -303,6 +312,7 @@ src/core/        pure TypeScript domain logic (shared by app and tests; reusable
   pdfPipeline.ts   page scanning and page → invoice grouping
   categorize.ts    direction, counterparty, category rules
   convert.ts       Excel converter (Araçlar): İşletme Gider / İşletme Satışlar template conversions
+  templateExport.ts Belgeler rows -> the converter's target templates (Excel ▾ on the Belgeler page)
   report.ts        rows, totals, category / VAT summaries
   exportPayload.ts data handed to the Excel writer
   receipt/         receipt photo pipeline: layout (segmentation), parse (fields + checks), toInvoice, photo

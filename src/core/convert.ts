@@ -3,7 +3,9 @@
 //   - İşletme Gider Dönüşümü: entegratörün gelen e-Fatura listesi ("08 mal alış HAM hali") -> "07-26 Mal Alış - Gider"
 //   - İşletme Satışlar Dönüşümü: e-Arşiv satış listesi ("08 SATIŞLAR HAM") -> "07-26 SATIŞLAR EARŞİV"
 // İkisi de aynı liste biçimini okur (readInvoiceList); fark karşı tarafta (alışta gönderici, satışta alıcı) ve hedef sütunlarda.
-// İleride kullanıcının tanımladığı şablonlar da bu yapıya (Converter) eklenebilir.
+// Hedef şablonlar belge listesinden (TemplateDoc) doldurulur (giderSheet, satisSheet); Belgeler sayfasının Excel çıktısı da aynı
+// şablonları Aphos'taki belgelerle doldurur (templateExport.ts). İleride kullanıcının tanımladığı şablonlar da bu yapıya
+// (Converter) eklenebilir.
 
 import { isPlaceholderId } from './ids'
 import { parseMachineNumber, round2 } from './money'
@@ -69,11 +71,17 @@ export interface Converter {
   kind: ListKind
   from: string
   to: string
+  /** Belgeler sayfasının Excel menüsündeki adı ("İşletme Gider Şablonu") */
+  exportName: string
+  /** Belgeler'den kaydedilen dosyanın ad başı ("İşletme Gider Raporu"); sonuna kayıt günü eklenir (templateExportFileName) */
+  exportFile: string
   /** Önizlemenin üstündeki not: hangi sütunlar nasıl doldurulur */
   notes: string
   /** Hedef dosyanın önerilen adı (uzantısız); dönem YYYY-MM */
   fileName: (period?: string) => string
   convert: (rows: SheetCell[][]) => ConvertResult
+  /** Hedef şablonu belgelerle doldurur (kaynak listeden ya da Aphos'taki belgelerden) */
+  build: (docs: TemplateDoc[]) => TemplateSheet
 }
 
 // ---------- yardımcılar ----------
@@ -188,27 +196,37 @@ function money(n: number): string {
 
 // ---------- fatura listesi (gelen e-Fatura / e-Arşiv satış listesi) ----------
 
-interface ListLine {
+export interface TemplateLine {
   rate: number
   base: number
   vat: number
 }
 
-interface ListInvoice {
-  /** Excel satır numarası */
+/** Şablona yazılacak belge: dönüştürücüde kaynak listenin bir satırı, Belgeler sayfasında Aphos'taki bir belge. */
+export interface TemplateDoc {
+  /** Uyarılardaki satır numarası: kaynak Excel satırı (Belgeler çıktısında belgenin sırası, 1'den) */
   row: number
   no: string
   /** YYYY-MM-DD */
   date?: string
-  /** "Fatura Tipi" (Satış, İstisna, İade…) */
+  /** "Fatura Tipi" (Satış, İstisna, İade…; Aphos'ta SATIS, ISTISNA, IADE…); boşsa tip uyarısı yok */
   type: string
   /** Karşı taraf: alışta gönderici, satışta alıcı */
   party: { taxId: string; name: string }
-  lines: ListLine[]
+  lines: TemplateLine[]
+  /** BELGE TÜRÜ kodu; verilmezse şablonun kodu (gider EFAT, satış EAFAT), null: bilinmiyor, boş bırakılır */
+  code?: string | null
+}
+
+/** Doldurulmuş şablon: sayfa, KDV oranı toplamları ve şablona özgü uyarılar (fatura tipi, ihracat…). */
+export interface TemplateSheet {
+  sheet: SheetSpec
+  totals: RateTotal[]
+  issues: ConvertIssue[]
 }
 
 interface InvoiceList {
-  invoices: ListInvoice[]
+  invoices: TemplateDoc[]
   issues: ConvertIssue[]
   skipped: number
   sourceTotals: { base: number; vat: number }
@@ -261,7 +279,7 @@ function readInvoiceList(rows: SheetCell[][], kind: ListKind): InvoiceList {
     return i === undefined ? undefined : row[i]
   }
 
-  const invoices: ListInvoice[] = []
+  const invoices: TemplateDoc[] = []
   const issues: ConvertIssue[] = []
   const periods: string[] = []
   const owners: string[] = []
@@ -304,7 +322,7 @@ function readInvoiceList(rows: SheetCell[][], kind: ListKind): InvoiceList {
       } else issue(`${currency} faturası, kur yok: tutarlar ${currency} cinsinden yazıldı`)
     }
 
-    const lines: ListLine[] = []
+    const lines: TemplateLine[] = []
     for (const rc of rates) {
       const base = rc.base === undefined ? undefined : cellNumber(row[rc.base])
       const vat = rc.vat === undefined ? undefined : cellNumber(row[rc.vat])
@@ -394,12 +412,17 @@ interface Template {
   headerBold?: boolean
 }
 
-interface OutLine extends ListLine {
-  inv: ListInvoice
+interface OutLine extends TemplateLine {
+  inv: TemplateDoc
 }
 
-/** Şablon satırları + KDV oranı toplamları + sonuç. */
-function buildResult(t: Template, list: InvoiceList, lines: OutLine[], fill: (set: (h: string, v: SheetCell) => void, l: OutLine) => void): ConvertResult {
+/** Şablon satırları + KDV oranı toplamları. */
+function buildSheet(
+  t: Template,
+  lines: OutLine[],
+  issues: ConvertIssue[],
+  fill: (set: (h: string, v: SheetCell) => void, l: OutLine) => void,
+): TemplateSheet {
   const index = new Map(t.columns.map(([h], i) => [h, i]))
   const rows = lines.map((l) => {
     const out: SheetCell[] = t.columns.map(() => null)
@@ -431,19 +454,27 @@ function buildResult(t: Template, list: InvoiceList, lines: OutLine[], fill: (se
       })),
       rows,
     },
-    invoices: list.invoices.length,
-    skipped: list.skipped,
-    // Kaynak satır sırasıyla
-    issues: [...list.issues].sort((a, b) => a.row - b.row),
-    period: list.period,
-    client: list.client,
     totals: [...byRate.values()].sort((a, b) => a.rate - b.rate).map((x) => ({ ...x, base: round2(x.base), vat: round2(x.vat) })),
-    sourceTotals: list.sourceTotals,
+    issues,
   }
 }
 
-function explode(list: InvoiceList): OutLine[] {
-  return list.invoices.flatMap((inv) => inv.lines.map((l) => ({ ...l, inv })))
+function explode(docs: TemplateDoc[]): OutLine[] {
+  return docs.flatMap((inv) => inv.lines.map((l) => ({ ...l, inv })))
+}
+
+/** Kaynak liste + doldurulmuş şablon -> dönüştürücü sonucu (uyarılar kaynak satır sırasıyla). */
+function listResult(list: InvoiceList, t: TemplateSheet): ConvertResult {
+  return {
+    sheet: t.sheet,
+    invoices: list.invoices.length,
+    skipped: list.skipped,
+    issues: [...list.issues, ...t.issues].sort((a, b) => a.row - b.row),
+    period: list.period,
+    client: list.client,
+    totals: t.totals,
+    sourceTotals: list.sourceTotals,
+  }
 }
 
 // ---------- İşletme Gider Dönüşümü: gelen fatura listesi -> Mal Alış - Gider ----------
@@ -467,29 +498,29 @@ const GIDER: Template = {
 }
 
 /**
- * Gelen fatura listesi -> "Mal Alış - Gider": KDV oranı başına bir satır, açıklamaya (satıcı unvanı) göre sıralı. Hesap kodu / adı
+ * Alış belgeleri -> "Mal Alış - Gider": KDV oranı başına bir satır, açıklamaya (satıcı unvanı) göre sıralı. Hesap kodu / adı
  * ve DBS gider kayıt türü / alt türü boş (muhasebeci doldurur); tutar "Alınan mal bedeli" sütununa yazılır.
  */
-export function convertIsletmeGider(rows: SheetCell[][]): ConvertResult {
-  const list = readInvoiceList(rows, 'purchase')
-  for (const inv of list.invoices) {
+export function giderSheet(docs: TemplateDoc[]): TemplateSheet {
+  const issues: ConvertIssue[] = []
+  for (const inv of docs) {
     const typeKey = headerKey(inv.type)
     if (typeKey && typeKey !== 'satis')
-      list.issues.push({ row: inv.row, no: inv.no, level: 'warn', text: `Fatura tipi "${inv.type}"${typeKey.includes('iade') ? ': iade faturası, alış olarak yazıldı' : ''}` })
+      issues.push({ row: inv.row, no: inv.no, level: 'warn', text: `Fatura tipi "${inv.type}"${typeKey.includes('iade') ? ': iade faturası, alış olarak yazıldı' : ''}` })
   }
   // Açıklamaya (satıcı unvanı) göre; eşitlikte tarih, belge no, oran
-  const lines = explode(list).sort(
+  const lines = explode(docs).sort(
     (a, b) =>
       collator.compare(a.inv.party.name, b.inv.party.name) ||
       (a.inv.date ?? '').localeCompare(b.inv.date ?? '') ||
       collator.compare(a.inv.no, b.inv.no) ||
       a.rate - b.rate,
   )
-  return buildResult(GIDER, list, lines, (set, l) => {
+  return buildSheet(GIDER, lines, issues, (set, l) => {
     const date = l.inv.date ? dmy(l.inv.date) : null
     set('TARİH', date)
     set('TCK/VKN', l.inv.party.taxId)
-    set('BELGE TÜRÜ', 'EFAT')
+    set('BELGE TÜRÜ', l.inv.code === undefined ? 'EFAT' : l.inv.code)
     set('BELGE TARİHİ', date)
     set('BELGE NO', l.inv.no)
     set('AÇIKLAMA', l.inv.party.name)
@@ -498,6 +529,12 @@ export function convertIsletmeGider(rows: SheetCell[][]): ConvertResult {
     set('İNDİRİLECEK KDV', l.vat)
     set('DBS ALIŞ TÜRÜ', 'Normal Alım')
   })
+}
+
+/** Entegratörün gelen fatura listesi -> "Mal Alış - Gider" (giderSheet). */
+export function convertIsletmeGider(rows: SheetCell[][]): ConvertResult {
+  const list = readInvoiceList(rows, 'purchase')
+  return listResult(list, giderSheet(list.invoices))
 }
 
 // ---------- İşletme Satışlar Dönüşümü: e-Arşiv satış listesi -> SATIŞLAR EARŞİV ----------
@@ -531,32 +568,32 @@ function isExport(l: OutLine): boolean {
 }
 
 /**
- * e-Arşiv satış listesi -> "SATIŞLAR EARŞİV": KDV oranı başına bir satır, kaynak sırasıyla. İptal edilenler alınmaz. Alıcı unvanı
- * Açıklama'ya ve Adı / Soyadı'na (ilk iki sözcük Adı) yazılır. Alıcının gerçek VKN/TCKN'si varsa TCK/VKN dolu, nihai tüketici değil.
- * İstisna (%0) faturası ihracat sayılır: hesap kodu 21, İST./İAD. KODU 301, DBS satış türü "Tam İstisna…", işlem türü boş.
+ * Satış belgeleri -> "SATIŞLAR EARŞİV": KDV oranı başına bir satır, verilen sırayla. Hesap kodu / adı boş (mükellefe göre değişir,
+ * muhasebeci doldurur). Alıcı unvanı Açıklama'ya ve Adı / Soyadı'na (ilk iki sözcük Adı) yazılır. Alıcının gerçek VKN/TCKN'si varsa
+ * TCK/VKN dolu, nihai tüketici değil. İstisna (%0) faturası ihracat sayılır: İST./İAD. KODU 301, DBS satış türü "Tam İstisna…",
+ * işlem türü boş.
  */
-export function convertIsletmeSatis(rows: SheetCell[][]): ConvertResult {
-  const list = readInvoiceList(rows, 'sales')
-  for (const inv of list.invoices) {
+export function satisSheet(docs: TemplateDoc[]): TemplateSheet {
+  const issues: ConvertIssue[] = []
+  for (const inv of docs) {
     const typeKey = headerKey(inv.type)
-    const issue = (text: string, level: ConvertIssue['level'] = 'warn') => list.issues.push({ row: inv.row, no: inv.no, level, text })
+    const issue = (text: string, level: ConvertIssue['level'] = 'warn') => issues.push({ row: inv.row, no: inv.no, level, text })
     if (typeKey.includes('istisna')) {
       if (inv.lines.some((l) => l.rate === 0))
-        issue('İstisna (%0) faturası ihracat sayıldı: hesap kodu 21, İST./İAD. KODU 301, DBS satış türü "Tam İstisna Kapsamına Giren İşlemler". Faturadaki istisna kodunu kontrol edin')
+        issue('İstisna (%0) faturası ihracat sayıldı: İST./İAD. KODU 301, DBS satış türü "Tam İstisna Kapsamına Giren İşlemler". Faturadaki istisna kodunu kontrol edin')
       if (inv.lines.some((l) => l.rate !== 0)) issue('İstisna faturasında KDV\'li satır var: o satırlar normal satış olarak yazıldı')
     } else if (typeKey && typeKey !== 'satis') issue(`Fatura tipi "${inv.type}": normal satış olarak yazıldı`)
-    if (!isPlaceholderId(inv.party.taxId)) issue(`Alıcının VKN/TCKN'si var (${inv.party.taxId}): TCK/VKN yazıldı, nihai tüketici satışı HAYIR`, 'info')
+    // e-Faturada alıcının VKN'si her zaman var: bilgi yalnız e-Arşivde
+    if (!isPlaceholderId(inv.party.taxId) && inv.code !== 'EFAT') issue(`Alıcının VKN/TCKN'si var (${inv.party.taxId}): TCK/VKN yazıldı, nihai tüketici satışı HAYIR`, 'info')
   }
-  return buildResult(SATIS, list, explode(list), (set, l) => {
+  return buildSheet(SATIS, explode(docs), issues, (set, l) => {
     const date = l.inv.date ? dmy(l.inv.date) : null
     const exp = isExport(l)
     const known = !isPlaceholderId(l.inv.party.taxId)
     const name = splitPersonName(l.inv.party.name)
     set('TARİH', date)
-    set('HESAP KODU', exp ? 21 : 2)
-    set('HESAP ADI', 'Satış')
     set('TCK/VKN', known ? l.inv.party.taxId : null)
-    set('BELGE TÜRÜ', 'EAFAT')
+    set('BELGE TÜRÜ', l.inv.code === undefined ? 'EAFAT' : l.inv.code)
     set('BELGE TARİHİ', date)
     set('BELGE NO', l.inv.no)
     set('AÇIKLAMA', l.inv.party.name)
@@ -574,6 +611,12 @@ export function convertIsletmeSatis(rows: SheetCell[][]): ConvertResult {
   })
 }
 
+/** e-Arşiv satış listesi -> "SATIŞLAR EARŞİV" (satisSheet), kaynak sırasıyla; iptal edilenler alınmaz. */
+export function convertIsletmeSatis(rows: SheetCell[][]): ConvertResult {
+  const list = readInvoiceList(rows, 'sales')
+  return listResult(list, satisSheet(list.invoices))
+}
+
 /** "2026-08" -> "08-26" */
 const mmyy = (period?: string) => (period ? `${period.slice(5, 7)}-${period.slice(2, 4)} ` : '')
 
@@ -584,11 +627,14 @@ export const CONVERTERS: Converter[] = [
     kind: 'purchase',
     from: 'Entegratörden indirilen gelen e-Fatura listesi (ör. "08 mal alış HAM hali")',
     to: '"Mal Alış - Gider" şablonu (ör. "07-26 Mal Alış - Gider")',
+    exportName: 'İşletme Gider Şablonu',
+    exportFile: 'İşletme Gider Raporu',
     notes:
       'KDV oranı başına bir satır, Açıklama\'ya (satıcı unvanı) göre sıralı; tarihler saatsiz. Hesap kodu, hesap adı ve DBS gider kayıt ' +
       'türü / alt türü boş bırakılır; tutarlar Alınan mal bedeli sütununa yazılır.',
     fileName: (period) => `${mmyy(period)}Mal Alış - Gider`,
     convert: convertIsletmeGider,
+    build: giderSheet,
   },
   {
     id: 'isletme-satis',
@@ -596,10 +642,14 @@ export const CONVERTERS: Converter[] = [
     kind: 'sales',
     from: 'Entegratörden indirilen e-Arşiv satış listesi (ör. "08 SATIŞLAR HAM")',
     to: '"SATIŞLAR EARŞİV" şablonu (ör. "07-26 SATIŞLAR EARŞİV")',
+    exportName: 'İşletme Satışlar Şablonu',
+    exportFile: 'İşletme Satışlar Raporu',
     notes:
-      'KDV oranı başına bir satır, kaynak sırasıyla; tarihler saatsiz; iptal edilen faturalar alınmaz. Alıcı unvanı Açıklama\'ya ve ' +
-      'Adı / Soyadı\'na yazılır (üç ve daha çok sözcükte ilk ikisi Adı). İstisna (%0) faturası ihracat sayılır (hesap 21, istisna kodu 301).',
+      'KDV oranı başına bir satır, kaynak sırasıyla; tarihler saatsiz; iptal edilen faturalar alınmaz. Hesap kodu ve hesap adı boş ' +
+      'bırakılır (mükellefe göre değişir). Alıcı unvanı Açıklama\'ya ve Adı / Soyadı\'na yazılır (üç ve daha çok sözcükte ilk ikisi ' +
+      'Adı). İstisna (%0) faturası ihracat sayılır (istisna kodu 301).',
     fileName: (period) => `${mmyy(period)}SATIŞLAR EARŞİV`,
     convert: convertIsletmeSatis,
+    build: satisSheet,
   },
 ]

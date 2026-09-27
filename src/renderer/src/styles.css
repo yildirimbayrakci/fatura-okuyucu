@@ -4149,3 +4149,19 @@ button.dash-tile:disabled {
   flex: none;
   max-height: 520px;
 }
+
+/* Belgeler › Excel › dönüştürücü şablonu */
+.template-export {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.template-export .convert-stats .stat-box {
+  flex: 1;
+}
+
+.template-export-head {
+  font-size: 13px;
+  margin: 0 0 6px;
+}

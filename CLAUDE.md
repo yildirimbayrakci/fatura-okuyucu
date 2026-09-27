@@ -48,10 +48,17 @@ OCR: PaddleOCR PP-OCRv6 small (det + multilingual rec) + ch_ppocr v2 cls, ONNX m
     - *İşletme Gider Dönüşümü* (`convertIsletmeGider`): gelen e-Fatura list → "Mal Alış - Gider"; AÇIKLAMA = seller, sorted by AÇIKLAMA;
       Hesap kodu/adı and DBS gider kayıt türü/alt türü left empty, amount in ALINAN MAL BEDELİ.
     - *İşletme Satışlar Dönüşümü* (`convertIsletmeSatis`): e-Arşiv sales list → "SATIŞLAR EARŞİV"; source order; Statü "İptal Edildi"
-      skipped (warned); AÇIKLAMA = buyer, ADI/SOYADI by `splitPersonName` (3+ words: first two = ADI); constants 2 / Satış / EAFAT / EVET /
-      Normal Satışlar / Mal Satışı / 1100; buyer with a real VKN/TCKN (`isPlaceholderId` false) → TCK/VKN + NİHAİ TÜK. SATIŞ HAYIR;
-      İstisna invoice at 0 % = export (owner's rule): HESAP KODU 21, İST./İAD. KODU 301, "Tam İstisna Kapsamına Giren İşlemler",
-      İŞLEM TÜRÜ empty, warned.
+      skipped (warned); HESAP KODU / HESAP ADI empty (codes differ per client; the accountant fills them); AÇIKLAMA = buyer, ADI/SOYADI
+      by `splitPersonName` (3+ words: first two = ADI); constants EAFAT / EVET / Normal Satışlar / Mal Satışı / 1100; buyer with a real
+      VKN/TCKN (`isPlaceholderId` false) → TCK/VKN + NİHAİ TÜK. SATIŞ HAYIR; İstisna invoice at 0 % = export (owner's rule):
+      İST./İAD. KODU 301, "Tam İstisna Kapsamına Giren İşlemler", İŞLEM TÜRÜ empty, warned.
+    The templates are filled from `TemplateDoc`s (`giderSheet` / `satisSheet`, `Converter.build`; `TemplateDoc.code` = BELGE TÜRÜ,
+    undefined = the template's EFAT / EAFAT, null = unknown → empty), so the Belgeler export can reuse them.
+  - `templateExport.ts` Belgeler *Excel ▾* › *İşletme Gider Şablonu* / *İşletme Satışlar Şablonu* (`Converter.exportName`; file
+    `templateExportFileName` = `Converter.exportFile` + export day, e.g. "İşletme Satışlar Raporu 27_09_2026"): `buildTemplateExport(converter, rows)` takes the
+    listed rows of the template's direction (`in` / `out`; others and unassigned only counted), groups `inv.vat` per rate, BELGE TÜRÜ by
+    `templateDocCode` (e-Fatura EFAT, e-Arşiv EAFAT, fiş / noter / e-SMM / araç unknown → empty + warning) and warns per document
+    (unreviewed photo, undated, currency, tevkifat, stopaj, other taxes). UI: `TemplateExportDialog` (preview + save via `saveSheet`).
   - `clientImport.ts` client list from Excel (`planClientImport`: match by TCKN/VKN, rename + add numbers, create, skip)
   - `archive.ts` Belgeler folder planner (pure): `clientFolder`, `placementFolder`, file names, `planArchive` (store / move / path
     fixes, hard-link folders for two-client documents), `applyArchiveResults`, `releasedFiles`, `relinkGroup`
@@ -82,7 +89,7 @@ OCR: PaddleOCR PP-OCRv6 small (det + multilingual rec) + ch_ppocr v2 cls, ONNX m
 - `src/preload/index.ts` — sandboxed contextBridge API; contract in `src/shared/api.ts` (IPC names + types)
 - `src/renderer/src/` — React app. `store.tsx` (db + rows + toasts; saves `diffDb` vs. last saved state, full save when unknown), `importer.tsx` (import queue, photo OCR + second read),
   `filters.ts`, `workActions.ts` (Db→Db status/assign/period/close), `theme.ts`, `engine/` (Web Worker: PDF/QR/XML/ZIP,
-  viewer rendering). Pages: Dashboard (*Dönem panosu*, start page), Invoices (context bar, toolbar, bulk bar, list, totals, drawer),
+  viewer rendering). Pages: Dashboard (*Dönem panosu*, start page), Invoices (context bar, toolbar with *Excel ▾* = report / converter templates, bulk bar, list, totals, drawer),
   Clients, Reports (uses the global client + period), Tools (*Araçlar* › Excel dönüştürücü: pick/drop, preview, save; while on this
   page a file dropped on the window goes to the converter via `TOOL_DROP_EVENT`, not the importer), Categories, Parties, Settings. App layout: `.rail` (pages) + `.client-panel` + content.
   Components: `ContextBar` (client switcher + `PeriodStepper`, shared by Pano/Belgeler/Raporlar), `ClientList` (sidebar, per-period
@@ -224,7 +231,8 @@ flush on close, daily automatic backups + restore in *Ayarlar › Otomatik yedek
 period remembered in `localStorage` `aphos.period` (first run: previous month), `Client.pinned`, Dönem panosu start page, context bar,
 slimmer Belgeler page, "whose document" drawer header, Ctrl+K palette, list keys) · file archive `Aphos\Belgeler` (1c: copy on import,
 fingerprint, auto move/relink, `_Silinenler`), collect old uploads + copy-out (1d: drag rows to Explorer, *Dosyaları kopyala…*),
-`Aphos\Gelen Kutusu` watched folder per client (1e) · *Araçlar › Excel dönüştürücü* (İşletme Gider Dönüşümü, İşletme Satışlar Dönüşümü) · per-client category rules (cari + keywords) · e-Arşiv as JPG/PNG (QR upscale retry, names/text fallback from OCR),
+`Aphos\Gelen Kutusu` watched folder per client (1e) · *Araçlar › Excel dönüştürücü* (İşletme Gider Dönüşümü, İşletme Satışlar Dönüşümü) · Belgeler *Excel ▾*: default report or either
+converter template · per-client category rules (cari + keywords) · e-Arşiv as JPG/PNG (QR upscale retry, names/text fallback from OCR),
 QR-less marketplace e-Arşiv PDFs (n11 / hepsiburada templates).
 
 ## Open items
@@ -239,6 +247,8 @@ QR-less marketplace e-Arşiv PDFs (n11 / hepsiburada templates).
   support for web-service access and documentation. Waiting for the owner on both.
 - **Waiting for the owner:** 10–20 photos of problem receipts in `yıldoş\Kötü Fişler` → rerun the benchmark, extend the truth file;
   feedback on the invoice (app 1) side.
+- **Belgeler Excel templates:** BELGE TÜRÜ codes for fiş, noter makbuzu, e-SMM, araç satış sözleşmesi are unknown (left empty, warned);
+  EAFAT for e-Arşiv purchases is taken from the sales sample. Ask the accountant for the program's code list.
 - **Excel converter:** two fixed conversions so far (samples in `examples/excel template/<converter name>/`: raw August list + July
   target, so different data). Later: user-defined template-to-template mappings. Open: tevkifat columns (only warned, left empty), whether the
   accountant wants 61/71 + DBS gider türü suggested per seller (he chose to leave them empty for now).

@@ -5,6 +5,7 @@ import { CONVERTERS, listKind } from '../../core/convert'
 import { buildExportPayload } from '../../core/exportPayload'
 import { newId } from '../../core/db'
 import { docKind } from '../../core/docTypes'
+import { buildTemplateExport, templateExportFileName } from '../../core/templateExport'
 import { findRow, suggestClients } from '../../core/report'
 import { api } from './api'
 import { ClientList } from './components/ClientList'
@@ -818,6 +819,44 @@ export function App() {
         summary.palette = { open: !!document.querySelector('.palette'), items: [...document.querySelectorAll('.palette-item')].slice(0, 5).map((b) => b.textContent) }
         setPaletteOpen(false)
         setPage('invoices')
+        // Belgeler › Excel menüsü: varsayılan rapor + dönüştürücünün iki hedef şablonu; İşletme Gider Şablonu önizlemesi, sonra iki
+        // şablon tüm belgelerle yazılır
+        await sleep(300)
+        document.querySelector<HTMLButtonElement>(`button[title="Listedeki belgeleri Excel'e aktar"]`)?.click()
+        await sleep(200)
+        const excelMenu = [...document.querySelectorAll<HTMLButtonElement>('.menu-panel .menu-item')]
+        const menuLabels = excelMenu.map((b) => b.querySelector('.menu-label')?.textContent)
+        excelMenu.find((b) => b.querySelector('.menu-label')?.textContent === CONVERTERS[0].exportName)?.click()
+        const templateMs = await waitFor('.template-export', performance.now())
+        await sleep(200)
+        await api.selfTestShot('13-excel-sablon')
+        summary.templateExport = {
+          ms: templateMs,
+          menu: menuLabels,
+          stats: [...document.querySelectorAll('.template-export .stat-box strong')].map((e) => e.textContent),
+          issues: document.querySelectorAll('.template-export .convert-issues .issues > div').length,
+          canSave: !document.querySelector<HTMLButtonElement>('.modal-foot .btn-primary')?.disabled,
+          files: await Promise.all(
+            CONVERTERS.map(async (c) => {
+              const r = buildTemplateExport(c, storeRef.current.rows)
+              return {
+                template: c.exportName,
+                fileName: templateExportFileName(c),
+                docs: r.docs,
+                rows: r.sheet.rows.length,
+                otherSide: r.otherSide,
+                unknownSide: r.unknownSide,
+                warns: r.issues.filter((i) => i.level === 'warn').length,
+                totals: r.totals,
+                saved: r.sheet.rows.length
+                  ? await api.saveSheet(r.sheet, `sablon-${c.id}.xlsx`, cfg.excelPath.replace(/rapor\.xlsx$/, `sablon-${c.id}.xlsx`))
+                  : null,
+              }
+            }),
+          ),
+        }
+        ;[...document.querySelectorAll<HTMLButtonElement>('.modal-foot button')].find((b) => b.textContent === 'Vazgeç')?.click()
+        await sleep(200)
         setPhoneOpen(true)
         await sleep(2500)
         await api.selfTestShot('08-telefon')

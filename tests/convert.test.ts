@@ -200,8 +200,9 @@ describe('Excel dönüştürücü: İşletme Satışlar Dönüşümü', () => {
     expect(c('KDV ORANI')).toEqual([20, 0, 10, 20])
     expect(c('SATILAN MAL BEDELİ')).toEqual([100, 559, 10, 20])
     expect(c('HESAPLANAN KDV')).toEqual([20, 0, 1, 4])
-    // İstisna (%0) = ihracat
-    expect(c('HESAP KODU')).toEqual([2, 21, 2, 2])
+    // Hesap kodu / adı mükellefe göre değişir: boş. İstisna (%0) = ihracat
+    expect(c('HESAP KODU')).toEqual([null, null, null, null])
+    expect(c('HESAP ADI')).toEqual([null, null, null, null])
     expect(c('İST./İAD. KODU')).toEqual([null, '301', null, null])
     expect(c('DBS SATIŞ TÜRÜ')).toEqual(['Normal Satışlar', 'Tam İstisna Kapsamına Giren İşlemler', 'Normal Satışlar', 'Normal Satışlar'])
     expect(c('İŞLEM \nTÜRÜ')).toEqual([1100, null, 1100, 1100])
@@ -209,7 +210,6 @@ describe('Excel dönüştürücü: İşletme Satışlar Dönüşümü', () => {
     expect(c('TCK/VKN')).toEqual([null, null, '7430609314', '7430609314'])
     expect(c('NİHAİ TÜK.\nSATIŞ')).toEqual(['EVET', 'EVET', 'HAYIR', 'HAYIR'])
     for (const [h, v] of [
-      ['HESAP ADI', 'Satış'],
       ['BELGE TÜRÜ', 'EAFAT'],
       ['DBS GELİR KAYIT TÜRÜ', 'Mal Satışı'],
       ['DBS GELİR KAYIT ALT TÜRÜ', 'Mal Satışı'],
@@ -267,14 +267,14 @@ describe.skipIf(!existsSync(RAW_S) || !existsSync(TEMPLATE_S))('Excel dönüşt�
       const byNo = (no: string) => written.find((r) => r[h('BELGE NO')] === no)!
       const first = byNo('TYA2026000000996')
       expect(first[h('TARİH')]).toBe('31-08-2026')
-      expect(first[h('HESAP KODU')]).toBe(2)
+      expect([first[h('HESAP KODU')] ?? null, first[h('HESAP ADI')] ?? null]).toEqual([null, null])
       expect(first[h('KDV ORANI')]).toBe(20)
       expect(first[h('SATILAN MAL BEDELİ')]).toBe(1156.67)
       expect(first[h('HESAPLANAN KDV')]).toBe(231.33)
       expect(first[h('İŞLEM \nTÜRÜ')]).toBe(1100)
       const exp = byNo('TYA2026000000943')
-      expect([exp[h('HESAP KODU')], exp[h('İST./İAD. KODU')], exp[h('DBS SATIŞ TÜRÜ')], exp[h('İŞLEM \nTÜRÜ')] ?? null]).toEqual([
-        21,
+      expect([exp[h('HESAP KODU')] ?? null, exp[h('İST./İAD. KODU')], exp[h('DBS SATIŞ TÜRÜ')], exp[h('İŞLEM \nTÜRÜ')] ?? null]).toEqual([
+        null,
         '301',
         'Tam İstisna Kapsamına Giren İşlemler',
         null,

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { clientIndex } from '../../../core/categorize'
+import { CONVERTERS, type Converter } from '../../../core/convert'
 import { newId } from '../../../core/db'
 import { isNotary, isReviewed, isSmm, isVehicle } from '../../../core/docTypes'
 import { summarizeBatch } from '../../../core/importBatch'
@@ -14,6 +15,7 @@ import { portalName } from '../../../core/portals'
 import { ContextBar } from '../components/ContextBar'
 import { InvoiceDetail } from '../components/InvoiceDetail'
 import { openPortal, PortalButtons } from '../components/PortalAccounts'
+import { TemplateExportDialog } from '../components/TemplateExportDialog'
 import { Badge, Button, CategoryPill, ClientAvatar, Dropdown, Field, MenuItem, PageHeader, StatusPill } from '../components/ui'
 import { needsReview, rowMatches, type InvoiceFilters } from '../filters'
 import { DIR_SHORT, money, monthLabel, periodLabel, SOURCE_SHORT, trDate, typeLabel } from '../format'
@@ -176,6 +178,8 @@ export function InvoicesPage({
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'date', desc: true })
   const [sel, setSel] = useState<Set<string>>(() => new Set())
   const [movePeriod, setMovePeriod] = useState('')
+  // Excel › dönüştürücü şablonu seçildi: önizleme + kaydet penceresi
+  const [templateExport, setTemplateExport] = useState<Converter | null>(null)
   const set = (patch: Partial<InvoiceFilters>) => setFilters({ ...filters, ...patch })
   // "Son yükleme" görünümü yüklemenin tüm belgelerini gösterir: mükellef ve dönem seçimi uygulanmaz
   const match: InvoiceFilters = batch ? { ...filters, client: 'all', period: 'all' } : filters
@@ -214,7 +218,9 @@ export function InvoicesPage({
   }, [rows, filters, sort, batchKeys])
 
   const totalsIn = useMemo(() => totalsOf(filtered.filter((r) => r.direction === 'in')), [filtered])
+  const filteredIn = totalsIn.count
   const totalsOut = useMemo(() => totalsOf(filtered.filter((r) => r.direction === 'out')), [filtered])
+  const filteredOut = totalsOut.count
   const uncategorized = filtered.filter((r) => r.categoryId === null).length
   const withIssues = filtered.filter((r) => r.inv.issues.some((i) => i.level === 'warn') || r.late).length
   const unreviewedRows = filtered.filter(needsReview)
@@ -744,9 +750,54 @@ export function InvoicesPage({
               </>
             )}
           </Dropdown>
-          <Button icon={<IconExcel />} onClick={exportExcel} className="btn-excel">
-            Excel
-          </Button>
+          <Dropdown
+            trigger={
+              <>
+                <IconExcel />
+                <span>Excel</span>
+                <IconDown size={12} />
+              </>
+            }
+            triggerClass="btn btn-secondary btn-md btn-excel"
+            align="right"
+            panelClass="menu-panel"
+            title="Listedeki belgeleri Excel'e aktar"
+          >
+            {(close) => (
+              <>
+                <MenuItem
+                  icon={<IconExcel size={15} />}
+                  hint="Varsayılan"
+                  onClick={() => {
+                    close()
+                    void exportExcel()
+                  }}
+                >
+                  Fatura raporu
+                </MenuItem>
+                {CONVERTERS.map((c) => {
+                  const n = c.kind === 'purchase' ? filteredIn : filteredOut
+                  return (
+                    <MenuItem
+                      key={c.id}
+                      icon={<IconExcel size={15} />}
+                      hint={`${n.toLocaleString('tr-TR')} ${c.kind === 'purchase' ? 'alış' : 'satış'}`}
+                      onClick={() => {
+                        close()
+                        if (!filtered.length) return toast('Dışa aktarılacak belge yok', 'error')
+                        setTemplateExport(c)
+                      }}
+                    >
+                      {c.exportName}
+                    </MenuItem>
+                  )
+                })}
+                <div className="menu-note">
+                  Şablonlar Araçlar › Excel dönüştürücü'dekilerle aynı: gider şablonuna listedeki alışlar, satışlar şablonuna satışlar yazılır.
+                </div>
+              </>
+            )}
+          </Dropdown>
           <Button variant="primary" icon={<IconPlay size={14} />} onClick={startProcess} disabled={!filtered.length} title="Listedeki belgeleri sırayla işle">
             İşleme modu
           </Button>
@@ -978,6 +1029,15 @@ export function InvoicesPage({
           )}
         </div>
       </div>
+      {templateExport && (
+        <TemplateExportDialog
+          converter={templateExport}
+          rows={filtered}
+          clientName={client?.name}
+          period={isMonth ? filters.period : undefined}
+          onClose={() => setTemplateExport(null)}
+        />
+      )}
       {selected && (
         <InvoiceDetail
           key={selected.inv.key}
