@@ -398,6 +398,7 @@ export async function writeSheetSpec(spec: SheetSpec, path: string): Promise<voi
   ws.columns = spec.columns.map((c) => ({ width: c.width ?? 12, style: c.numFmt ? { numFmt: c.numFmt } : {} }))
   const head = ws.addRow(spec.columns.map((c) => c.header))
   head.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }
+  if (spec.headerBold) head.font = { bold: true }
   if (spec.headerHeight) head.height = spec.headerHeight
   for (const r of spec.rows) ws.addRow(r.map((v) => (v === null ? undefined : v)))
   await wb.xlsx.writeFile(path)

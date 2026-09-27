@@ -103,8 +103,8 @@ export interface SelfTestConfig {
   updateTest: boolean
   /** Sahte entegratör portalının adresi (portal penceresi, doldurma, indirme + içe aktarma denenir). */
   portalUrl?: string
-  /** Örnek klasörde "excel template/08 mal alış HAM hali.xlsx" varsa Excel dönüştürücü de denenir. */
-  convertSample?: string
+  /** Örnek klasördeki Excel dönüştürücü örnekleri (ham listeler); varsa dönüştürücü de denenir. */
+  convertSamples: string[]
 }
 
 export interface AppApi {

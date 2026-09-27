@@ -89,11 +89,16 @@ async function walk(dir: string, out: string[], depth = 0): Promise<void> {
   }
 }
 
-/** Otomatik test: Excel dönüştürücü için örnek "Gelen Fatura Listesi" (examples/excel template). */
-async function convertSample(): Promise<string | undefined> {
-  if (!selfTestInput) return undefined
-  const path = join(selfTestInput, 'excel template', '08 mal alış HAM hali.xlsx')
-  return (await stat(path).catch(() => null)) ? path : undefined
+/** Otomatik test: Excel dönüştürücü örnekleri (examples/excel template/<dönüşüm>/..., ham listeler). */
+async function convertSamples(): Promise<string[]> {
+  if (!selfTestInput) return []
+  const paths = [
+    join(selfTestInput, 'excel template', 'İşletme Gider Dönüşümü', '08 mal alış HAM hali.xlsx'),
+    join(selfTestInput, 'excel template', 'İşletme Satışlar Dönüşümü', '08 SATIŞLAR HAM.xlsx'),
+  ]
+  const found: string[] = []
+  for (const p of paths) if (await stat(p).catch(() => null)) found.push(p)
+  return found
 }
 
 async function expandPaths(paths: string[]): Promise<string[]> {
@@ -514,7 +519,7 @@ function registerIpc() {
       excelPath: join(selfTestOut, 'rapor.xlsx'),
       updateTest: !!process.env.APHOS_UPDATE_TEST_CONFIG,
       portalUrl: await startFakePortal(),
-      convertSample: await convertSample(),
+      convertSamples: await convertSamples(),
     }
   })
   ipcMain.handle(IPC.selfTestPortalProbe, async (_e, accountId: string) => {

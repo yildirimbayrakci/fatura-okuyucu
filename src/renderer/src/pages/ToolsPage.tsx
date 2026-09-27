@@ -1,9 +1,10 @@
 // Araçlar › Excel dönüştürücü: bir sistemden indirilen Excel'i başka bir programın şablonuna çevirir. Dönüşüm kuralları
-// core/convert.ts'te; burada dosya seçme / bırakma, önizleme (toplamlar, uyarılar, satırlar) ve kaydetme.
+// core/convert.ts'te; burada dosya seçme / bırakma, önizleme (toplamlar, uyarılar, satırlar) ve kaydetme. Dosya başka türde bir
+// listeyse (satış listesi gider dönüşümüne bırakıldı gibi) uygun dönüşüme kendiliğinden geçilir.
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { safeSegment } from '../../../core/archive'
-import { CONVERTERS, type ConvertResult, type SheetCell } from '../../../core/convert'
+import { CONVERTERS, listKind, type Converter, type ConvertResult, type SheetCell } from '../../../core/convert'
 import { formatRate, formatTr } from '../../../core/money'
 import type { SheetFile } from '../../../shared/api'
 import { api } from '../api'
@@ -32,6 +33,20 @@ export function ToolsPage() {
   const [busy, setBusy] = useState(false)
   const [saved, setSaved] = useState<string>()
 
+  const convert = useCallback(
+    (file: SheetFile, conv: Converter) => {
+      setError(undefined)
+      setSaved(undefined)
+      try {
+        setLoaded({ file, result: conv.convert(file.rows) })
+      } catch (err) {
+        setError((err as Error).message)
+        setLoaded(null)
+      }
+    },
+    [],
+  )
+
   const load = useCallback(
     async (path?: string) => {
       setBusy(true)
@@ -39,8 +54,14 @@ export function ToolsPage() {
       try {
         const file = await api.openSheet(path)
         if (!file) return
-        setLoaded({ file, result: converter.convert(file.rows) })
-        setSaved(undefined)
+        // Seçili dönüşüm bu tür liste için değilse uygun olana geçilir
+        const kind = listKind(file.rows)
+        const conv = (kind && kind !== converter.kind && CONVERTERS.find((c) => c.kind === kind)) || converter
+        if (conv !== converter) {
+          setConverterId(conv.id)
+          toast(`Dosya ${kind === 'sales' ? 'satış' : 'gelen fatura'} listesi olarak tanındı: ${conv.name} seçildi`, 'info')
+        }
+        convert(file, conv)
       } catch (err) {
         setError((err as Error).message)
         setLoaded(null)
@@ -48,7 +69,7 @@ export function ToolsPage() {
         setBusy(false)
       }
     },
-    [converter],
+    [converter, convert, toast],
   )
 
   useEffect(() => {
@@ -63,7 +84,7 @@ export function ToolsPage() {
   }, [load, toast])
 
   const result = loaded?.result
-  const client = result?.receiver && db.settings.clients.find((c) => c.taxIds.includes(result.receiver!.taxId))
+  const client = result?.client && db.settings.clients.find((c) => c.taxIds.includes(result.client!.taxId))
   const suggestedName = `${client ? `${safeSegment(client.name, 48)} - ` : ''}${converter.fileName(result?.period)}.xlsx`
 
   // Önizleme: yalnız dolu sütunlar
@@ -111,9 +132,12 @@ export function ToolsPage() {
             id="converter"
             value={converterId}
             onChange={(e) => {
-              setConverterId(e.target.value)
-              setLoaded(null)
-              setError(undefined)
+              const next = CONVERTERS.find((c) => c.id === e.target.value)
+              if (!next) return
+              setConverterId(next.id)
+              // Yüklü dosya yeni dönüşümle yeniden çevrilir
+              if (loaded) convert(loaded.file, next)
+              else setError(undefined)
             }}
           >
             {CONVERTERS.map((c) => (
@@ -126,8 +150,7 @@ export function ToolsPage() {
         <p className="muted small">
           <strong>Kaynak:</strong> {converter.from}
           <br />
-          <strong>Hedef:</strong> {converter.to}. Hesap kodu, hesap adı ve DBS gider kayıt türü / alt türü boş bırakılır; tutarlar{' '}
-          <em>Alınan mal bedeli</em> sütununa yazılır. Tarihler saatsiz.
+          <strong>Hedef:</strong> {converter.to}. {converter.notes}
         </p>
       </div>
 
@@ -164,14 +187,20 @@ export function ToolsPage() {
                 <strong>{result.period ? periodLabel(result.period) : '—'}</strong>
                 <span>dönem</span>
               </div>
+              {result.skipped > 0 && (
+                <div className="stat-box stat-warn">
+                  <strong>{result.skipped.toLocaleString('tr-TR')}</strong>
+                  <span>fatura alınmadı</span>
+                </div>
+              )}
               <div className="convert-file">
                 <div className="mono small ellipsis" title={loaded?.file.path}>
                   {loaded?.file.fileName}
                 </div>
-                {result.receiver && (
+                {result.client && (
                   <div className="small">
-                    Alıcı: {client ? <strong>{client.name}</strong> : result.receiver.name || '—'}{' '}
-                    <span className="muted">({result.receiver.taxId})</span>
+                    Mükellef: {client ? <strong>{client.name}</strong> : result.client.name || '—'}{' '}
+                    <span className="muted">({result.client.taxId})</span>
                     {!client && <span className="muted"> · mükellef listesinde yok</span>}
                   </div>
                 )}
@@ -241,7 +270,6 @@ export function ToolsPage() {
               {warns.length + infos.length === 0 ? (
                 <p className="muted small">
                   <IconCheck size={13} /> Uyarı yok.
-                  {result.skipped > 0 && ` ${result.skipped} satır tutarı olmadığı için alınmadı.`}
                 </p>
               ) : (
                 <div className="convert-issues">

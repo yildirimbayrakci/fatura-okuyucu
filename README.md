@@ -166,13 +166,21 @@ Documents whose date could not be read have no month; they are listed under **Ta
 ## Tools (Araçlar) — Excel converter
 
 Turns an Excel downloaded from one system into another program's template, on this PC. Pick the file or drop it on the page, check the
-preview, then *Excel olarak kaydet* (default folder `%USERPROFILE%\Aphos\Raporlar`; the source file is never changed).
+preview, then *Excel olarak kaydet* (default folder `%USERPROFILE%\Aphos\Raporlar`; the source file is never changed). If the file is
+a sales list while the expense conversion is selected (or the other way round), the page switches to the right conversion.
 
-- **Gelen fatura listesi → Mal Alış - Gider**: the integrator's incoming e-Fatura list (e.g. "08 mal alış HAM hali") becomes the
+- **İşletme Gider Dönüşümü**: the integrator's incoming e-Fatura list (e.g. "08 mal alış HAM hali") becomes the
   "Mal Alış - Gider" import template (e.g. "07-26 Mal Alış - Gider", suggested name `08-26 Mal Alış - Gider.xlsx`, prefixed with the
   client's name when the buyer VKN is a known client). One row per KDV rate (an invoice with 1 %, 10 % and 20 % becomes three rows with
   the same date / VKN / number / seller), *Belge tarihi* without the time, *Açıklama* = seller name, rows sorted by *Açıklama*. *Hesap
   kodu*, *Hesap adı* and the DBS gider kayıt türü / alt türü are left empty for the accountant; the amount goes to *Alınan mal bedeli*.
+- **İşletme Satışlar Dönüşümü**: the e-Arşiv sales list (e.g. "08 SATIŞLAR HAM") becomes the "SATIŞLAR EARŞİV" template (e.g.
+  "07-26 SATIŞLAR EARŞİV", suggested name `08-26 SATIŞLAR EARŞİV.xlsx`). One row per KDV rate, in the source order, *Belge tarihi*
+  without the time. Cancelled invoices (*Statü* "İptal Edildi") are left out and listed. The buyer's name goes to *Açıklama*, *Adı* and
+  *Soyadı* (two words: one each; three or more: the first two are *Adı*, the rest *Soyadı*). Every row gets hesap kodu 2 / Satış, EAFAT,
+  Normal Satışlar, Mal Satışı / Mal Satışı, işlem türü 1100 and *Nihai tük. satış* EVET; a buyer with a real VKN/TCKN (not 11111111111)
+  gets it in *TCK/VKN* and HAYIR. An *İstisna* invoice at 0 % is treated as an export: hesap kodu 21, *İst./İad. kodu* 301, DBS satış türü
+  "Tam İstisna Kapsamına Giren İşlemler", işlem türü empty, and it is listed for checking.
 - The preview shows totals per rate, compared with the source's *Vergiler Hariç Tutar* / *KDV Toplamı*, and what to check: tevkifat
   (columns left empty), additional taxes such as ÖİV (not carried over), *KDV Diğer* (rate calculated), foreign currency (converted with
   *Kur*), rows whose rate totals don't match, duplicates, rejected / cancelled invoices, rows without amounts (skipped).
@@ -288,7 +296,7 @@ src/core/        pure TypeScript domain logic (shared by app and tests; reusable
   pdfium.ts        thin PDFium wrapper (text, render, embedded images, attachments)
   pdfPipeline.ts   page scanning and page → invoice grouping
   categorize.ts    direction, counterparty, category rules
-  convert.ts       Excel converter (Araçlar): template conversions, e.g. Gelen fatura listesi → Mal Alış - Gider
+  convert.ts       Excel converter (Araçlar): İşletme Gider / İşletme Satışlar template conversions
   report.ts        rows, totals, category / VAT summaries
   exportPayload.ts data handed to the Excel writer
   receipt/         receipt photo pipeline: layout (segmentation), parse (fields + checks), toInvoice, photo

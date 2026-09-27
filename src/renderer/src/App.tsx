@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { clientFolder } from '../../core/archive'
 import { inPeriod, previousMonth, shiftPeriod } from '../../core/dashboard'
-import { CONVERTERS } from '../../core/convert'
+import { CONVERTERS, listKind } from '../../core/convert'
 import { buildExportPayload } from '../../core/exportPayload'
 import { newId } from '../../core/db'
 import { docKind } from '../../core/docTypes'
@@ -735,25 +735,40 @@ export function App() {
         summary.backup = { ...(await api.backupNow()), ms: Math.round(performance.now() - tBackup) }
         summary.backups = (await api.listBackups()).length
         await api.selfTestShot('07-ayarlar')
-        // Araçlar › Excel dönüştürücü: örnek "Gelen Fatura Listesi" varsa sayfaya bırakılır, önizleme okunur, dosya yazılır
-        if (cfg.convertSample) {
+        // Araçlar › Excel dönüştürücü: son örnek (satış listesi) gider dönüşümü seçiliyken sayfaya bırakılır (tür tanınıp satış
+        // dönüşümüne geçilmeli); sonra her örnek türüne göre çevrilip yazılır
+        if (cfg.convertSamples.length) {
           setPage('tools')
           await sleep(300)
-          window.dispatchEvent(new CustomEvent(TOOL_DROP_EVENT, { detail: [cfg.convertSample] }))
+          window.dispatchEvent(new CustomEvent(TOOL_DROP_EVENT, { detail: [cfg.convertSamples[cfg.convertSamples.length - 1]] }))
           const ms = await waitFor('.convert-summary', performance.now())
           await sleep(300)
           await api.selfTestShot('12-excel-donusturucu')
-          const file = await api.openSheet(cfg.convertSample)
-          const res = file && CONVERTERS[0].convert(file.rows)
-          summary.convert = res && {
+          const files: unknown[] = []
+          summary.convert = {
             ms,
+            converter: document.querySelector<HTMLSelectElement>('#converter')?.value,
             previewRows: document.querySelectorAll('.convert-preview tbody tr').length,
             matchesSource: !!document.querySelector('.convert-check'),
-            invoices: res.invoices,
-            rows: res.sheet.rows.length,
-            issues: res.issues.length,
-            totals: res.totals,
-            saved: await api.saveSheet(res.sheet, 'mal-alis-gider.xlsx', cfg.excelPath.replace(/rapor\.xlsx$/, 'mal-alis-gider.xlsx')),
+            files,
+          }
+          for (const path of cfg.convertSamples) {
+            const file = await api.openSheet(path)
+            const kind = file && listKind(file.rows)
+            const conv = CONVERTERS.find((c) => c.kind === kind)
+            const res = file && conv?.convert(file.rows)
+            files.push(
+              res &&
+                conv && {
+                converter: conv.id,
+                invoices: res.invoices,
+                rows: res.sheet.rows.length,
+                skipped: res.skipped,
+                warns: res.issues.filter((i) => i.level === 'warn').length,
+                totals: res.totals,
+                saved: await api.saveSheet(res.sheet, `${conv.id}.xlsx`, cfg.excelPath.replace(/rapor\.xlsx$/, `${conv.id}.xlsx`)),
+              },
+            )
           }
         }
         // Komut paleti (Ctrl+K): mükellef araması

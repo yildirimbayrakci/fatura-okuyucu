@@ -41,10 +41,17 @@ OCR: PaddleOCR PP-OCRv6 small (det + multilingual rec) + ch_ppocr v2 cls, ONNX m
     fallback) · `money.ts` `parseTrWords` (amount in words)
   - `categorize.ts` client assignment (`assignClients`) + direction + category · `report.ts` rows (`buildRows`), summaries
   - `work.ts` per-client status / booking period / closed months · `reports.ts` VAT summary, Ba/Bs, invoice-number gaps
-  - `convert.ts` Excel converter (Araçlar): `SheetCell` / `SheetSpec`, header lookup by folded name (`findHeader`), `CONVERTERS`;
-    the one converter so far, `convertIncomingToDbsPurchase`: integrator "Gelen Fatura Listesi" → "Mal Alış - Gider" (DBS) template
-    (one row per KDV rate, date without time, AÇIKLAMA = seller name, sorted by AÇIKLAMA; Hesap kodu/adı and DBS gider kayıt türü/alt
-    türü left empty, amount in ALINAN MAL BEDELİ; warnings for tevkifat, ek vergi, KDV Diğer, currency, totals, duplicates)
+  - `convert.ts` Excel converter (Araçlar): `SheetCell` / `SheetSpec`, header lookup by folded name (`findHeader`), `CONVERTERS`,
+    `listKind` (purchase vs sales list: which side's VKN is constant; the page switches converter when the file is the other kind).
+    Both read the integrator invoice list with `readInvoiceList` (one line per KDV rate, date without time; warnings for tevkifat,
+    ek vergi, KDV Diğer, currency, totals, duplicates) and fill a `Template` (headers verbatim from the sample, KDV ORANI as a plain number):
+    - *İşletme Gider Dönüşümü* (`convertIsletmeGider`): gelen e-Fatura list → "Mal Alış - Gider"; AÇIKLAMA = seller, sorted by AÇIKLAMA;
+      Hesap kodu/adı and DBS gider kayıt türü/alt türü left empty, amount in ALINAN MAL BEDELİ.
+    - *İşletme Satışlar Dönüşümü* (`convertIsletmeSatis`): e-Arşiv sales list → "SATIŞLAR EARŞİV"; source order; Statü "İptal Edildi"
+      skipped (warned); AÇIKLAMA = buyer, ADI/SOYADI by `splitPersonName` (3+ words: first two = ADI); constants 2 / Satış / EAFAT / EVET /
+      Normal Satışlar / Mal Satışı / 1100; buyer with a real VKN/TCKN (`isPlaceholderId` false) → TCK/VKN + NİHAİ TÜK. SATIŞ HAYIR;
+      İstisna invoice at 0 % = export (owner's rule): HESAP KODU 21, İST./İAD. KODU 301, "Tam İstisna Kapsamına Giren İşlemler",
+      İŞLEM TÜRÜ empty, warned.
   - `clientImport.ts` client list from Excel (`planClientImport`: match by TCKN/VKN, rename + add numbers, create, skip)
   - `archive.ts` Belgeler folder planner (pure): `clientFolder`, `placementFolder`, file names, `planArchive` (store / move / path
     fixes, hard-link folders for two-client documents), `applyArchiveResults`, `releasedFiles`, `relinkGroup`
@@ -205,7 +212,7 @@ flush on close, daily automatic backups + restore in *Ayarlar › Otomatik yedek
 period remembered in `localStorage` `aphos.period` (first run: previous month), `Client.pinned`, Dönem panosu start page, context bar,
 slimmer Belgeler page, "whose document" drawer header, Ctrl+K palette, list keys) · file archive `Aphos\Belgeler` (1c: copy on import,
 fingerprint, auto move/relink, `_Silinenler`), collect old uploads + copy-out (1d: drag rows to Explorer, *Dosyaları kopyala…*),
-`Aphos\Gelen Kutusu` watched folder per client (1e) · *Araçlar › Excel dönüştürücü* (Gelen fatura listesi → Mal Alış - Gider).
+`Aphos\Gelen Kutusu` watched folder per client (1e) · *Araçlar › Excel dönüştürücü* (İşletme Gider Dönüşümü, İşletme Satışlar Dönüşümü).
 
 ## Open items
 
@@ -219,8 +226,8 @@ fingerprint, auto move/relink, `_Silinenler`), collect old uploads + copy-out (1
   support for web-service access and documentation. Waiting for the owner on both.
 - **Waiting for the owner:** 10–20 photos of problem receipts in `yıldoş\Kötü Fişler` → rerun the benchmark, extend the truth file;
   feedback on the invoice (app 1) side.
-- **Excel converter:** only the fixed "Gelen Fatura Listesi → Mal Alış - Gider" conversion so far (samples in `examples/excel template`,
-  different months). Later: user-defined template-to-template mappings. Open: tevkifat columns (only warned, left empty), whether the
+- **Excel converter:** two fixed conversions so far (samples in `examples/excel template/<converter name>/`: raw August list + July
+  target, so different data). Later: user-defined template-to-template mappings. Open: tevkifat columns (only warned, left empty), whether the
   accountant wants 61/71 + DBS gider türü suggested per seller (he chose to leave them empty for now).
 - Ideas not started: e-Fatura registered-user list check, TCMB exchange rates for foreign-currency invoices, text selection in the
   PDF viewer, per-field confidence highlighting in the receipt editor, blur/glare check on the phone page, POS slip as fallback for
