@@ -9,6 +9,12 @@ Everything runs offline on this PC; no server, no paid service, no data leaves t
 - **PDF with QR (karekod)** — decodes the GİB *Karekod Standardı* JSON (seller/buyer VKN-TCKN, type, date, number, ETTN, totals, VAT per rate).
   The parser tolerates the variants seen in the wild: `vkntckn` / `VknTckn`, `malhizmettoplam` / `MalHizmet`, `kdvmatrah(20.00)` / `KdvMatrahi(20)`, broken JSON, extra URL QR codes on the same page, etc.
 - **PDF without QR** (e.g. e-Arşiv printouts from the GİB portal, several invoices in one PDF) — all fields are read from the PDF text layer.
+  Marketplace templates are understood too (n11 / hepsiburada: *Tarih:* label, *Hesaplanan GERÇEK USULDE KATMA DEĞER VERGİSİ(%20)*,
+  *KDV Matrahı (%20)*, order details above the seller block).
+- **Invoice as an image** (JPG/PNG screenshot or photo of an e-Arşiv / e-Fatura) — the QR code is decoded; a dense QR in a low-resolution
+  image is retried on a bicubic-upscaled copy. Names come from the OCR text. Without a readable QR the fields are read from the OCR text
+  (flagged for checking) instead of mistaking the page for a cash-register receipt. QR quirks are corrected: `kdvmatrah` written as 0,
+  `vergidahil` written without VAT. The final-consumer placeholder `11111111111` is noted, not flagged as a check-digit error.
 - **Seller / buyer names, withholding (tevkifat), item descriptions** — taken from the PDF text (not in the QR). No document keeps a
   time of day (dates only). Names can be corrected once per VKN in *Cariler* and are remembered.
 - **XML (UBL-TR)** and **ZIP** files containing PDFs/XMLs. XML is the richest source (line items); if the same invoice arrives as PDF and XML, the XML version wins and user edits are kept.

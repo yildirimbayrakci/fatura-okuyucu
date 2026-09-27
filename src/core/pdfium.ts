@@ -249,3 +249,76 @@ export function prepareForDecode(img: RasterImage, targetMin = 480, pad = 24): R
   }
   return { data: out, width: w, height: h }
 }
+
+/** Keys kübik çekirdeği (a = -0.5): büyütürken kenarları hafifçe keskinleştirir. */
+function cubicWeights(t: number): [number, number, number, number] {
+  const a = -0.5
+  const w = (x: number) => {
+    x = Math.abs(x)
+    if (x <= 1) return (a + 2) * x ** 3 - (a + 3) * x ** 2 + 1
+    if (x < 2) return a * x ** 3 - 5 * a * x ** 2 + 8 * a * x - 4 * a
+    return 0
+  }
+  return [w(1 + t), w(t), w(1 - t), w(2 - t)]
+}
+
+/** Tek eksende kübik örnekleme tablosu: her hedef konum için 4 kaynak indisi ve ağırlığı. */
+function cubicTable(srcLen: number, dstLen: number, factor: number) {
+  const idx = new Int32Array(dstLen * 4)
+  const wts = new Float32Array(dstLen * 4)
+  for (let i = 0; i < dstLen; i++) {
+    const f = (i + 0.5) / factor - 0.5
+    const i0 = Math.floor(f)
+    const ws = cubicWeights(f - i0)
+    for (let k = 0; k < 4; k++) {
+      idx[i * 4 + k] = Math.min(srcLen - 1, Math.max(0, i0 - 1 + k))
+      wts[i * 4 + k] = ws[k]
+    }
+  }
+  return { idx, wts }
+}
+
+/**
+ * Görüntüyü gri tonlamada kübik (yumuşak) büyütür. Düşük çözünürlüklü ekran görüntüsündeki / fotoğraftaki sık karekodda
+ * modüller 2-3 pikselde kalınca JPEG bozulmasıyla çözülemiyor; kübik büyütme çözücünün eşiklemesine yardım ediyor
+ * (en yakın komşu ya da çift doğrusal büyütme çoğu ölçekte işe yaramıyor).
+ */
+export function upscaleSmooth(img: RasterImage, factor: number): RasterImage {
+  const sw = img.width
+  const sh = img.height
+  const w = Math.round(sw * factor)
+  const h = Math.round(sh * factor)
+  const gray = new Float32Array(sw * sh)
+  for (let i = 0, p = 0; i < gray.length; i++, p += 4) gray[i] = 0.299 * img.data[p] + 0.587 * img.data[p + 1] + 0.114 * img.data[p + 2]
+  // Önce yatay, sonra dikey
+  const cx = cubicTable(sw, w, factor)
+  const rows = new Float32Array(w * sh)
+  for (let y = 0; y < sh; y++) {
+    const r = y * sw
+    for (let x = 0; x < w; x++) {
+      const k = x * 4
+      rows[y * w + x] =
+        gray[r + cx.idx[k]] * cx.wts[k] +
+        gray[r + cx.idx[k + 1]] * cx.wts[k + 1] +
+        gray[r + cx.idx[k + 2]] * cx.wts[k + 2] +
+        gray[r + cx.idx[k + 3]] * cx.wts[k + 3]
+    }
+  }
+  const cy = cubicTable(sh, h, factor)
+  const out = new Uint8ClampedArray(w * h * 4)
+  for (let y = 0; y < h; y++) {
+    const k = y * 4
+    const r0 = cy.idx[k] * w
+    const r1 = cy.idx[k + 1] * w
+    const r2 = cy.idx[k + 2] * w
+    const r3 = cy.idx[k + 3] * w
+    const [w0, w1, w2, w3] = [cy.wts[k], cy.wts[k + 1], cy.wts[k + 2], cy.wts[k + 3]]
+    for (let x = 0; x < w; x++) {
+      const v = rows[r0 + x] * w0 + rows[r1 + x] * w1 + rows[r2 + x] * w2 + rows[r3 + x] * w3
+      const d = (y * w + x) * 4
+      out[d] = out[d + 1] = out[d + 2] = v
+      out[d + 3] = 255
+    }
+  }
+  return { data: out, width: w, height: h }
+}

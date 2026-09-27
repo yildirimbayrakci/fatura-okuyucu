@@ -1,14 +1,15 @@
 // Belgenin iş bilgileri: mükellef, durum, kayıt dönemi, kategori, soru. Ayrıntı çekmecesi ve işleme modu kullanır.
 
-import { useMemo, type RefObject } from 'react'
-import { clientIndex } from '../../../core/categorize'
+import { useMemo, useState, type RefObject } from 'react'
+import { clientIndex, setPartyRule, updateClientRules } from '../../../core/categorize'
 import type { Row } from '../../../core/report'
 import { isReceipt } from '../../../core/receipt/toInvoice'
 import type { DocStatus } from '../../../core/types'
 import { docMonth, nextOpenPeriod, STATUS_LABEL, STATUS_ORDER } from '../../../core/work'
 import { monthLabel } from '../format'
-import { IconLock, IconWarn } from '../icons'
+import { IconLock, IconWarn, IconX } from '../icons'
 import { useStore } from '../store'
+import { Button } from './ui'
 import { assignClient, patchRows } from '../workActions'
 
 /** İşleme modundaki kısayol tuşları. */
@@ -23,7 +24,7 @@ export function WorkPanel({
   showKeys?: boolean
   questionRef?: RefObject<HTMLTextAreaElement | null>
 }) {
-  const { db, update } = useStore()
+  const { db, rows, update } = useStore()
   const inv = row.inv
   const ix = useMemo(() => clientIndex(db.settings.clients), [db.settings.clients])
   const client = db.settings.clients.find((c) => c.id === row.clientId)
@@ -34,6 +35,39 @@ export function WorkPanel({
 
   const setStatus = (status: DocStatus) => update((d) => patchRows(d, [row], { status }))
   const categoryValue = row.categorySource === 'manual' ? (row.categoryId ?? '__none') : '__auto'
+
+  // Elle kategori seçilince: "bu mükellefte bu cari hep bu kategori olsun" önerisi (mükellefin cari kuralı).
+  const partyId = row.counterparty.id
+  const [offer, setOffer] = useState<{ rowKey: string; categoryId: string } | null>(null)
+  const offerCategory = offer?.rowKey === row.key && row.categorySource === 'manual' && row.categoryId === offer.categoryId
+    ? db.categories.find((c) => c.id === offer.categoryId)
+    : undefined
+  const offerOthers = useMemo(
+    () =>
+      offerCategory
+        ? rows.filter((r) => r.clientId === row.clientId && r.counterparty.id === partyId && r.key !== row.key && r.categorySource !== 'manual' && r.categoryId !== offerCategory.id).length
+        : 0,
+    [offerCategory, rows, row.clientId, row.key, partyId],
+  )
+  const clientPartyRule = partyId ? client?.categoryRules?.parties?.[partyId] : undefined
+
+  const setCategory = (v: string) => {
+    update((d) => patchRows(d, [row], { categoryId: v === '__auto' ? undefined : v === '__none' ? null : v }))
+    const offerable = row.clientId && partyId && v !== '__auto' && v !== '__none' && clientPartyRule !== v
+    setOffer(offerable ? { rowKey: row.key, categoryId: v } : null)
+  }
+
+  /** Mükellefin cari kuralını yazar; bu belge de elle seçimden kurala döner. */
+  const makePartyRule = (categoryId: string | undefined) => {
+    const clientId = row.clientId
+    if (!clientId || !partyId) return
+    update((d) => {
+      const next = updateClientRules(d, clientId, (r) => setPartyRule(r, partyId, categoryId))
+      return categoryId ? patchRows(next, [row], { categoryId: undefined }) : next
+    })
+    setOffer(null)
+  }
+  const partyName = row.counterparty.name || partyId
 
   return (
     <section className={`work-panel ${locked ? 'is-locked' : ''}`}>
@@ -114,14 +148,7 @@ export function WorkPanel({
 
         <span className="work-label">Kategori</span>
         <div>
-          <select
-            value={categoryValue}
-            disabled={locked}
-            onChange={(e) => {
-              const v = e.target.value
-              update((d) => patchRows(d, [row], { categoryId: v === '__auto' ? undefined : v === '__none' ? null : v }))
-            }}
-          >
+          <select value={categoryValue} disabled={locked} onChange={(e) => setCategory(e.target.value)}>
             <option value="__auto">Otomatik ({row.categorySource === 'manual' ? 'kurala göre' : row.categoryName})</option>
             <option value="__none">Kategorisiz</option>
             {db.categories.map((c) => (
@@ -132,13 +159,40 @@ export function WorkPanel({
           </select>
           <span className="field-hint">
             {row.categorySource === 'party'
-              ? 'cari varsayılanı'
+              ? row.clientRule
+                ? 'bu mükellefin cari kuralı'
+                : 'cari varsayılanı (genel)'
               : row.categorySource === 'keyword'
-                ? `anahtar kelime: “${row.matchedKeyword}”`
+                ? `${row.clientRule ? 'bu mükellefin anahtar kelimesi' : 'anahtar kelime (genel)'}: “${row.matchedKeyword}”`
                 : row.categorySource === 'manual'
                   ? 'elle seçildi'
                   : 'eşleşme yok'}
+            {clientPartyRule && !locked && (
+              <>
+                {row.categorySource === 'manual' && ' · bu mükellefte carinin kuralı var'}
+                {' · '}
+                <button type="button" className="link-btn" onClick={() => makePartyRule(undefined)} title="Bu mükellefte bu cari için yazılmış kural silinir; genel kurallar geçerli olur">
+                  cari kuralını kaldır
+                </button>
+              </>
+            )}
           </span>
+          {offerCategory && (
+            <div className="rule-offer">
+              <span>
+                Bu mükellefte <strong>{partyName}</strong> belgeleri hep <strong>{offerCategory.name}</strong> olsun mu?
+                {offerOthers > 0 && <span className="muted"> ({offerOthers} belge daha bu kategoriye geçer)</span>}
+              </span>
+              <span className="rule-offer-actions">
+                <Button size="sm" variant="primary" onClick={() => makePartyRule(offerCategory.id)}>
+                  Evet, kural yap
+                </Button>
+                <button type="button" className="icon-btn" onClick={() => setOffer(null)} aria-label="Öneriyi kapat" title="Yalnız bu belge">
+                  <IconX size={13} />
+                </button>
+              </span>
+            </div>
+          )}
         </div>
 
         {row.status === 'ask' && (

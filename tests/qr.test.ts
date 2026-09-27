@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { invoiceFromQr } from '../src/core/build'
 import { parseQrPayload } from '../src/core/qr'
 
 describe('parseQrPayload', () => {
@@ -72,5 +73,38 @@ describe('parseQrPayload', () => {
     expect(parseQrPayload('http://online.enerjisa.com/').ok).toBe(false)
     expect(parseQrPayload('5900136395 16-08-2026 0198 OTOGAZLPG 31,360').ok).toBe(false)
     expect(parseQrPayload('{"a":1}').ok).toBe(false)
+  })
+
+  it('0 yazılmış matrah (KDV tutarı dolu) yazılmamış sayılır', () => {
+    const r = parseQrPayload('{"vkntckn":"4540511083","no":"ON02026002484373","kdvmatrah(10)":"0.00","hesaplanankdv(10)":"145.36"}')
+    expect(r.ok && r.data.vat).toEqual([{ rate: 10, base: 1453.6, amount: 145.36, derived: true }])
+  })
+})
+
+describe('invoiceFromQr', () => {
+  const src = { kind: 'photo' as const, file: 'x.jpeg', fileName: 'x.jpeg', importedAt: '2026-09-27T00:00:00Z' }
+  const read = (json: string) => {
+    const r = parseQrPayload(json)
+    if (!r.ok) throw new Error(r.reason)
+    return invoiceFromQr(r.data, json, undefined, undefined, src)
+  }
+  const head = '"vkntckn":"4540511083","avkntckn":"11111111111","tarih":"2026-08-26","no":"ON02026002484373","ettn":"005056a8-1057-1fd1-a8a3-5964559bc8f2"'
+
+  it('matrahı eksik tek oranlı faturada matrah mal/hizmet tutarıdır; 11111111111 nihai tüketicidir', () => {
+    const inv = read(`{${head},"malhizmettoplam":"1453.64","kdvmatrah(10)":"0.00","hesaplanankdv(10)":"145.36","vergidahil":"1599.00","odenecek":"1599.00"}`)
+    expect(inv.vat).toEqual([{ rate: 10, base: 1453.64, amount: 145.36 }])
+    expect(inv.issues.filter((i) => i.level === 'warn')).toEqual([])
+    expect(inv.issues.map((i) => i.msg)).toContain('Alıcı kimlik no yerine 11111111111 yazılmış (nihai tüketici)')
+  })
+
+  it("KDV'siz yazılmış \"vergidahil\" ödenecek tutardan düzeltilir", () => {
+    const inv = read(`{${head},"malhizmettoplam":"2124.17","vergidahil":"2124.17","odenecek":"2549.00","hesaplanankdv(20.00)":"424.83","kdvmatrah(20.00)":"2124.17"}`)
+    expect([inv.taxInclusive, inv.payable]).toEqual([2549, 2549])
+    expect(inv.issues.filter((i) => i.level === 'warn')).toEqual([])
+  })
+
+  it('tevkifatlı faturada vergiler dahil tutara dokunulmaz', () => {
+    const inv = read(`{${head},"tip":"TEVKIFAT","malhizmettoplam":"1000","kdvmatrah(20)":"1000","hesaplanankdv(20)":"200","vergidahil":"1200","odenecek":"1100"}`)
+    expect([inv.taxInclusive, inv.payable, inv.withholding]).toEqual([1200, 1100, 100])
   })
 })

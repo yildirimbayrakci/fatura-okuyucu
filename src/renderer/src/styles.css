@@ -2298,6 +2298,57 @@ button.url-line.active {
   margin-top: 2px;
 }
 
+/* Elle kategori seçilince: mükellefin cari kuralı önerisi */
+.rule-offer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--info-border);
+  border-radius: 6px;
+  background: var(--primary-weak);
+  color: var(--info-text);
+  font-size: 12.5px;
+}
+
+.rule-offer-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.rule-scope {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rule-scope-label {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.rule-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.rule-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.rule-item .ellipsis {
+  min-width: 0;
+  flex: 1;
+}
+
 .work-period {
   display: flex;
   align-items: center;

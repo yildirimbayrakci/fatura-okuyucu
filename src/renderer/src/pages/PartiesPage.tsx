@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react'
+import { setPartyRule, updateClientRules } from '../../../core/categorize'
 import { foldTr } from '../../../core/text'
+import { ClientSwitcher } from '../components/ContextBar'
 import { Badge, PageHeader } from '../components/ui'
 import { money } from '../format'
 import { IconSearch } from '../icons'
@@ -17,15 +19,21 @@ interface PartyRow {
   isClient: boolean
 }
 
-export function PartiesPage({ onShowParty }: { onShowParty: (id: string) => void }) {
+/** Kapsam "all": genel cari varsayılanları; mükellef seçilince o mükellefin carileri ve cari kuralları. */
+export function PartiesPage({ onShowParty, initialScope }: { onShowParty: (id: string, clientId?: string) => void; initialScope: string }) {
   const { db, rows, update } = useStore()
   const [q, setQ] = useState('')
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null)
+  const [scope, setScope] = useState(initialScope)
+  const scopeClient = db.settings.clients.find((c) => c.id === scope)
+  const clientRules = scopeClient?.categoryRules?.parties
+  const categoryName = useMemo(() => new Map(db.categories.map((c) => [c.id, c.name])), [db.categories])
 
   const parties = useMemo(() => {
     const m = new Map<string, PartyRow>()
     const clientIds = new Set(db.settings.clients.flatMap((c) => c.taxIds))
     for (const r of rows) {
+      if (scopeClient && r.clientId !== scopeClient.id) continue
       const cp = r.counterparty
       if (!cp.id) continue
       const e =
@@ -55,7 +63,7 @@ export function PartiesPage({ onShowParty }: { onShowParty: (id: string) => void
     return [...m.values()]
       .filter((p) => !f || foldTr(`${p.name ?? ''} ${p.id}`).includes(f))
       .sort((a, b) => b.inTotal + b.outTotal - (a.inTotal + a.outTotal))
-  }, [rows, db.settings, q])
+  }, [rows, db.settings, q, scopeClient])
 
   const setParty = (id: string, patch: { name?: string; categoryId?: string | null }) =>
     update((d) => ({
@@ -63,11 +71,24 @@ export function PartiesPage({ onShowParty }: { onShowParty: (id: string) => void
       settings: { ...d.settings, parties: { ...d.settings.parties, [id]: { ...d.settings.parties[id], ...patch } } },
     }))
 
+  const setClientRule = (partyId: string, categoryId: string | undefined) =>
+    scopeClient && update((d) => updateClientRules(d, scopeClient.id, (r) => setPartyRule(r, partyId, categoryId)))
+
   return (
     <div className="page">
       <PageHeader
         title="Cariler"
-        subtitle="Faturalardaki karşı taraflar. Unvanı düzeltebilir, cariye varsayılan kategori atayabilirsiniz (o carinin tüm faturalarına uygulanır)."
+        subtitle={
+          scopeClient
+            ? `${scopeClient.name} belgelerindeki karşı taraflar. Bu mükellefe özel cari kuralı, genel varsayılandan ve anahtar kelimelerden önce gelir.`
+            : 'Belgelerdeki karşı taraflar. Unvanı düzeltebilir, cariye varsayılan kategori atayabilirsiniz (tüm mükelleflerde o carinin belgelerine uygulanır; mükellefe özel kural önce gelir).'
+        }
+        actions={
+          <span className="rule-scope">
+            <span className="rule-scope-label">Kurallar:</span>
+            <ClientSwitcher client={scopeClient ? scopeClient.id : 'all'} allLabel="Genel (tüm mükellefler)" onChange={setScope} />
+          </span>
+        }
       />
       <div className="filters">
         <div className="search">
@@ -86,14 +107,14 @@ export function PartiesPage({ onShowParty }: { onShowParty: (id: string) => void
               <th className="num">Alış toplamı</th>
               <th className="num">Satış</th>
               <th className="num">Satış toplamı</th>
-              <th>Varsayılan kategori</th>
+              <th>{scopeClient ? 'Bu mükellefte kategori' : 'Varsayılan kategori (genel)'}</th>
             </tr>
           </thead>
           <tbody>
             {parties.map((p) => (
               <tr key={p.id}>
                 <td className="mono">
-                  <button type="button" className="link-btn mono" onClick={() => onShowParty(p.id)} title="Faturalarını göster">
+                  <button type="button" className="link-btn mono" onClick={() => onShowParty(p.id, scopeClient?.id)} title="Belgelerini göster">
                     {p.id}
                   </button>
                   {p.isClient && <Badge tone="good">Mükellef</Badge>}
@@ -125,14 +146,27 @@ export function PartiesPage({ onShowParty }: { onShowParty: (id: string) => void
                 <td className="num">{p.outCount || ''}</td>
                 <td className="num">{p.outCount ? money(p.outTotal) : ''}</td>
                 <td>
-                  <select value={p.categoryId ?? ''} onChange={(e) => setParty(p.id, { categoryId: e.target.value || undefined })}>
-                    <option value="">— (anahtar kelimeye göre)</option>
-                    {db.categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
+                  {scopeClient ? (
+                    <select value={clientRules?.[p.id] ?? ''} onChange={(e) => setClientRule(p.id, e.target.value || undefined)}>
+                      <option value="">
+                        — genel kurala göre ({(p.categoryId && categoryName.get(p.categoryId)) || 'anahtar kelime'})
                       </option>
-                    ))}
-                  </select>
+                      {db.categories.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <select value={p.categoryId ?? ''} onChange={(e) => setParty(p.id, { categoryId: e.target.value || undefined })}>
+                      <option value="">— (anahtar kelimeye göre)</option>
+                      {db.categories.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </td>
               </tr>
             ))}

@@ -709,6 +709,43 @@ export function App() {
             summary.inbox = { dropped, gone, ms: Math.round(performance.now() - t) }
           }
         }
+        // Mükellefe özel kategori kuralı: çekmecede kategori elle seçilir, öneriden "Evet, kural yap" ile mükellefin cari kuralı olur.
+        // Mükellef seçili kalır: Kategoriler / Cariler ekran görüntüleri o mükellefin kurallarını gösterir.
+        {
+          const s = storeRef.current
+          const row = s.rows.find((r) => r.clientId && r.counterparty.id && !r.locked && r.direction === 'in' && r.categorySource !== 'manual')
+          const target = row && s.getDb().categories.find((c) => c.id !== row.categoryId && c.direction !== 'out')
+          if (row?.clientId && target) {
+            setFilters({ ...DEFAULT_FILTERS, client: row.clientId })
+            setPage('invoices')
+            setSelectedKey(row.key)
+            await sleep(1200)
+            clickTab('Bilgiler')
+            await sleep(300)
+            const sel = [...document.querySelectorAll<HTMLSelectElement>('.drawer .work-panel select')].find((x) =>
+              [...x.options].some((o) => o.value === '__auto'),
+            )
+            if (sel) {
+              Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set?.call(sel, target.id)
+              sel.dispatchEvent(new Event('change', { bubbles: true }))
+            }
+            await sleep(500)
+            const offer = document.querySelector('.rule-offer')?.textContent?.replace(/\s+/g, ' ').trim()
+            await api.selfTestShot('05a-kategori-kurali')
+            document.querySelector<HTMLButtonElement>('.rule-offer .btn-primary')?.click()
+            await sleep(500)
+            const after = findRow(storeRef.current.rows, row.key)
+            summary.clientRule = {
+              offer,
+              saved: storeRef.current.getDb().settings.clients.find((c) => c.id === row.clientId)?.categoryRules?.parties?.[row.counterparty.id] === target.id,
+              source: after?.categorySource,
+              clientRule: after?.clientRule,
+              category: after?.categoryId === target.id,
+              hints: [...document.querySelectorAll('.drawer .work-panel .field-hint')].map((e) => e.textContent),
+            }
+            setSelectedKey(null)
+          }
+        }
         setPage('categories')
         await sleep(500)
         await api.selfTestShot('05-kategoriler')
@@ -918,8 +955,15 @@ export function App() {
         {page === 'reports' && <ReportsPage filters={filters} setFilters={setFilters} onShowList={openList} />}
         {page === 'tools' && <ToolsPage />}
         {page === 'clients' && <ClientsPage onShowClient={(id) => pickClient(id)} />}
-        {page === 'categories' && <CategoriesPage onShowInvoices={(categoryId) => openList({ category: categoryId, period: 'all' })} />}
-        {page === 'parties' && <PartiesPage onShowParty={(id) => openList({ search: id, period: 'all' })} />}
+        {page === 'categories' && (
+          <CategoriesPage
+            initialScope={filters.client}
+            onShowInvoices={(categoryId, client) => openList({ category: categoryId, period: 'all', ...(client ? { client } : {}) })}
+          />
+        )}
+        {page === 'parties' && (
+          <PartiesPage initialScope={filters.client} onShowParty={(id, client) => openList({ search: id, period: 'all', ...(client ? { client } : {}) })} />
+        )}
         {page === 'settings' && <SettingsPage />}
       </main>
 

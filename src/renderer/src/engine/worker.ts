@@ -7,9 +7,10 @@ import JSZip from 'jszip'
 import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader'
 import zxingWasmUrl from 'zxing-wasm/reader/zxing_reader.wasm?url'
 import { invoiceFromUbl } from '../../../core/build'
-import { PdfDocument } from '../../../core/pdfium'
+import { PdfDocument, type RasterImage } from '../../../core/pdfium'
 import { readPdf, type PdfEngine } from '../../../core/pdfPipeline'
-import { invoicesFromPhoto, type PhotoCode } from '../../../core/receipt/photo'
+import { looksLikeEInvoice } from '../../../core/receipt/docLines'
+import { invoicesFromPhoto, readPhotoCodes, type PhotoCode } from '../../../core/receipt/photo'
 import { invoicesFromSmmXml, isSmmXml } from '../../../core/smm'
 import { isVehicleContract } from '../../../core/vehicle'
 import { decodeXml } from '../../../core/text'
@@ -109,16 +110,9 @@ async function processOne(
   return { invoices: [], problems: [prefix + 'Desteklenmeyen dosya türü'] }
 }
 
-/** Fotoğraftaki karekodlar (konumlarıyla). EXIF yönü tarayıcı tarafından uygulanır (OCR ile aynı koordinatlar). */
-async function photoCodes(bytes: Uint8Array): Promise<PhotoCode[]> {
-  await getEngine()
-  const bmp = await createImageBitmap(new Blob([bytes as Uint8Array<ArrayBuffer>]))
-  const canvas = new OffscreenCanvas(bmp.width, bmp.height)
-  const ctx = canvas.getContext('2d')!
-  ctx.drawImage(bmp, 0, 0)
-  bmp.close()
-  const img = ctx.getImageData(0, 0, canvas.width, canvas.height)
-  const results = await readBarcodes(img, { formats: ['QRCode'], tryHarder: true, maxNumberOfSymbols: 12 })
+async function readCodes(img: RasterImage): Promise<PhotoCode[]> {
+  const data = new ImageData(img.data as Uint8ClampedArray<ArrayBuffer>, img.width, img.height)
+  const results = await readBarcodes(data, { formats: ['QRCode'], tryHarder: true, maxNumberOfSymbols: 12 })
   return results
     .filter((r) => r.isValid)
     .map((r) => {
@@ -129,6 +123,21 @@ async function photoCodes(bytes: Uint8Array): Promise<PhotoCode[]> {
         y: (p.topLeft.y + p.topRight.y + p.bottomLeft.y + p.bottomRight.y) / 4,
       }
     })
+}
+
+/**
+ * Fotoğraftaki karekodlar (konumlarıyla). EXIF yönü tarayıcı tarafından uygulanır (OCR ile aynı koordinatlar).
+ * eInvoice: e-Arşiv / e-Fatura görünüyorsa karekod çıkmadığında büyütülerek yeniden denenir.
+ */
+async function photoCodes(bytes: Uint8Array, eInvoice: boolean): Promise<PhotoCode[]> {
+  await getEngine()
+  const bmp = await createImageBitmap(new Blob([bytes as Uint8Array<ArrayBuffer>]))
+  const canvas = new OffscreenCanvas(bmp.width, bmp.height)
+  const ctx = canvas.getContext('2d')!
+  ctx.drawImage(bmp, 0, 0)
+  bmp.close()
+  const img = ctx.getImageData(0, 0, canvas.width, canvas.height)
+  return readPhotoCodes({ data: img.data, width: img.width, height: img.height }, readCodes, eInvoice)
 }
 
 // Görüntüleyicide açık belgeler (sayfalar kaydırıldıkça yeniden açmadan çizilir). En fazla birkaç belge açık tutulur.
@@ -210,7 +219,7 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
       // Araç satış sözleşmesinde karekod yok: büyük fotoğrafta boşuna aranmasın
       if (!isVehicleContract(msg.ocr.lines)) {
         try {
-          codes = await photoCodes(msg.bytes)
+          codes = await photoCodes(msg.bytes, looksLikeEInvoice(msg.ocr.lines))
         } catch {
           // Tarayıcının çözemediği biçim (ör. HEIC): karekodsuz devam
         }

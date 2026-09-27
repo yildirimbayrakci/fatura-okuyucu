@@ -1,6 +1,7 @@
 // Veritabanı varsayılanları, birleştirme (mükerrer kontrolü) ve sürüm uyumu.
 
 import { mergeInvoices } from './build'
+import { cleanRules } from './categorize'
 import { normalizePortals } from './portals'
 import { RECEIPT_SCENARIO } from './receipt/toInvoice'
 import type { Category, Client, Db, Invoice, Settings } from './types'
@@ -59,18 +60,21 @@ export function emptyDb(): Db {
 type LegacyInvoice = Invoice & { companyId?: string }
 type LegacySettings = { companies?: { id: string; name?: string }[]; clients?: Client[] }
 
-function normalizeClients(raw: unknown): Client[] {
+/** isCategory: mükellef kurallarında yalnız var olan kategoriler kalır. */
+function normalizeClients(raw: unknown, isCategory: (id: string) => boolean): Client[] {
   if (!Array.isArray(raw)) return []
   return raw
     .filter((c): c is Client => !!c && typeof c === 'object' && typeof (c as Client).id === 'string')
-    .map(({ portals, pinned, ...c }) => {
+    .map(({ portals, pinned, categoryRules, ...c }) => {
       const p = normalizePortals(portals)
+      const rules = cleanRules(categoryRules, isCategory)
       return {
         ...c,
         name: c.name || c.id,
         taxIds: Array.isArray(c.taxIds) ? c.taxIds.filter((t) => typeof t === 'string') : [],
         ...(p ? { portals: p } : {}),
         ...(pinned === true ? { pinned: true } : {}),
+        ...(rules ? { categoryRules: rules } : {}),
       }
     })
 }
@@ -102,7 +106,9 @@ export function normalizeDb(raw: unknown): Db {
   let invoices: LegacyInvoice[] = Array.isArray(r.invoices)
     ? r.invoices.map((i) => dropTimeAndZ({ ...i, issues: i.issues ?? [], vat: i.vat ?? [] }))
     : []
-  let clients = normalizeClients(r.settings?.clients)
+  const categories = Array.isArray(r.categories) ? r.categories : base.categories
+  const categoryIds = new Set(categories.map((c) => c.id))
+  let clients = normalizeClients(r.settings?.clients, (id) => categoryIds.has(id))
 
   // 0.3 ve öncesi: "Firmalarım" (kendi VKN/TCKN'ler) -> mükellefler. Fişler eskiden ilk firmaya sayılırdı.
   const legacy = r.settings?.companies
@@ -118,7 +124,7 @@ export function normalizeDb(raw: unknown): Db {
   return {
     version: 1,
     invoices,
-    categories: Array.isArray(r.categories) ? r.categories : base.categories,
+    categories,
     settings: {
       clients,
       parties: r.settings?.parties && typeof r.settings.parties === 'object' ? r.settings.parties : {},

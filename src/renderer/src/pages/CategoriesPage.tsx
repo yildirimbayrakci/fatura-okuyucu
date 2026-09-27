@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react'
-import { findKeywordMatch, matchTexts, parseKeywords } from '../../../core/categorize'
+import { cleanRules, findKeywordMatch, matchTexts, parseKeywords, setKeywordRule, setPartyRule, updateClientRules, withClientRules } from '../../../core/categorize'
 import { CATEGORY_COLORS, newId } from '../../../core/db'
 import { totalsOf } from '../../../core/report'
 import type { Category, CategoryDirection } from '../../../core/types'
+import { ClientSwitcher } from '../components/ContextBar'
 import { Badge, Button, CategoryPill, Field, PageHeader, Segmented } from '../components/ui'
 import { money } from '../format'
 import { IconDown, IconPlus, IconTrash, IconUp } from '../icons'
@@ -10,20 +11,37 @@ import { useStore } from '../store'
 
 const DIR_LABEL: Record<CategoryDirection, string> = { in: 'Alış', out: 'Satış', both: 'Her ikisi' }
 
-export function CategoriesPage({ onShowInvoices }: { onShowInvoices: (categoryId: string) => void }) {
+/**
+ * Kategoriler tüm mükelleflerde ortaktır. Kurallar (anahtar kelime, cari varsayılanı) "Genel" ya da bir mükellefe özel
+ * yazılır; mükellefin kuralları genel kurallardan önce uygulanır.
+ */
+export function CategoriesPage({
+  onShowInvoices,
+  initialScope,
+}: {
+  onShowInvoices: (categoryId: string, clientId?: string) => void
+  /** Açılışta gösterilen kurallar: mükellef id ya da "all" (genel) */
+  initialScope: string
+}) {
   const { db, rows, update } = useStore()
   const [selectedId, setSelectedId] = useState<string | null>(db.categories[0]?.id ?? null)
   const selected = db.categories.find((c) => c.id === selectedId)
-  const [kwDraft, setKwDraft] = useState<{ id: string; text: string } | null>(null)
+  const [scope, setScope] = useState(initialScope)
+  const scopeClient = db.settings.clients.find((c) => c.id === scope)
+  const clientKeywords = scopeClient?.categoryRules?.keywords
+  /** Anahtar kelime taslağı: kategori + kapsam (genel ya da mükellef) başına. */
+  const [kwDraft, setKwDraft] = useState<{ id: string; scope: string; text: string } | null>(null)
+
+  const scopedRows = useMemo(() => (scopeClient ? rows.filter((r) => r.clientId === scopeClient.id) : rows), [rows, scopeClient])
 
   const stats = useMemo(() => {
     const m = new Map<string, { count: number; total: number }>()
     for (const c of db.categories) {
-      const t = totalsOf(rows.filter((r) => r.categoryId === c.id))
+      const t = totalsOf(scopedRows.filter((r) => r.categoryId === c.id))
       m.set(c.id, { count: t.count, total: t.taxInclusive })
     }
     return m
-  }, [rows, db.categories])
+  }, [scopedRows, db.categories])
 
   const patch = (id: string, p: Partial<Category>) =>
     update((d) => ({ ...d, categories: d.categories.map((c) => (c.id === id ? { ...c, ...p } : c)) }))
@@ -41,8 +59,9 @@ export function CategoriesPage({ onShowInvoices }: { onShowInvoices: (categoryId
   }
 
   const remove = (c: Category) => {
-    const used = stats.get(c.id)?.count ?? 0
-    if (!confirm(`"${c.name}" kategorisi silinsin mi?${used ? ` ${used} fatura kategorisiz kalacak veya başka kurala düşecek.` : ''}`)) return
+    const used = totalsOf(rows.filter((r) => r.categoryId === c.id)).count
+    if (!confirm(`"${c.name}" kategorisi silinsin mi? (tüm mükelleflerden)${used ? ` ${used} belge kategorisiz kalacak veya başka kurala düşecek.` : ''}`)) return
+    const other = (id: string) => id !== c.id
     update((d) => ({
       ...d,
       categories: d.categories.filter((x) => x.id !== c.id),
@@ -57,6 +76,12 @@ export function CategoriesPage({ onShowInvoices }: { onShowInvoices: (categoryId
         parties: Object.fromEntries(
           Object.entries(d.settings.parties).map(([k, v]) => [k, v.categoryId === c.id ? { ...v, categoryId: undefined } : v]),
         ),
+        // Mükelleflerin bu kategoriye giden kuralları da silinir
+        clients: d.settings.clients.map((cl) => {
+          const r = cl.categoryRules
+          const uses = r && (Object.values(r.parties ?? {}).includes(c.id) || !!r.keywords?.[c.id])
+          return uses ? withClientRules(cl, cleanRules(r, other)) : cl
+        }),
       },
     }))
     setSelectedId(null)
@@ -72,17 +97,23 @@ export function CategoriesPage({ onShowInvoices }: { onShowInvoices: (categoryId
       return { ...d, categories: list }
     })
 
-  // Seçili kategorinin anahtar kelimeleri taslakta iken canlı önizleme.
-  const draftKeywords = selected && kwDraft?.id === selected.id ? parseKeywords(kwDraft.text) : selected?.keywords
+  // Kapsamdaki (genel ya da mükellefin) anahtar kelimeler; taslakta iken canlı önizleme.
+  const savedKeywords = selected ? (scopeClient ? (clientKeywords?.[selected.id] ?? []) : selected.keywords) : undefined
+  const draftFor = selected && kwDraft?.id === selected.id && kwDraft.scope === scope ? kwDraft : null
+  const draftKeywords = draftFor ? parseKeywords(draftFor.text) : savedKeywords
+  const saveKeywords = (categoryId: string, keywords: string[]) => {
+    if (scopeClient) update((d) => updateClientRules(d, scopeClient.id, (r) => setKeywordRule(r, categoryId, keywords)))
+    else patch(categoryId, { keywords })
+  }
   const preview = useMemo(() => {
     if (!selected || !draftKeywords) return []
     const tmp: Category = { ...selected, keywords: draftKeywords }
-    return rows.filter((r) => findKeywordMatch(matchTexts(r.inv, r.counterparty), [tmp], r.direction))
-  }, [rows, selected, draftKeywords])
+    return scopedRows.filter((r) => findKeywordMatch(matchTexts(r.inv, r.counterparty), [tmp], r.direction))
+  }, [scopedRows, selected, draftKeywords])
 
   const uncategorized = useMemo(() => {
     const m = new Map<string, { id: string; name?: string; count: number; total: number; dir: string }>()
-    for (const r of rows) {
+    for (const r of scopedRows) {
       if (r.categoryId !== null || /IADE/.test(r.inv.type ?? '')) continue
       const k = r.counterparty.id
       const e = m.get(k) ?? { id: k, name: r.counterparty.name, count: 0, total: 0, dir: r.direction }
@@ -91,9 +122,10 @@ export function CategoriesPage({ onShowInvoices }: { onShowInvoices: (categoryId
       m.set(k, e)
     }
     return [...m.values()].sort((a, b) => b.total - a.total)
-  }, [rows])
+  }, [scopedRows])
 
-  const assignParty = (partyId: string, categoryId: string) =>
+  const assignParty = (partyId: string, categoryId: string) => {
+    if (scopeClient) return update((d) => updateClientRules(d, scopeClient.id, (r) => setPartyRule(r, partyId, categoryId || undefined)))
     update((d) => ({
       ...d,
       settings: {
@@ -101,16 +133,30 @@ export function CategoriesPage({ onShowInvoices }: { onShowInvoices: (categoryId
         parties: { ...d.settings.parties, [partyId]: { ...d.settings.parties[partyId], categoryId: categoryId || undefined } },
       },
     }))
+  }
 
   return (
     <div className="page">
       <PageHeader
         title="Kategoriler"
-        subtitle="Faturalar; elle seçim → cari varsayılanı → anahtar kelime sırasıyla kategorilenir. Listede üstteki kategori önceliklidir."
+        subtitle="Kategoriler tüm mükelleflerde ortaktır; kurallar genel ya da mükellefe özel yazılır. Belge; elle seçim → mükellefin cari kuralı → mükellefin anahtar kelimesi → genel cari varsayılanı → genel anahtar kelime sırasıyla kategorilenir. Listede üstteki kategori önceliklidir."
         actions={
-          <Button variant="primary" icon={<IconPlus />} onClick={add}>
-            Yeni kategori
-          </Button>
+          <>
+            <span className="rule-scope">
+              <span className="rule-scope-label">Kurallar:</span>
+              <ClientSwitcher
+                client={scopeClient ? scopeClient.id : 'all'}
+                allLabel="Genel (tüm mükellefler)"
+                onChange={(id) => {
+                  setScope(id)
+                  setKwDraft(null)
+                }}
+              />
+            </span>
+            <Button variant="primary" icon={<IconPlus />} onClick={add}>
+              Yeni kategori
+            </Button>
+          </>
         }
       />
       <div className="split">
@@ -127,9 +173,14 @@ export function CategoriesPage({ onShowInvoices }: { onShowInvoices: (categoryId
               <div className="list-item-main">
                 <CategoryPill name={c.name} color={c.color} />
                 <Badge>{DIR_LABEL[c.direction]}</Badge>
+                {!!clientKeywords?.[c.id]?.length && (
+                  <Badge tone="in" title="Bu mükellefe özel anahtar kelime">
+                    {clientKeywords[c.id].length} özel kelime
+                  </Badge>
+                )}
               </div>
               <div className="list-item-meta">
-                <span>{stats.get(c.id)?.count ?? 0} fatura</span>
+                <span>{stats.get(c.id)?.count ?? 0} belge</span>
                 <span>{money(stats.get(c.id)?.total ?? 0)}</span>
                 <span className="order-btns" onClick={(e) => e.stopPropagation()}>
                   <button type="button" className="icon-btn" disabled={i === 0} onClick={() => move(c.id, -1)} aria-label="Yukarı">
@@ -154,11 +205,12 @@ export function CategoriesPage({ onShowInvoices }: { onShowInvoices: (categoryId
         <div className="panel editor-panel">
           {selected ? (
             <>
+              {scopeClient && <p className="muted small">Ad, yön ve renk tüm mükelleflerde ortaktır.</p>}
               <div className="editor-grid">
                 <Field label="Kategori adı">
                   <input value={selected.name} onChange={(e) => patch(selected.id, { name: e.target.value })} />
                 </Field>
-                <Field label="Geçerli olduğu faturalar">
+                <Field label="Geçerli olduğu belgeler">
                   <Segmented
                     value={selected.direction}
                     onChange={(direction) => patch(selected.id, { direction })}
@@ -185,26 +237,36 @@ export function CategoriesPage({ onShowInvoices }: { onShowInvoices: (categoryId
                 </Field>
               </div>
               <Field
-                label="Anahtar kelimeler"
-                hint="Virgülle veya satır satır ayırın. Karşı taraf unvanında, kalem açıklamalarında ve notta aranır; büyük/küçük harf ve Türkçe karakter farkı gözetilmez (ör. “nakliye” = “NAKLİYE”)."
+                label={scopeClient ? `Anahtar kelimeler — yalnız ${scopeClient.name}` : 'Anahtar kelimeler — genel (tüm mükellefler)'}
+                hint={
+                  scopeClient ? (
+                    <>
+                      Bu mükellefte genel kurallardan önce denenir; aynı kelime genelde başka kategoriye gidiyorsa bu mükellefte buraya gelir.
+                      Genel kelimeler (bu mükellefte de geçerli): {selected.keywords.length ? selected.keywords.join(', ') : '—'}
+                    </>
+                  ) : (
+                    'Virgülle veya satır satır ayırın. Karşı taraf unvanında, kalem açıklamalarında ve notta aranır; büyük/küçük harf ve Türkçe karakter farkı gözetilmez (ör. “nakliye” = “NAKLİYE”).'
+                  )
+                }
               >
                 <textarea
                   rows={4}
-                  value={kwDraft?.id === selected.id ? kwDraft.text : selected.keywords.join(', ')}
-                  onChange={(e) => setKwDraft({ id: selected.id, text: e.target.value })}
+                  value={draftFor ? draftFor.text : (savedKeywords ?? []).join(', ')}
+                  placeholder={scopeClient ? 'Bu mükellefe özel kelimeler (virgülle ayırın)' : undefined}
+                  onChange={(e) => setKwDraft({ id: selected.id, scope, text: e.target.value })}
                   onBlur={() => {
-                    if (kwDraft?.id === selected.id) patch(selected.id, { keywords: parseKeywords(kwDraft.text) })
+                    if (draftFor) saveKeywords(selected.id, parseKeywords(draftFor.text))
                     setKwDraft(null)
                   }}
                 />
               </Field>
               <div className="preview-head">
                 <span>
-                  Bu anahtar kelimelerle eşleşen: <strong>{preview.length}</strong> fatura
+                  Bu anahtar kelimelerle eşleşen: <strong>{preview.length}</strong> belge{scopeClient && ' (bu mükellefte)'}
                 </span>
                 <div className="btn-row">
-                  <Button size="sm" onClick={() => onShowInvoices(selected.id)}>
-                    Bu kategorideki faturaları göster
+                  <Button size="sm" onClick={() => onShowInvoices(selected.id, scopeClient?.id)}>
+                    Bu kategorideki belgeleri göster
                   </Button>
                   <Button size="sm" variant="danger" icon={<IconTrash size={14} />} onClick={() => remove(selected)}>
                     Sil
@@ -215,7 +277,7 @@ export function CategoriesPage({ onShowInvoices }: { onShowInvoices: (categoryId
                 {preview.slice(0, 12).map((r) => {
                   const assigned = r.categoryId === selected.id
                   return (
-                    <div key={r.inv.key} className="match-row">
+                    <div key={r.key} className="match-row">
                       <span className="ellipsis">{r.counterparty.name ?? r.counterparty.id}</span>
                       <span className="muted ellipsis small">{r.inv.itemsText}</span>
                       <span className="num">{money(r.inv.taxInclusive)}</span>
@@ -227,7 +289,7 @@ export function CategoriesPage({ onShowInvoices }: { onShowInvoices: (categoryId
                     </div>
                   )
                 })}
-                {preview.length > 12 && <div className="muted small">… ve {preview.length - 12} fatura daha</div>}
+                {preview.length > 12 && <div className="muted small">… ve {preview.length - 12} belge daha</div>}
               </div>
             </>
           ) : (
@@ -238,7 +300,8 @@ export function CategoriesPage({ onShowInvoices }: { onShowInvoices: (categoryId
 
       <div className="panel">
         <h3 className="panel-title">
-          Kategorisiz faturalar — cari bazında hızlı atama <span className="muted">({uncategorized.length} cari)</span>
+          Kategorisiz belgeler — cari bazında hızlı atama{scopeClient && ` (yalnız ${scopeClient.name})`}{' '}
+          <span className="muted">({uncategorized.length} cari)</span>
         </h3>
         {uncategorized.length ? (
           <table className="grid compact">
@@ -246,9 +309,9 @@ export function CategoriesPage({ onShowInvoices }: { onShowInvoices: (categoryId
               <tr>
                 <th>Karşı taraf</th>
                 <th>VKN/TCKN</th>
-                <th className="num">Fatura</th>
+                <th className="num">Belge</th>
                 <th className="num">Toplam</th>
-                <th>Varsayılan kategori ata</th>
+                <th>{scopeClient ? 'Bu mükellefte kategori ata' : 'Varsayılan kategori ata (genel)'}</th>
               </tr>
             </thead>
             <tbody>
@@ -259,7 +322,7 @@ export function CategoriesPage({ onShowInvoices }: { onShowInvoices: (categoryId
                   <td className="num">{u.count}</td>
                   <td className="num">{money(u.total)}</td>
                   <td>
-                    <select value="" onChange={(e) => assignParty(u.id, e.target.value)}>
+                    <select value="" disabled={!!scopeClient && !u.id} onChange={(e) => assignParty(u.id, e.target.value)}>
                       <option value="">Seçin…</option>
                       {db.categories.map((c) => (
                         <option key={c.id} value={c.id}>
@@ -273,7 +336,7 @@ export function CategoriesPage({ onShowInvoices }: { onShowInvoices: (categoryId
             </tbody>
           </table>
         ) : (
-          <p className="muted">Tüm faturalar bir kategoriye atanmış.</p>
+          <p className="muted">Tüm belgeler bir kategoriye atanmış.</p>
         )}
       </div>
     </div>

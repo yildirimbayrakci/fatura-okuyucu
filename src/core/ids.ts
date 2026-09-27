@@ -29,6 +29,11 @@ export function idKind(id: string): IdKind | undefined {
   return undefined
 }
 
+/** Nihai tüketici / yabancı alıcı yer tutucusu (11111111111, 2222222222): tek rakamın tekrarı. */
+export function isPlaceholderId(id: string): boolean {
+  return !id || /^(\d)\1+$/.test(id)
+}
+
 export function isValidTaxId(id: string): boolean {
   return id.length === 10 ? isValidVkn(id) : isValidTckn(id)
 }

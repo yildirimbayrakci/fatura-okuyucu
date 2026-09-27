@@ -7,6 +7,7 @@ import { createContext, useCallback, useContext, useRef, useState, type ReactNod
 import { mergeIntoDb, type MergeStats } from '../../core/db'
 import { addBatch, type BatchOrigin, type ImportBatch } from '../../core/importBatch'
 import { parseReceiptsFromOcr } from '../../core/receipt'
+import { looksLikeEInvoice } from '../../core/receipt/docLines'
 import { regionsToRefine } from '../../core/receipt/refine'
 import type { Invoice } from '../../core/types'
 import { isVehicleContract, stampRegion } from '../../core/vehicle'
@@ -117,7 +118,10 @@ export function ImporterProvider({ children }: { children: ReactNode }) {
               r = await processPhoto(path, fileName, await api.readFile(path), ocr, undefined, stamp)
             } else {
               // İkinci okuma (Ayarlar › Fiş okuma): zor okunan fişler tam çözünürlükten büyük boyutta yeniden okunur.
-              const regions = regionsToRefine(parseReceiptsFromOcr(ocr.lines), getDb().settings.receiptOcr ?? 'fast')
+              // Fotoğrafı çekilmiş e-Arşiv / e-Fatura fiş değildir (karekodundan ya da yazılarından okunur).
+              const regions = looksLikeEInvoice(ocr.lines)
+                ? []
+                : regionsToRefine(parseReceiptsFromOcr(ocr.lines), getDb().settings.receiptOcr ?? 'fast')
               let refine
               reread = regions.length
               if (regions.length) {

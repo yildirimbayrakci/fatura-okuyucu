@@ -177,6 +177,19 @@ export interface Client {
   portals?: PortalAccount[]
   /** Kenar çubuğunda en üstte (sabitlenmiş). */
   pinned?: boolean
+  /** Bu mükellefe özel kategori kuralları; genel kurallardan önce uygulanır. */
+  categoryRules?: ClientCategoryRules
+}
+
+/**
+ * Mükellefe özel kategori kuralları. Kategoriler ortaktır; yalnız hangi belgenin hangi kategoriye düşeceği mükellefe göre değişir.
+ * Öncelik: elle seçim > mükellefin cari kuralı > mükellefin anahtar kelimesi > genel cari varsayılanı > genel anahtar kelime.
+ */
+export interface ClientCategoryRules {
+  /** Cari VKN/TCKN -> kategori id */
+  parties?: Record<string, string>
+  /** Kategori id -> bu mükellefte o kategoriye götüren anahtar kelimeler */
+  keywords?: Record<string, string[]>
 }
 
 /** kolaysoft: Kolaysoft altyapılı portallar (Mikrokom, Kolaysoft, İsteksoft, SmartDönüşüm, Uni-dox…). */
@@ -193,7 +206,7 @@ export interface PortalAccount {
 export interface PartyInfo {
   /** Kullanıcının düzelttiği/onayladığı unvan. */
   name?: string
-  /** Bu cariden gelen/giden faturalar için varsayılan kategori. */
+  /** Bu cariden gelen/giden faturalar için varsayılan kategori (tüm mükellefler; mükellefin cari kuralı önce gelir). */
   categoryId?: string | null
 }
 

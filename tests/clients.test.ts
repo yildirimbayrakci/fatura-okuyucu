@@ -219,4 +219,22 @@ describe('eski veriden taşıma', () => {
     expect(d.settings.clients[0].pinned).toBe(true)
     expect('pinned' in d.settings.clients[1]).toBe(false)
   })
+
+  it('mükellef kategori kuralları: geçerliler korunur; silinmiş kategoriye giden, bozuk ve boş kurallar atılır', () => {
+    const categories = [
+      { id: 'k1', name: 'Nakliye', color: '#000', direction: 'in', keywords: [] },
+      { id: 'k2', name: 'Boya', color: '#000', direction: 'in', keywords: [] },
+    ]
+    const rules = {
+      parties: { [OTHER]: 'k1', '1111111111': 'silinmis', '': 'k1', '2222222222': 5 },
+      keywords: { k2: ['boya', ' ', 7], silinmis: ['x'], k1: [], bozuk: 'boya' },
+    }
+    const d = normalizeDb({
+      invoices: [],
+      categories,
+      settings: { clients: [{ ...A, categoryRules: rules }, { ...B, categoryRules: { parties: { [OTHER]: 'silinmis' } } }], parties: {} },
+    })
+    expect(d.settings.clients[0].categoryRules).toEqual({ parties: { [OTHER]: 'k1' }, keywords: { k2: ['boya'] } })
+    expect('categoryRules' in d.settings.clients[1]).toBe(false)
+  })
 })

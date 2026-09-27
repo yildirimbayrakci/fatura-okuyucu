@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { finalizeInvoice } from '../src/core/build'
-import { assignClients, classify, clientIndex } from '../src/core/categorize'
+import { assignClients, classify, clientIndex, setKeywordRule, setPartyRule, updateClientRules } from '../src/core/categorize'
 import { emptyDb, mergeIntoDb } from '../src/core/db'
 import { buildRows, suggestClients, summarizeByCategory, summarizeVat } from '../src/core/report'
 import type { Db, Invoice } from '../src/core/types'
@@ -69,6 +69,56 @@ describe('kategorilendirme', () => {
     const d = db([])
     const c = cl(inv({ key: 'a', seller: { id: OWN }, buyer: { id: '0690043212' }, itemsText: 'nakliye' }), d)
     expect(c.categoryId).toBeNull()
+  })
+})
+
+describe('mükellefe özel kurallar', () => {
+  const OTHER = '0690043212'
+  const cat = (d: Db, id: string | null) => d.categories.find((x) => x.id === id)?.name ?? null
+
+  it('aynı anahtar kelime bir mükellefte genel kategoriye, diğerinde kendi kategorisine gider', () => {
+    const d = db([])
+    d.settings.clients.push({ id: 'm2', name: 'SERA', taxIds: [OTHER], categoryRules: { keywords: { cat_4: ['toprak'] } } })
+    const forM1 = cl(inv({ key: 'a', itemsText: 'bahçe toprağı' }), d)
+    expect([cat(d, forM1.categoryId), forM1.clientRule]).toEqual(['Maden / Toprak / Agrega', undefined])
+    const forM2 = cl(inv({ key: 'b', buyer: { id: OTHER }, itemsText: 'bahçe toprağı' }), d)
+    expect(forM2).toMatchObject({ categoryId: 'cat_4', categorySource: 'keyword', matchedKeyword: 'toprak', clientRule: true })
+  })
+
+  it('öncelik: elle seçim > mükellefin cari kuralı > mükellefin kelimesi > genel cari varsayılanı > genel kelime', () => {
+    const d = db([])
+    const i = inv({ key: 'a', itemsText: 'nakliye boya' })
+    expect(cl(i, d)).toMatchObject({ categoryId: 'cat_1', categorySource: 'keyword' })
+    d.settings.parties['1270705309'] = { categoryId: 'cat_6' }
+    expect(cl(i, d)).toMatchObject({ categoryId: 'cat_6', categorySource: 'party' })
+    d.settings.clients[0].categoryRules = { keywords: { cat_8: ['boya'] } }
+    expect(cl(i, d)).toMatchObject({ categoryId: 'cat_8', categorySource: 'keyword', clientRule: true })
+    d.settings.clients[0].categoryRules.parties = { '1270705309': 'cat_2' }
+    expect(cl(i, d)).toMatchObject({ categoryId: 'cat_2', categorySource: 'party', clientRule: true })
+    i.categoryId = 'cat_3'
+    expect(cl(i, d)).toMatchObject({ categoryId: 'cat_3', categorySource: 'manual' })
+  })
+
+  it('iki mükellef arasındaki faturada her satır kendi mükellefinin kuralını kullanır', () => {
+    const d = db([inv({ key: 'a', seller: { id: OTHER, name: 'SERA' }, itemsText: 'toprak' })])
+    d.settings.clients.push({ id: 'm2', name: 'SERA', taxIds: [OTHER], categoryRules: { keywords: { cat_4: ['toprak'] } } })
+    d.categories.find((c) => c.id === 'cat_4')!.direction = 'both'
+    const rows = buildRows(d)
+    expect(rows.map((r) => [r.clientId, r.direction, r.categoryId])).toEqual([
+      ['m2', 'out', 'cat_4'],
+      ['m1', 'in', 'cat_5'],
+    ])
+  })
+
+  it('kural düzenleme: boş kalan kurallar silinir, diğer mükelleflere dokunulmaz', () => {
+    const d = db([])
+    const other = { id: 'm2', name: 'SERA', taxIds: [OTHER] }
+    d.settings.clients.push(other)
+    let next = updateClientRules(d, 'm1', (r) => setKeywordRule(setPartyRule(r, OTHER, 'cat_2'), 'cat_4', ['toprak']))
+    expect(next.settings.clients[0].categoryRules).toEqual({ parties: { [OTHER]: 'cat_2' }, keywords: { cat_4: ['toprak'] } })
+    expect(next.settings.clients[1]).toBe(other)
+    next = updateClientRules(next, 'm1', (r) => setKeywordRule(setPartyRule(r, OTHER, undefined), 'cat_4', []))
+    expect('categoryRules' in next.settings.clients[0]).toBe(false)
   })
 })
 

@@ -26,6 +26,9 @@ const files = existsSync(EXAMPLES)
     ? listPdfs(resolve(__dirname, '..', '..'))
     : []
 
+/** Karekodu olmayan örnekler (bilgiler metin katmanından) */
+const TEXT_ONLY = /^Gelen|^[123]\.pdf$/
+
 describe.skipIf(files.length === 0)('örnek PDF klasörü', () => {
   const results = new Map<string, { invoices: Invoice[]; problems: string[]; ms: number }>()
 
@@ -46,7 +49,7 @@ describe.skipIf(files.length === 0)('örnek PDF klasörü', () => {
 
   it('karekodlu faturaların hepsinde karekod okunur', () => {
     for (const [name, r] of results) {
-      if (name.startsWith('Gelen')) continue
+      if (TEXT_ONLY.test(name)) continue
       expect(r.invoices.length, name).toBe(1)
       expect(r.invoices[0].source.kind, name).toBe('qr')
       expect(r.problems, name).toEqual([])
@@ -63,6 +66,34 @@ describe.skipIf(files.length === 0)('örnek PDF klasörü', () => {
     expect(tev.payable).toBe(15950)
     expect(tev.seller.name).toBe('ENESBEY AYDIN')
     expect(r.invoices.every((i) => i.source.kind === 'text')).toBe(true)
+  })
+
+  it('karekodsuz tek faturalı e-Arşiv PDF\'leri metinden okunur (farklı şablonlar)', () => {
+    const check = (file: string, no: string, date: string, vat: object[], payable: number, pages: number[], seller?: string) => {
+      const r = results.get(file)
+      if (!r) return undefined
+      expect(r.problems, file).toEqual([])
+      expect(r.invoices, file).toHaveLength(1)
+      const inv = r.invoices[0]
+      expect([inv.no, inv.date, inv.source.kind], file).toEqual([no, date, 'text'])
+      expect(inv.vat, file).toEqual(vat)
+      expect([inv.taxInclusive, inv.payable], file).toEqual([payable, payable])
+      expect(inv.source.pages, file).toEqual(pages)
+      expect(inv.seller.name, file).toBeTruthy()
+      expect(inv.buyer.name, file).toBeTruthy()
+      if (seller) expect(inv.seller.name, file).toBe(seller)
+      expect(inv.issues.filter((i) => i.level === 'warn'), file).toEqual([])
+      return inv
+    }
+    // GİB portalı şablonu
+    check('1.pdf', 'GIB2026000000802', '2026-08-04', [{ rate: 10, base: 850.95, amount: 85.1 }], 936.05, [1])
+    // n11 / Groupe SEB: "Hesaplanan GERÇEK USULDE KATMA DEĞER VERGİSİ(%20)", sipariş bilgileri satıcı bloğunun üstünde
+    const seb = check('2.pdf', 'INI2026000262684', '2026-08-12', [{ rate: 20, base: 3020, amount: 604 }], 3624, [1, 2], 'GROUPE SEB İSTANBUL EV ALETLERİ TİC. A.Ş.')
+    expect(seb?.otherTaxes).toBeUndefined()
+    // hepsiburada: "Tarih:" etiketi, toplamlar metin katmanında en üstte, "KDV Matrahı (%20)"
+    const hb = check('3.pdf', 'ECO2026000224563', '2026-08-17', [{ rate: 20, base: 832.5, amount: 166.5 }], 999, [1, 2], 'Aslan Ticaret Dayanıklı Tüketim Malları Limited Şirketi')
+    expect(hb?.itemsText).toContain('Saklama Kabı')
+    expect(hb?.itemsText).not.toContain('Kampanya')
   })
 
   it('tutar ve unvanlar doğru', () => {

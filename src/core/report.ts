@@ -17,6 +17,8 @@ export interface Row {
   categoryName: string
   categorySource: CategorySource
   matchedKeyword?: string
+  /** Kategori mükellefe özel bir kuraldan geldi. */
+  clientRule?: boolean
   /** KDV matrahları toplamı */
   base: number
   /** KDV toplamı */
@@ -72,8 +74,8 @@ export function buildRows(db: Db): Row[] {
     const base = round2(inv.vat.reduce((s, v) => s + v.base, 0))
     const vat = round2(inv.vat.reduce((s, v) => s + v.amount, 0))
     for (const a of assignClients(inv, ix)) {
-      const c = classify(inv, db, a, known)
       const client = a.clientId ? clients.get(a.clientId) : undefined
+      const c = classify(inv, db, a, known, client)
       const period = periodOf(inv, a.clientId)
       const closedAt = client?.closed?.[period]
       rows.push({

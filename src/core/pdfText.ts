@@ -24,7 +24,8 @@ export interface TextInvoiceData {
   buyerId?: string
   lineTotal?: number
   discountTotal?: number
-  vat: { rate: number; amount: number }[]
+  /** base: sayfada "KDV Matrahı (%20)" yazıyorsa */
+  vat: { rate: number; amount: number; base?: number }[]
   withholding?: number
   taxInclusive?: number
   payable?: number
@@ -34,17 +35,26 @@ export interface TextInvoiceData {
 
 const ID_RE = /(?:VKN|TCKN|V\.K\.N\.?|T\.C\.K\.N\.?|T\.C\.\s*Kimlik\s*No|Vergi\s*(?:Kimlik|No))(?:\s*\/\s*(?:VKN|TCKN))?\s*[:：]?\s*(\d{10,11})(?!\d)/gi
 
+// Tarih içeren satır da taraf bloğu değildir ("12/08/2026 3624.00 Açık Hesap")
 const TERMINATOR_RE =
-  /^\s*SAYIN\b|Tarihi|Saati|Zaman[ıi]|Senaryo|Fatura\s*(?:Sıra\s*)?(?:No|Tipi)|FaturaSıra|ETTN|Özelleştirme|YALNIZ|IBAN|Not\s*:|Notlar|Açıklama|Sipariş|İrsaliye|Vade|Muhasebe|Hesap\s*Bilgi|Banka\s*Bilgi|^\s*#|\bTR\s?\d{2}(?:\s?\d{4}){2,}|\d,\d{2}\s*(?:TL|TRY)\b|^\s*Sıra\b/i
+  /^\s*SAYIN\b|Tarihi|Saati|Zaman[ıi]|Senaryo|Fatura\s*(?:Sıra\s*)?(?:No|Tipi)|FaturaSıra|ETTN|Özelleştirme|YALNIZ|IBAN|Not\s*:|Notlar|Açıklama|Sipariş|İrsaliye|Vade|Muhasebe|Hesap\s*Bilgi|Banka\s*Bilgi|^\s*#|\bTR\s?\d{2}(?:\s?\d{4}){2,}|\d,\d{2}\s*(?:TL|TRY)\b|^\s*Sıra\b|(?<!\d)\d{1,2}[-./]\d{1,2}[-./]\d{4}(?!\d)/i
+
+/** Alıcı bloğunun başlığı: "SAYIN" ya da "FATURA ADRESİ" (OCR'da "ADRESÍ" de gelebilir). */
+const BUYER_HEAD_RE = /^\s*(?:SAYIN\b|FATURA\s+ADRES\S*\s*:?\s*$)/i
 
 const LABEL_RE =
   /^\s*(?:Tel|Telefon|GSM|Fax|Faks|Web|E-?Posta|E-?mail|Vergi\s*Dairesi|V\.?\s*D\.?\b|Mersis|MERSISNO|Ticaret\s*Sicil|TICARETSICIL|Tic\.?\s*Sic|Kapı\s*No|Bina\s*No|No\s*:|Türkiye|\/\s*Türkiye|Özelleştirme|e-?FATURA|e-?Ar[sş]iv)/i
+
+/** "Satış Kanalı: n11", "Sip. Ref. No: 26311…": taraf adı olmayan "etiket: değer" satırı. */
+const KEY_VALUE_RE = /^\s*\p{L}[\p{L}.\s]{0,30}:\s*\S/u
+/** Değeri unvan olan etiketler ("Ünvan: ABC LTD") etiket sayılmaz. */
+const NAME_KEY_RE = /^\s*(?:Ünvan|Unvan|Firma|Satıcı|Alıcı|Müşteri|Ad[ıi]?\s*Soyad|Ad[ıi]\b|İsim)/i
 
 const ADDRESS_RE =
   /(?:^|[\s.,/(-])(?:MAH\.|MAH\b|MAHALLE|MH\.|CAD\.|CAD\b|CADDE|CD\.|SOK\.|SOK\b|SOKAK|SK\.|BULV|BLV\b|BLV\.|BLOK\b|KAPI\s*NO|NO\s*:|KAT\s*:|APT\b|APT\.|PK\s*:|İŞ\s*MRK|SİTESİ)|\/|^\s*\d{5}\s/i
 
 function isLabel(l: string): boolean {
-  return LABEL_RE.test(l) || new RegExp(ID_RE.source, 'i').test(l)
+  return LABEL_RE.test(l) || new RegExp(ID_RE.source, 'i').test(l) || (KEY_VALUE_RE.test(l) && !NAME_KEY_RE.test(l))
 }
 
 function isAddress(l: string): boolean {
@@ -64,10 +74,10 @@ function joinNameParts(parts: string[]): string | undefined {
   return name.length >= 2 ? name : undefined
 }
 
-/** "SAYIN" satırından sonraki alıcı unvanı. */
+/** "SAYIN" (ya da "FATURA ADRESİ") satırından sonraki alıcı unvanı. */
 function nameAfter(lines: string[], start: number): string | undefined {
   const parts: string[] = []
-  const rest = lines[start].replace(/^\s*SAYIN\s*:?/i, '').trim()
+  const rest = lines[start].replace(/^\s*(?:SAYIN|FATURA\s+ADRES\S*)\s*:?/i, '').trim()
   if (rest) parts.push(rest)
   for (let i = start + 1; i < Math.min(lines.length, start + 6) && parts.length < 3; i++) {
     const l = lines[i].trim()
@@ -78,13 +88,16 @@ function nameAfter(lines: string[], start: number): string | undefined {
   return joinNameParts(parts)
 }
 
-/** Kimlik satırının üstündeki blokta en üstteki (adres/etiket olmayan) satırlar unvandır. */
-function nameBefore(lines: string[], idLine: number): string | undefined {
+/**
+ * Kimlik satırının üstündeki blokta en üstteki (adres/etiket olmayan) satırlar unvandır.
+ * Blok, başka bir tarafın kimlik satırında da biter (alıcı bloğu satıcınınkinin hemen altındaysa).
+ */
+function nameBefore(lines: string[], idLine: number, id: string): string | undefined {
   const block: string[] = []
   for (let i = idLine - 1; i >= Math.max(0, idLine - 14); i--) {
     const l = lines[i].trim()
     if (!l) continue
-    if (TERMINATOR_RE.test(l)) break
+    if (TERMINATOR_RE.test(l) || findIds([l]).some((x) => x.id !== id)) break
     block.unshift(l)
   }
   const parts: string[] = []
@@ -114,7 +127,7 @@ export function findIds(lines: string[]): TextId[] {
 
 /** Belirli bir VKN/TCKN'ye ait unvanı metinden bulur. */
 export function partyNameForId(lines: string[], id: string): string | undefined {
-  const sayin = lines.findIndex((l) => /^\s*SAYIN\b/i.test(l))
+  const sayin = lines.findIndex((l) => BUYER_HEAD_RE.test(l))
   const ids = findIds(lines)
   let hit = ids.find((x) => x.id === id)
   if (!hit) {
@@ -130,7 +143,7 @@ export function partyNameForId(lines: string[], id: string): string | undefined 
       if (name) return name
     }
   }
-  return nameBefore(lines, hit.line)
+  return nameBefore(lines, hit.line, id)
 }
 
 const HEADER_WORDS = new Set(
@@ -139,12 +152,14 @@ const HEADER_WORDS = new Set(
   ).split(' '),
 )
 
+// "* Kampanyalar: …", "* Taraf : Alıcı; …": tablonun altındaki yıldızlı not satırları
 const ITEMS_STOP_RE =
-  /Mal\s*\/?\s*Hizmet\s*Toplam|Toplam\s*İskonto|YALNIZ|Yalnız|Hesaplanan\s*KDV|Vergiler\s*Dahil|KDV\s*Dahil|Ödenecek|Tevkifat\s*Sebebi|Genel\s*Açıklama|Not\s*:|Notlar|Hesap\s*Bilgi|Banka\s*Bilgi|IBAN|İadeye\s*Konu|^\s*#/i
+  /Mal\s*\/?\s*Hizmet\s*Toplam|Toplam\s*İskonto|YALNIZ|Yalnız|Hesaplanan\s*KDV|Vergiler\s*Dahil|KDV\s*Dahil|Ödenecek|Tevkifat\s*Sebebi|Genel\s*Açıklama|Not\s*:|Notlar|Hesap\s*Bilgi|Banka\s*Bilgi|IBAN|İadeye\s*Konu|^\s*#|^\s*\*/i
 
 function cleanItemLine(l: string): string {
   return collapseSpaces(
     l
+      .replace(/(?<!\d)\d{1,2}[-./]\d{1,2}[-./]\d{4}(?!\d)/g, ' ')
       .replace(/(?:KDV\s*)?TEV\s*K[İI]\s*F\s*A\s*T/gi, ' ')
       .replace(/[%*=(]?\s*-?\d[\d.,]*\s*\)?\s*(?:TL|TRY|EUR|USD|Adet|ADET|KG|Kg|kg|m3|M3|m2|M2|LT|Lt|lt|ton|TON|Ton|D03)?(?![A-Za-zÇĞİÖŞÜçğıöşü\d])/g, ' ')
       .replace(/(^|\s)(?:TL|TRY|İskonto|Iskonto|Arttırım)(?=\s|$)/g, ' ')
@@ -174,6 +189,9 @@ export function extractItemsText(lines: string[]): string | undefined {
   return joined || undefined
 }
 
+/** KDV'nin yazılışları: "KDV", "GERÇEK USULDE KATMA DEĞER VERGİSİ" (büyük/küçük harf, İ/I farkı gözetilmez). */
+const VAT_NAME = String.raw`(?:KDV|(?:GER[ÇC]EK\s*USULDE\s*)?KATMA\s*DE[ĞG]ER\s*VERG[İIi]S[İIi])`
+
 function amountAfter(text: string, re: RegExp): number | undefined {
   const m = re.exec(text)
   return m ? parseTrAmount(m[m.length - 1]) : undefined
@@ -190,9 +208,12 @@ export function parsePageText(rawLines: string[]): TextInvoiceData {
   const ettn = /ETTN\s*:?\s*([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i.exec(text)
   if (ettn) data.ettn = ettn[1].toLowerCase()
 
+  // Tarihin yanındaki saat okunmaz (gerekmiyor). "Fatura Tarihi" yoksa satır başındaki "Tarih:" / "Düzenlenme Tarihi:"
+  // (ör. hepsiburada şablonu); "Sipariş / Son Ödeme / İrsaliye Tarihi" alınmaz.
+  const DMY = String.raw`(\d{1,2})\s*[-./]\s*(\d{1,2})\s*[-./]\s*(\d{4})`
   const date =
-    /Fatura\s*Tarihi\s*:?\s*(\d{1,2})\s*[-./]\s*(\d{1,2})\s*[-./]\s*(\d{4})(?:\s+(\d{1,2}:\d{2}(?::\d{2})?))?/i.exec(text)
-  // Tarihin yanındaki saat okunmaz (gerekmiyor)
+    new RegExp(String.raw`Fatura\s*Tarihi\s*:?\s*${DMY}`, 'i').exec(text) ??
+    new RegExp(String.raw`(?:^|\n)\s*(?:Düzenle(?:n)?me\s*)?Tarih[i]?\s*:?\s*${DMY}`, 'i').exec(text)
   if (date) data.date = `${date[3]}-${date[2].padStart(2, '0')}-${date[1].padStart(2, '0')}`
 
   const scenario = /Senaryo\s*:?\s*([A-ZİÇĞÖŞÜ]{4,})/.exec(text)
@@ -201,7 +222,7 @@ export function parsePageText(rawLines: string[]): TextInvoiceData {
   if (type) data.type = type[1].toUpperCase()
 
   // Taraflar: "SAYIN" bloğundaki ilk kimlik alıcıdır, diğeri satıcı.
-  const sayin = lines.findIndex((l) => /^\s*SAYIN\b/i.test(l))
+  const sayin = lines.findIndex((l) => BUYER_HEAD_RE.test(l))
   const buyer = sayin >= 0 ? data.ids.find((x) => x.line > sayin) : undefined
   const seller = data.ids.find((x) => x.id !== buyer?.id)
   if (buyer) data.buyerId = buyer.id
@@ -217,7 +238,8 @@ export function parsePageText(rawLines: string[]): TextInvoiceData {
     amountAfter(text, /Hesaplanan\s*KDV\s*Tevkifat[ıi]?\s*\(\s*%\s*[\d.,]+\s*\)\s*:?\s*([\d.,]+)/i) ??
     amountAfter(text, /KDV\s*Tevkifat\s*-?\s*\[\d+\]\s*-?\s*\(\s*%?\s*[\d.,]+\s*\)\s*:?\s*([\d.,]+)/i)
 
-  const vatRe = /Hesaplanan\s*KDV\s*\(\s*%\s*([\d.,]+)\s*\)\s*:?\s*([\d.,]+)/gi
+  // "Hesaplanan KDV(%20)" ya da uzun adıyla "Hesaplanan GERÇEK USULDE KATMA DEĞER VERGİSİ(%20)" (satıra bölünebilir)
+  const vatRe = new RegExp(String.raw`Hesaplanan\s*${VAT_NAME}\s*\(\s*%\s*([\d.,]+)\s*\)\s*:?\s*([\d.,]+)`, 'gi')
   let m: RegExpExecArray | null
   const vatMap = new Map<number, number>()
   while ((m = vatRe.exec(text))) {
@@ -226,7 +248,17 @@ export function parsePageText(rawLines: string[]): TextInvoiceData {
     if (rate === undefined || amount === undefined) continue
     vatMap.set(round2(rate), round2((vatMap.get(round2(rate)) ?? 0) + amount))
   }
-  data.vat = [...vatMap.entries()].map(([rate, amount]) => ({ rate, amount })).sort((a, b) => b.rate - a.rate)
+  const baseRe = /KDV\s*Matrah[ıi]\s*\(\s*%\s*([\d.,]+)\s*\)\s*:?\s*([\d.,]+)/gi
+  const baseMap = new Map<number, number>()
+  while ((m = baseRe.exec(text))) {
+    const rate = parseTrAmount(m[1])
+    const base = parseTrAmount(m[2])
+    if (rate === undefined || base === undefined) continue
+    baseMap.set(round2(rate), round2((baseMap.get(round2(rate)) ?? 0) + base))
+  }
+  data.vat = [...vatMap.entries()]
+    .map(([rate, amount]) => (baseMap.has(rate) ? { rate, amount, base: baseMap.get(rate) } : { rate, amount }))
+    .sort((a, b) => b.rate - a.rate)
 
   if (/\b(USD|EUR|GBP)\b/.test(text) && !/\b(TL|TRY)\b/.test(text)) {
     data.currency = /\bUSD\b/.test(text) ? 'USD' : /\bEUR\b/.test(text) ? 'EUR' : 'GBP'

@@ -97,13 +97,26 @@ export function PeriodStepper({ period, onChange }: { period: string; onChange: 
   )
 }
 
-/** Mükellef değiştirici: ad ya da VKN/TCKN ile aranır; sabitlenenler önce. */
-export function ClientSwitcher({ client, onChange, allowAll = true }: { client: string; onChange: (id: string) => void; allowAll?: boolean }) {
+/**
+ * Mükellef değiştirici: ad ya da VKN/TCKN ile aranır; sabitlenenler önce.
+ * allLabel: "all" seçeneğinin adı (ör. kategori kurallarında "Genel"); verilirse "Atanmamış belgeler" gösterilmez.
+ */
+export function ClientSwitcher({
+  client,
+  onChange,
+  allowAll = true,
+  allLabel,
+}: {
+  client: string
+  onChange: (id: string) => void
+  allowAll?: boolean
+  allLabel?: string
+}) {
   const { db } = useStore()
   const [query, setQuery] = useState('')
   const clients = db.settings.clients
   const current = clients.find((c) => c.id === client)
-  const label = current?.name ?? (client === 'none' ? 'Atanmamış belgeler' : allowAll ? 'Tüm mükellefler' : 'Mükellef seçin')
+  const label = current?.name ?? (client === 'none' ? 'Atanmamış belgeler' : allowAll ? (allLabel ?? 'Tüm mükellefler') : 'Mükellef seçin')
   return (
     <Dropdown
       trigger={
@@ -149,11 +162,13 @@ export function ClientSwitcher({ client, onChange, allowAll = true }: { client: 
               {allowAll && !query && (
                 <>
                   <MenuItem active={client === 'all'} onClick={() => pick('all')}>
-                    Tüm mükellefler
+                    {allLabel ?? 'Tüm mükellefler'}
                   </MenuItem>
-                  <MenuItem active={client === 'none'} onClick={() => pick('none')}>
-                    Atanmamış belgeler
-                  </MenuItem>
+                  {!allLabel && (
+                    <MenuItem active={client === 'none'} onClick={() => pick('none')}>
+                      Atanmamış belgeler
+                    </MenuItem>
+                  )}
                 </>
               )}
               {list.slice(0, 60).map((c) => (

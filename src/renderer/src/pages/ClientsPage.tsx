@@ -2,11 +2,12 @@
 
 import { useMemo, useState } from 'react'
 import type { ClientSheet } from '../../../shared/api'
+import { cleanRules, setKeywordRule, setPartyRule, withClientRules } from '../../../core/categorize'
 import { planClientImport, type ClientImportKind } from '../../../core/clientImport'
 import { newId } from '../../../core/db'
 import { idKind, isValidTaxId } from '../../../core/ids'
 import { suggestClients } from '../../../core/report'
-import type { Client, PortalAccount } from '../../../core/types'
+import type { Client, ClientCategoryRules, PortalAccount } from '../../../core/types'
 import { api } from '../api'
 import { applyPortalEdits, PortalAccountsEditor, PortalButtons, type PortalEdits } from '../components/PortalAccounts'
 import { Badge, Button, Field, Modal, PageHeader, Pager, usePaged } from '../components/ui'
@@ -21,6 +22,38 @@ interface Draft {
   taxIds: string[]
   note: string
   portals?: PortalAccount[]
+  categoryRules?: ClientCategoryRules
+}
+
+/** Mükellefe özel kategori kuralları (yalnız görüntüleme ve silme; eklemek Kategoriler / Cariler sayfasında ya da belgede). */
+function ClientRules({ rules, onChange }: { rules: ClientCategoryRules; onChange: (r: ClientCategoryRules | undefined) => void }) {
+  const { db, rows } = useStore()
+  const catName = (id: string) => db.categories.find((c) => c.id === id)?.name ?? '—'
+  const partyName = (id: string) => db.settings.parties[id]?.name || rows.find((r) => r.counterparty.id === id)?.counterparty.name || id
+  return (
+    <div className="rule-list">
+      {Object.entries(rules.parties ?? {}).map(([id, cat]) => (
+        <div key={`p-${id}`} className="rule-item">
+          <span className="ellipsis">
+            Cari: <strong>{partyName(id)}</strong> <span className="mono muted small">{id}</span>
+          </span>
+          <span>→ {catName(cat)}</span>
+          <button type="button" className="icon-btn" onClick={() => onChange(cleanRules(setPartyRule(rules, id, undefined)))} aria-label="Kuralı sil">
+            <IconX size={12} />
+          </button>
+        </div>
+      ))}
+      {Object.entries(rules.keywords ?? {}).map(([cat, kws]) => (
+        <div key={`k-${cat}`} className="rule-item">
+          <span className="ellipsis">Anahtar kelime: {kws.join(', ')}</span>
+          <span>→ {catName(cat)}</span>
+          <button type="button" className="icon-btn" onClick={() => onChange(cleanRules(setKeywordRule(rules, cat, [])))} aria-label="Kuralı sil">
+            <IconX size={12} />
+          </button>
+        </div>
+      ))}
+    </div>
+  )
 }
 
 function ClientForm({ draft, onClose }: { draft: Draft; onClose: () => void }) {
@@ -54,7 +87,9 @@ function ClientForm({ draft, onClose }: { draft: Draft; onClose: () => void }) {
     const portals = d.portals?.length ? d.portals : undefined
     update((db) => {
       const clients = d.id
-        ? db.settings.clients.map((c) => (c.id === d.id ? { ...c, name, taxIds, note: d.note.trim() || undefined, portals } : c))
+        ? db.settings.clients.map((c) =>
+            c.id === d.id ? withClientRules({ ...c, name, taxIds, note: d.note.trim() || undefined, portals }, d.categoryRules) : c,
+          )
         : [...db.settings.clients, { id: newId('m'), name, taxIds, note: d.note.trim() || undefined, portals }]
       return { ...db, settings: { ...db.settings, clients } }
     })
@@ -127,6 +162,14 @@ function ClientForm({ draft, onClose }: { draft: Draft; onClose: () => void }) {
         <Field label="Not">
           <textarea className="note" value={d.note} onChange={(e) => setD({ ...d, note: e.target.value })} placeholder="İletişim, entegratör, özel durumlar…" />
         </Field>
+        {d.categoryRules && (
+          <Field
+            label="Kategori kuralları"
+            hint="Bu mükellefe özel; genel kurallardan önce uygulanır. Eklemek için Kategoriler ya da Cariler sayfasında “Kurallar” seçicisinden bu mükellefi seçin ya da belgede kategoriyi elle seçip “Evet, kural yap”a basın."
+          >
+            <ClientRules rules={d.categoryRules} onChange={(categoryRules) => setD({ ...d, categoryRules })} />
+          </Field>
+        )}
       </div>
     </Modal>
   )
@@ -382,7 +425,9 @@ export function ClientsPage({ onShowClient }: { onShowClient: (clientId: string)
                       size="sm"
                       variant="ghost"
                       icon={<IconEdit size={14} />}
-                      onClick={() => setEditing({ id: c.id, name: c.name, taxIds: c.taxIds, note: c.note ?? '', portals: c.portals })}
+                      onClick={() =>
+                        setEditing({ id: c.id, name: c.name, taxIds: c.taxIds, note: c.note ?? '', portals: c.portals, categoryRules: c.categoryRules })
+                      }
                     >
                       Düzenle
                     </Button>

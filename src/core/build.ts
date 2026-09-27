@@ -1,7 +1,7 @@
 // Karekod / metin / XML verilerinden Invoice nesnesi üretme ve tutarlılık kontrolleri.
 
 import { NOTARY_SCENARIO, SMM_SCENARIO } from './docTypes'
-import { isStandardInvoiceNo, isValidEttn, isValidTaxId } from './ids'
+import { isPlaceholderId, isStandardInvoiceNo, isValidEttn, isValidTaxId } from './ids'
 import { formatRate, formatTr, round2 } from './money'
 import { partyNameForId, type TextInvoiceData } from './pdfText'
 import type { QrInvoiceData } from './qr'
@@ -22,7 +22,9 @@ export function finalizeInvoice(inv: Invoice): Invoice {
   }
 
   if (inv.seller.id && !isValidTaxId(inv.seller.id)) add('warn', `Satıcı VKN/TCKN (${inv.seller.id}) kontrol hanesi hatalı`)
-  if (inv.buyer.id && !isValidTaxId(inv.buyer.id)) add('warn', `Alıcı VKN/TCKN (${inv.buyer.id}) kontrol hanesi hatalı`)
+  // e-Arşivde kimliği bilinmeyen nihai tüketiciye 11111111111 yazılır: hata değil
+  if (inv.buyer.id && isPlaceholderId(inv.buyer.id)) add('info', `Alıcı kimlik no yerine ${inv.buyer.id} yazılmış (nihai tüketici)`)
+  else if (inv.buyer.id && !isValidTaxId(inv.buyer.id)) add('warn', `Alıcı VKN/TCKN (${inv.buyer.id}) kontrol hanesi hatalı`)
   if (!inv.seller.id) add('warn', 'Satıcı VKN/TCKN okunamadı')
   if (!inv.buyer.id) add('warn', 'Alıcı VKN/TCKN okunamadı')
   if (inv.ettn && !isValidEttn(inv.ettn)) add('warn', 'ETTN biçimi hatalı')
@@ -114,6 +116,24 @@ export function invoiceFromQr(
   if (text && !textMatches) issues.push({ level: 'warn', msg: 'Sayfa metnindeki ETTN / fatura no karekoddakinden farklı' })
   const { sellerName, buyerName } = namesFromText(textMatches ? lines : undefined, sellerId, buyerId)
 
+  // Karekodda matrah yoksa (ya da 0 yazılmışsa) tek oranlı faturada matrah mal/hizmet tutarıdır (KDV'si tutuyorsa)
+  let vat = qr.vat
+  const lineTotal = qr.lineTotal ?? t?.lineTotal ?? 0
+  const net = round2(lineTotal - (t?.discountTotal ?? 0))
+  if (vat.length === 1 && vat[0].derived && vat[0].rate > 0) {
+    if (Math.abs(round2((net * vat[0].rate) / 100) - vat[0].amount) <= TOL) vat = [{ rate: vat[0].rate, base: net, amount: vat[0].amount }]
+  }
+
+  // Bazı entegratörler karekoda "vergidahil" olarak KDV'siz tutarı yazıyor; ödenecek tutar mal/hizmet + KDV'ye tam
+  // eşitse vergiler dahil tutar odur.
+  let taxInclusive = qr.taxInclusive ?? t?.taxInclusive ?? 0
+  const payable = qr.payable ?? t?.payable ?? 0
+  const vatSum = round2(vat.reduce((s, v) => s + v.amount, 0))
+  if (vatSum > TOL && Math.abs(taxInclusive - net) <= TOL && Math.abs(payable - round2(net + vatSum)) <= TOL) {
+    taxInclusive = payable
+    issues.push({ level: 'info', msg: "Karekoddaki vergiler dahil tutar KDV'siz yazılmış; ödenecek tutar kullanıldı" })
+  }
+
   const inv: Invoice = {
     key: invoiceKey(qr.ettn ?? t?.ettn, sellerId, no),
     ettn: qr.ettn ?? t?.ettn,
@@ -124,11 +144,11 @@ export function invoiceFromQr(
     currency: qr.currency ?? t?.currency ?? 'TRY',
     seller: { id: sellerId, name: sellerName },
     buyer: { id: buyerId, name: buyerName },
-    lineTotal: qr.lineTotal ?? t?.lineTotal ?? 0,
+    lineTotal,
     discountTotal: t?.discountTotal || undefined,
-    vat: qr.vat,
-    taxInclusive: qr.taxInclusive ?? t?.taxInclusive ?? 0,
-    payable: qr.payable ?? t?.payable ?? 0,
+    vat,
+    taxInclusive,
+    payable,
     withholding: t?.withholding,
     itemsText: t?.itemsText,
     source,
@@ -151,17 +171,19 @@ export function invoiceFromText(text: TextInvoiceData, lines: string[], source: 
   let vat: VatLine[]
   if (text.vat.length === 1) {
     const v = text.vat[0]
-    const base = v.rate === 0 ? net : Math.abs(round2((net * v.rate) / 100) - v.amount) <= 0.05 ? net : round2((v.amount * 100) / v.rate)
-    vat = [{ rate: v.rate, base, amount: v.amount, derived: base !== net ? true : undefined }]
+    const base =
+      v.base ?? (v.rate === 0 ? net : Math.abs(round2((net * v.rate) / 100) - v.amount) <= 0.05 ? net : round2((v.amount * 100) / v.rate))
+    vat = [{ rate: v.rate, base, amount: v.amount, derived: v.base === undefined && base !== net ? true : undefined }]
   } else if (text.vat.length > 1) {
+    // Sayfada yazan matrah ("KDV Matrahı (%20)") varsa o, yoksa KDV tutarından türetilir
     vat = text.vat.map((v) => ({
       rate: v.rate,
-      base: v.rate > 0 ? round2((v.amount * 100) / v.rate) : 0,
+      base: v.base ?? (v.rate > 0 ? round2((v.amount * 100) / v.rate) : 0),
       amount: v.amount,
-      derived: true,
+      derived: v.base === undefined ? true : undefined,
     }))
     const zero = vat.find((v) => v.rate === 0)
-    if (zero) zero.base = round2(net - vat.filter((v) => v.rate > 0).reduce((s, v) => s + v.base, 0))
+    if (zero?.derived) zero.base = round2(net - vat.filter((v) => v.rate > 0).reduce((s, v) => s + v.base, 0))
   } else {
     const inclusive = text.taxInclusive ?? text.payable ?? 0
     const impliedVat = round2(inclusive - net)

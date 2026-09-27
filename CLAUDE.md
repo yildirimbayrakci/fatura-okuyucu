@@ -60,7 +60,10 @@ OCR: PaddleOCR PP-OCRv6 small (det + multilingual rec) + ch_ppocr v2 cls, ONNX m
     parser (scrambled text layer → fields by shape; KDV base = printed amount matching KDV at a legal rate; rest as 0 % line)
   - `importBatch.ts` "Son yükleme" batches (`addBatch` merges phone/portal uploads within 15 min, `summarizeBatch`)
 - Renderer extras: `ui.tsx` has `usePaged` + `Pager` (100 rows/page); `filters.ts` `clientMatches`; `update.ts` update-status hook.
-  - `receipt/` — `layout.ts` segmentation, `parse.ts` fields + checks (`validate`, `revalidate`), `photo.ts` photo → invoices,
+  - `receipt/` — `layout.ts` segmentation, `parse.ts` fields + checks (`validate`, `revalidate`), `photo.ts` photo → invoices
+    (`readPhotoCodes`: e-invoice photo without a decoded invoice QR → retry on `upscaleSmooth` 1.5x / 2.5x / 3x, ≤16 MP),
+    `docLines.ts` (`looksLikeEInvoice`, `photoDocLines`: OCR boxes → PDF-like lines, left column then right, label + value joined;
+    used for names on QR photos and as a text fallback via `parsePageText` when no QR; such photos skip receipt parsing / second read),
     `refine.ts` second-read selection, `toInvoice.ts` receipt → Invoice, edits, re-read merge
 - `src/ocr/` — `paddle.ts` (PaddleOcr, `loadImage` caps at 2000 px, `cropForOcr`, `recognizeCrop`), `enhance.ts` (shadow
   flattening + faded-ink darkening), `refineRegions.ts` (second read with early stop), `stamp.ts` (blue-ink-only read of a region,
@@ -89,7 +92,8 @@ OCR: PaddleOCR PP-OCRv6 small (det + multilingual rec) + ch_ppocr v2 cls, ONNX m
   editor), `PhoneDialog`.
 - `tests/` — unit tests + e2e tests on the sample files (skipped if the samples are missing).
 
-Sample documents live in **`examples/`** inside the project (git-ignored: real client data): `e-fatura/`, `e-arşiv/`, `receipt/`
+Sample documents live in **`examples/`** inside the project (git-ignored: real client data): `e-fatura/`, `e-arşiv/` (incl. QR-less
+`1.pdf`–`3.pdf` and the images `Grundig.jpeg` / `HM.jpeg`, `tests/eInvoicePhoto.e2e.test.ts`), `receipt/`
 (the 4 truth-file photos), `notary receipt - makbuz/`, `e-smm/` (20 lawyer e-SMM PDFs with embedded XML), `Araç Satış Sözleşmeleri/`
 (7 contract photos + `dogru-degerler.json`, the truth for `tests/vehicle.e2e.test.ts`; kept there because it holds private persons'
 names and TCKNs). Tests read them via
@@ -130,7 +134,11 @@ Use `APHOS_SELFTEST_INPUT=<project>/examples` for the screenshot self-test.
   `stampRegion(ocr)` when `isVehicleContract`; the worker skips QR decoding for contracts.
   e-SMM: `lineTotal` = brüt ücret, `incomeTaxWithholding` = G.V. stopajı, `withholding` = KDV tevkifatı (both optional),
   `payable` = net tahsilat; `finalizeInvoice` subtracts stopaj before the tevkifat/rounding check.
-- Category priority: manual → counterparty default → keywords (items/notes first, then counterparty name; Turkish folding + softening).
+- Category priority: manual → the client's cari rule → the client's keywords → counterparty default → keywords (items/notes first,
+  then counterparty name; Turkish folding + softening). Categories are shared by all clients; per-client rules live in
+  `Client.categoryRules` = { parties?: VKN → categoryId, keywords?: categoryId → string[] } (`cleanRules` in `normalizeDb` drops rules
+  to deleted categories). Edited on Kategoriler / Cariler with the *Kurallar* scope switcher (Genel or a client; opens on the global
+  client), listed/removable in the client form, and offered in the drawer after a manual category change (*Evet, kural yap*).
 - **Files:** `source.file` is always the absolute path to read. Since the archive (1c) an imported file is also copied into
   `%USERPROFILE%\Aphos\Belgeler\<Client (VKN)>\<YYYY>\<MM Ay>\<Alış|Satış>\<date>_<party>_<no>.<ext>` and `source.stored` = { rel, sha256,
   size, links?, original } (rel is relative, so a moved Aphos folder / new PC only needs a path fix). The renderer's `ArchiverProvider`
@@ -172,6 +180,10 @@ form fill, downloads a UBL and checks it was imported for the right client (`sum
   exists; Node's `fs` is fine. `loadImage` therefore reads the file into a Buffer first. The Belgeler archive keeps full paths
   ≤ `MAX_PATH_LEN` (240): client folder name capped at 48 characters, file names shortened by `fitName` (Explorer copy also fails past 260).
 - Hidden-window screenshots can be a stale frame: the self-test invalidates + captures twice. Verify via DOM data in the summary.
+- **Dense QR in a low-res image** (e-Arşiv screenshot, ~2.3 px per module + JPEG): zxing fails at 1x and with nearest / bilinear
+  upscaling; bicubic (`upscaleSmooth`) works at 1.5x, 2.5x, 3x but not 2x on `Grundig.jpeg`, hence several factors.
+- Integrator QR quirks seen: `kdvmatrah(10)` = 0.00 with the VAT filled (H&M/Trendyol), `vergidahil` = net amount while `odenecek`
+  = net + VAT (Arçelik). Both corrected in `qr.ts` / `invoiceFromQr`.
 - React StrictMode double-registers listeners → module-level "registered" flags (`App.tsx`).
 - Clipboard goes through IPC (`copyText`); the sandboxed preload has no clipboard module.
 - **Theme:** colors are CSS variables in `:root` with a dark set under `:root[data-theme='dark']` (resolved in `theme.ts`, also
@@ -212,7 +224,8 @@ flush on close, daily automatic backups + restore in *Ayarlar › Otomatik yedek
 period remembered in `localStorage` `aphos.period` (first run: previous month), `Client.pinned`, Dönem panosu start page, context bar,
 slimmer Belgeler page, "whose document" drawer header, Ctrl+K palette, list keys) · file archive `Aphos\Belgeler` (1c: copy on import,
 fingerprint, auto move/relink, `_Silinenler`), collect old uploads + copy-out (1d: drag rows to Explorer, *Dosyaları kopyala…*),
-`Aphos\Gelen Kutusu` watched folder per client (1e) · *Araçlar › Excel dönüştürücü* (İşletme Gider Dönüşümü, İşletme Satışlar Dönüşümü).
+`Aphos\Gelen Kutusu` watched folder per client (1e) · *Araçlar › Excel dönüştürücü* (İşletme Gider Dönüşümü, İşletme Satışlar Dönüşümü) · per-client category rules (cari + keywords) · e-Arşiv as JPG/PNG (QR upscale retry, names/text fallback from OCR),
+QR-less marketplace e-Arşiv PDFs (n11 / hepsiburada templates).
 
 ## Open items
 

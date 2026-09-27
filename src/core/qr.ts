@@ -135,9 +135,11 @@ export function parseQrPayload(raw: string): QrParseResult {
 
   data.vat = [...vatMap.entries()]
     .map(([rate, e]) => {
-      const base = e.base ?? (e.amount !== undefined && rate > 0 ? round2((e.amount * 100) / rate) : 0)
+      // Bazı entegratörler karekoda matrahı 0 yazıyor (KDV tutarı dolu): matrah yazılmamış sayılır
+      const given = e.base === 0 && rate > 0 && (e.amount ?? 0) > 0 ? undefined : e.base
+      const base = given ?? (e.amount !== undefined && rate > 0 ? round2((e.amount * 100) / rate) : 0)
       const amount = e.amount ?? round2((base * rate) / 100)
-      return { rate, base, amount, derived: e.base === undefined ? true : undefined }
+      return { rate, base, amount, derived: given === undefined ? true : undefined }
     })
     .sort((a, b) => b.rate - a.rate)
 

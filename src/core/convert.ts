@@ -5,6 +5,7 @@
 // İkisi de aynı liste biçimini okur (readInvoiceList); fark karşı tarafta (alışta gönderici, satışta alıcı) ve hedef sütunlarda.
 // İleride kullanıcının tanımladığı şablonlar da bu yapıya (Converter) eklenebilir.
 
+import { isPlaceholderId } from './ids'
 import { parseMachineNumber, round2 } from './money'
 import { foldTr } from './text'
 
@@ -124,11 +125,6 @@ export function taxIdText(v: SheetCell | undefined): string {
   const digits = cellText(v).replace(/\D/g, '')
   if (!digits) return ''
   return digits.length < 10 ? digits.padStart(10, '0') : digits
-}
-
-/** Nihai tüketici / yabancı alıcı yer tutucusu (11111111111, 2222222222): tek rakamın tekrarı. */
-export function isPlaceholderId(id: string): boolean {
-  return !id || /^(\d)\1+$/.test(id)
 }
 
 /** Alıcı unvanı -> Adı / Soyadı: iki sözcükse biri biri; daha uzunsa ilk iki sözcük Adı, kalanı Soyadı. */
