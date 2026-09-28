@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { clientIndex } from '../../../core/categorize'
 import { CONVERTERS, type Converter } from '../../../core/convert'
 import { newId } from '../../../core/db'
@@ -6,6 +6,8 @@ import { isNotary, isReviewed, isSmm, isVehicle } from '../../../core/docTypes'
 import { summarizeBatch } from '../../../core/importBatch'
 import { buildExportPayload } from '../../../core/exportPayload'
 import { findRow, suggestClients, totalsOf, type Row } from '../../../core/report'
+import { displayName } from '../../../core/nameCase'
+import { babsLimitOf, babsReport } from '../../../core/reports'
 import { isReceipt } from '../../../core/receipt/toInvoice'
 import type { DocStatus } from '../../../core/types'
 import { nextOpenPeriod, STATUS_LABEL, STATUS_ORDER } from '../../../core/work'
@@ -18,12 +20,16 @@ import { InvoiceDetail } from '../components/InvoiceDetail'
 import { TemplateExportDialog } from '../components/TemplateExportDialog'
 import { Badge, Button, CategoryPill, ClientAvatar, Dropdown, Field, MenuItem, PageHeader, Segmented, StatusPill } from '../components/ui'
 import { needsReview, rowMatches, type InvoiceFilters } from '../filters'
+import { DEFAULT_SUMMARY, loadSummary, saveSummary, SUMMARY_CARDS, SUMMARY_COUNT, toggleSummary, type SummaryCardId } from '../summaryCards'
 import { DIR_SHORT, money, monthLabel, periodLabel, SOURCE_SHORT, trDate, typeLabel } from '../format'
 import {
   IconArrowIn,
   IconArrowOut,
   IconBriefcase,
+  IconChart,
+  IconCheck,
   IconDown,
+  IconEdit,
   IconExcel,
   IconGlobe,
   IconFilePlus,
@@ -32,9 +38,9 @@ import {
   IconFolder,
   IconInbox,
   IconLock,
+  IconMore,
   IconPhone,
   IconPlay,
-  IconQuestion,
   IconSearch,
   IconTrash,
   IconUpload,
@@ -75,8 +81,8 @@ function sortValue(r: Row, k: SortKey): string | number {
 const DRAWER_KEY = 'aphos.drawerWidth'
 const DRAWER_DEFAULT = 480
 const DRAWER_MIN = 380
-/** Çekmece genişlerken listeye en az bu kadar yer bırakılır. */
-const LIST_MIN = 420
+/** Çekmece genişlerken sol sütuna (başlık, özet, araç çubuğu, liste) en az bu kadar yer bırakılır. */
+const LIST_MIN = 540
 
 function loadDrawerWidth(): number {
   try {
@@ -136,15 +142,6 @@ function useDrawerWidth() {
   }
 
   return { pageRef, width, onResizeStart, onResetWidth }
-}
-
-/** Mükellefe gönderilecek soru listesi (WhatsApp / e-posta için düz metin). */
-function questionsText(rows: Row[], heading: string): string {
-  const lines = rows.map((r, i) => {
-    const who = r.counterparty.name || r.counterparty.id || '-'
-    return `${i + 1}. ${trDate(r.inv.date)} · ${who} · ${r.inv.no} · ${money(r.inv.payable)} TL${r.question ? `\n   ${r.question}` : ''}`
-  })
-  return `${heading}\n\n${lines.join('\n')}`
 }
 
 export function InvoicesPage({
@@ -216,6 +213,14 @@ export function InvoicesPage({
   )
   const scopeIn = useMemo(() => totalsOf(scopeRows.filter((r) => r.direction === 'in')), [scopeRows])
   const scopeOut = useMemo(() => totalsOf(scopeRows.filter((r) => r.direction === 'out')), [scopeRows])
+  const stopaj = useMemo(() => {
+    const s = { in: 0, out: 0 }
+    for (const r of scopeRows) if (r.direction === 'in' || r.direction === 'out') s[r.direction] += r.inv.incomeTaxWithholding ?? 0
+    return { in: Math.round(s.in * 100) / 100, out: Math.round(s.out * 100) / 100 }
+  }, [scopeRows])
+  // Özet kartlarının seçimi (kalem): kaydedilen dört kart ve menüdeki taslak (dördü tamamlanınca kaydedilir)
+  const [cards, setCards] = useState<SummaryCardId[]>(loadSummary)
+  const [draftCards, setDraftCards] = useState<SummaryCardId[]>(cards)
 
   const filtered = useMemo(() => {
     const list = rows.filter((r) => inBatch(r) && rowMatches(r, match))
@@ -253,6 +258,8 @@ export function InvoicesPage({
     [rows, client, isMonth, filters.period],
   )
   const periodClosedAt = client && isMonth ? client.closed?.[filters.period] : undefined
+  // Ba / Bs kartı: yalnız bir mükellef ve ay seçiliyken ve kart seçiliyse hesaplanır
+  const babs = useMemo(() => (cards.includes('babs') && client && isMonth ? babsReport(periodRows, db) : null), [cards, client, isMonth, periodRows, db])
   const periodStat = {
     total: periodRows.length,
     done: periodRows.filter((r) => r.status === 'done').length,
@@ -308,11 +315,6 @@ export function InvoicesPage({
     const start = selectedKey ? Math.max(0, keys.indexOf(selectedKey)) : 0
     setSelectedKey(null)
     onProcess(keys, start, contextLabel + (filters.status !== 'all' ? ` · ${STATUS_LABEL[filters.status]}` : ''))
-  }
-
-  const copyQuestions = (list: Row[]) => {
-    const heading = `${contextLabel} için sorularımız:`
-    void api.copyText(questionsText(list, heading)).then(() => toast(`${list.length} soru panoya kopyalandı (WhatsApp / e-postaya yapıştırın)`, 'success'))
   }
 
   const togglePeriodClosed = () => {
@@ -509,17 +511,41 @@ export function InvoicesPage({
     ...(filters.onlyUnreviewed ? [{ label: 'Kontrol bekleyen', clear: { onlyUnreviewed: false } }] : []),
   ]
   const showUnassigned = db.settings.clients.length > 0 && unassigned > 0 && (isAll || filters.client === 'none')
+  // Dönem işlemleri tek "⋯" menüsünde (gruplu); başlık satırı dolmasın
   const monthActions = client && isMonth && !batch && (
-    <>
-      {periodStat.ask > 0 && (
-        <Button size="sm" icon={<IconQuestion size={14} />} onClick={() => copyQuestions(periodRows.filter((r) => r.status === 'ask'))}>
-          Soruları kopyala
-        </Button>
+    <Dropdown
+      trigger={<IconMore size={18} />}
+      triggerClass="btn btn-secondary btn-sm btn-icon"
+      label="Dönem işlemleri"
+      title="Dönem işlemleri"
+      align="right"
+      panelClass="menu-panel"
+    >
+      {(close) => (
+        <>
+          <div className="menu-group">Dönem · {monthLabel(filters.period)}</div>
+          <MenuItem
+            icon={<IconChart size={15} />}
+            onClick={() => {
+              close()
+              nav.openClient(client.id, { section: 'report' })
+            }}
+          >
+            Dönem raporu
+          </MenuItem>
+          <MenuItem
+            icon={<IconLock size={15} />}
+            hint={periodClosedAt ? `kapalı · ${trDate(periodClosedAt.slice(0, 10))}` : undefined}
+            onClick={() => {
+              close()
+              togglePeriodClosed()
+            }}
+          >
+            {periodClosedAt ? 'Dönemi yeniden aç' : 'Dönemi kapat'}
+          </MenuItem>
+        </>
       )}
-      <Button size="sm" variant={periodClosedAt ? 'ghost' : 'secondary'} icon={periodClosedAt ? undefined : <IconLock size={14} />} onClick={togglePeriodClosed}>
-        {periodClosedAt ? 'Dönemi yeniden aç' : 'Dönemi kapat'}
-      </Button>
-    </>
+    </Dropdown>
   )
 
   // Belgeler sekmesinin görünümleri (mükellef sekmesinde yok): tüm mükellefler, atanmamış, son yükleme
@@ -589,13 +615,13 @@ export function InvoicesPage({
     ),
   ].filter(Boolean)
 
-  // Özet kartları: satış, alış, KDV farkı (yalnız kontrol amaçlı), ilerleme
+  // Özet kartları: her zaman dört kart; hangileri olduğu kalem düğmesiyle seçilir (varsayılan satış, alış, KDV farkı, ilerleme)
   const vatDiff = scopeOut.vat - scopeOut.withholding - scopeIn.vat
   const progressTotal = statusCounts.all
   const pct = (n: number) => (progressTotal ? `${(n / progressTotal) * 100}%` : '0%')
-  const summaryCards = (
-    <section className="sum-cards" aria-label="Dönem özeti">
-      <div className="sum-card">
+  const cardBody: Record<SummaryCardId, ReactNode> = {
+    sales: (
+      <div key="sales" className="sum-card">
         <div className="sum-label">Satışlar · {scopeOut.count} belge</div>
         <div className="sum-value">
           {money(scopeOut.base)} <small>matrah</small>
@@ -605,14 +631,19 @@ export function InvoicesPage({
           {scopeOut.withholding > 0 && ` · tevkifat ${money(scopeOut.withholding)}`}
         </div>
       </div>
-      <div className="sum-card">
+    ),
+    purchases: (
+      <div key="purchases" className="sum-card">
         <div className="sum-label">Alışlar · {scopeIn.count} belge</div>
         <div className="sum-value">
           {money(scopeIn.base)} <small>matrah</small>
         </div>
         <div className="sum-sub">İndirilecek KDV {money(scopeIn.vat)}</div>
       </div>
+    ),
+    vatDiff: (
       <div
+        key="vatDiff"
         className="sum-card"
         title="Satışlardaki KDV − alıcının tevkif ettiği KDV − alışlardaki KDV. Devreden KDV dahil değildir; beyanname öncesi muhasebe kayıtlarıyla karşılaştırın."
       >
@@ -620,7 +651,9 @@ export function InvoicesPage({
         <div className="sum-value">{money(vatDiff)}</div>
         <div className="sum-sub">Devreden KDV hariç</div>
       </div>
-      <div className="sum-card sum-progress">
+    ),
+    progress: (
+      <div key="progress" className="sum-card sum-progress">
         <div className="sum-label">
           İlerleme · {statusCounts.done} / {progressTotal} işlendi
         </div>
@@ -636,14 +669,159 @@ export function InvoicesPage({
           <span className="m-new">Yeni {statusCounts.new}</span>
         </div>
       </div>
+    ),
+    withholding: (
+      <div key="withholding" className="sum-card" title="KDV tevkifatı: satışlarda alıcının tevkif ettiği, alışlarda mükellefin sorumlu sıfatıyla beyan edeceği (KDV-2)">
+        <div className="sum-label">Tevkifat</div>
+        <div className="sum-value">{money(scopeOut.withholding + scopeIn.withholding)}</div>
+        <div className="sum-sub">
+          Satış {money(scopeOut.withholding)} · Alış (KDV-2) {money(scopeIn.withholding)}
+        </div>
+      </div>
+    ),
+    stopaj: (
+      <div key="stopaj" className="sum-card" title="Gelir vergisi stopajı (e-SMM vb.)">
+        <div className="sum-label">Stopaj · G.V.</div>
+        <div className="sum-value">{money(stopaj.in + stopaj.out)}</div>
+        <div className="sum-sub">
+          Alış {money(stopaj.in)} · Satış {money(stopaj.out)}
+        </div>
+      </div>
+    ),
+    babs: babs ? (
+      <button
+        key="babs"
+        type="button"
+        className="sum-card sum-card-btn"
+        onClick={() => client && nav.openClient(client.id, { section: 'report' })}
+        title="Aynı karşı tarafla aylık KDV hariç toplamı sınırı aşanlar; ayrıntı Dönem raporunda"
+      >
+        <div className="sum-label">Ba / Bs · sınır {money(babsLimitOf(db))}</div>
+        <div className="sum-value">
+          {babs.ba.length} / {babs.bs.length} <small>karşı taraf</small>
+        </div>
+        <div className="sum-sub">Form Ba (alış) · Form Bs (satış)</div>
+      </button>
+    ) : (
+      <div key="babs" className="sum-card">
+        <div className="sum-label">Ba / Bs</div>
+        <div className="sum-value">—</div>
+        <div className="sum-sub">Bir mükellef ve ay seçin</div>
+      </div>
+    ),
+    questions: (
+      <button key="questions" type="button" className="sum-card sum-card-btn" onClick={() => set({ status: 'ask' })} disabled={!statusCounts.ask}>
+        <div className="sum-label">Açık sorular</div>
+        <div className={`sum-value ${statusCounts.ask ? 'tone-ask' : ''}`}>
+          {statusCounts.ask} <small>belge</small>
+        </div>
+        <div className="sum-sub">{statusCounts.ask ? 'Sorulacak belgeleri göster' : 'Sorulacak belge yok'}</div>
+      </button>
+    ),
+  }
+  const summaryCards = (
+    <section className="sum-cards" aria-label="Dönem özeti">
+      {cards.map((id) => cardBody[id])}
+      <Dropdown
+        trigger={<IconEdit size={14} />}
+        triggerClass="icon-btn sum-edit"
+        label="Özet kartlarını seç"
+        title="Özet kartlarını seç"
+        align="right"
+        panelClass="menu-panel sum-edit-panel"
+      >
+        {() => {
+          const toggle = (id: SummaryCardId) => {
+            const next = toggleSummary(draftCards, id)
+            setDraftCards(next)
+            if (next.length === SUMMARY_COUNT) {
+              setCards(next)
+              saveSummary(next)
+            }
+          }
+          return (
+            <>
+              <div className="menu-group">Özet kartları · {draftCards.length} / {SUMMARY_COUNT}</div>
+              {SUMMARY_CARDS.map((c) => {
+                const on = draftCards.includes(c.id)
+                return (
+                  <MenuItem
+                    key={c.id}
+                    icon={<span className={`sum-check ${on ? 'on' : ''}`}>{on && <IconCheck size={11} />}</span>}
+                    hint={on ? `${draftCards.indexOf(c.id) + 1}.` : c.hint}
+                    onClick={() => toggle(c.id)}
+                  >
+                    {c.label}
+                  </MenuItem>
+                )
+              })}
+              <div className="menu-note">
+                {draftCards.length < SUMMARY_COUNT
+                  ? `${SUMMARY_COUNT - draftCards.length} kart daha seçin.`
+                  : 'Kartlar seçim sırasıyla gösterilir.'}{' '}
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={() => {
+                    setDraftCards(DEFAULT_SUMMARY)
+                    setCards(DEFAULT_SUMMARY)
+                    saveSummary(DEFAULT_SUMMARY)
+                  }}
+                >
+                  Varsayılana dön
+                </button>
+              </div>
+            </>
+          )
+        }}
+      </Dropdown>
     </section>
   )
 
-  // Belge paneli kapalı başlar; bir belge açılınca listenin yanında (liste görünür kalır), ✕ / Esc ile kapanır
+  // Tek satırlık özet: sol sütun daralınca (belge paneli açıkken) dört kartın yerine aynı dört değer tek satırda
+  const stripItem: Record<SummaryCardId, { label: string; value: ReactNode; title?: string }> = {
+    sales: { label: 'Satış', value: money(scopeOut.base), title: `Satışlar · ${scopeOut.count} belge · KDV ${money(scopeOut.vat)}` },
+    purchases: { label: 'Alış', value: money(scopeIn.base), title: `Alışlar · ${scopeIn.count} belge · KDV ${money(scopeIn.vat)}` },
+    vatDiff: { label: 'KDV farkı', value: money(vatDiff), title: 'Kontrol amaçlı; devreden KDV hariç' },
+    progress: {
+      label: 'İşlendi',
+      value: (
+        <>
+          {statusCounts.done}/{progressTotal}
+          <span className="sum-meter strip-meter" aria-hidden="true">
+            <i className="m-done" style={{ width: pct(statusCounts.done) }} />
+            <i className="m-checked" style={{ width: pct(statusCounts.checked) }} />
+            <i className="m-ask" style={{ width: pct(statusCounts.ask) }} />
+          </span>
+        </>
+      ),
+    },
+    withholding: { label: 'Tevkifat', value: money(scopeOut.withholding + scopeIn.withholding) },
+    stopaj: { label: 'Stopaj', value: money(stopaj.in + stopaj.out) },
+    babs: { label: 'Ba/Bs', value: babs ? `${babs.ba.length}/${babs.bs.length}` : '—', title: babs ? undefined : 'Bir mükellef ve ay seçin' },
+    questions: { label: 'Soru', value: <span className={statusCounts.ask ? 'tone-ask' : ''}>{statusCounts.ask}</span> },
+  }
+  const summaryStrip = (
+    <section className="sum-strip" aria-label="Dönem özeti">
+      {cards.map((id) => (
+        <span key={id} className="strip-item" title={stripItem[id].title}>
+          <span className="strip-label">{stripItem[id].label}</span>
+          <strong>{stripItem[id].value}</strong>
+        </span>
+      ))}
+    </section>
+  )
+
+  // Belge paneli kapalı başlar; bir belge açılınca sağda sekme çubuğunun altından sayfanın dibine kadar açılır (başlık, özet,
+  // araç çubuğu ve liste solda daralır), ✕ / Esc ile kapanır. Kapalıyken yer ayrılmaz.
   const panelOpen = !!selected
 
   return (
-    <div className="page page-with-drawer">
+    <div
+      ref={drawer.pageRef}
+      className={`page page-with-drawer ${panelOpen ? 'drawer-open' : ''}`}
+      style={panelOpen ? { gridTemplateColumns: `minmax(${LIST_MIN}px, 1fr) min(${drawer.width}px, calc(100% - ${LIST_MIN}px))` } : undefined}
+    >
       <div className="page-main list-layout">
         {batch ? (
           <header className="context-bar">
@@ -661,6 +839,7 @@ export function InvoicesPage({
           <ContextBar filters={filters} onChange={set} showDirection right={monthActions || viewSwitch} />
         )}
         {!batch && summaryCards}
+        {!batch && summaryStrip}
 
         {!db.settings.clients.length && (
           <div className="banner">
@@ -807,7 +986,7 @@ export function InvoicesPage({
             trigger={
               <>
                 <IconUpload size={15} />
-                <span>Yükle</span>
+                <span className="tb-label">Yükle</span>
                 <IconDown size={12} />
               </>
             }
@@ -877,7 +1056,7 @@ export function InvoicesPage({
             trigger={
               <>
                 <IconExcel />
-                <span>Excel</span>
+                <span className="tb-label">Excel</span>
                 <IconDown size={12} />
               </>
             }
@@ -978,20 +1157,10 @@ export function InvoicesPage({
                 <span className="status-count">{statusCounts[s]}</span>
               </button>
             ))}
-            {filters.status === 'ask' && filtered.length > 0 && (
-              <Button size="sm" variant="ghost" icon={<IconQuestion size={14} />} onClick={() => copyQuestions(filtered)}>
-                Soruları kopyala
-              </Button>
-            )}
           </div>
         )}
 
-        {/* Liste ve belge paneli yan yana; panelin sol kenarı sürüklenerek genişletilir */}
-        <div
-          ref={drawer.pageRef}
-          className={`list-split ${panelOpen ? 'drawer-open' : ''}`}
-          style={panelOpen ? { gridTemplateColumns: `minmax(${LIST_MIN}px, 1fr) min(${drawer.width}px, calc(100% - ${LIST_MIN}px))` } : undefined}
-        >
+        <div className="list-split">
           <div className="table-wrap">
             <table className="grid">
               <thead>
@@ -1076,7 +1245,7 @@ export function InvoicesPage({
                       </td>
                       <td className="cp">
                         <div className="ellipsis" title={r.counterparty.name}>
-                          {r.counterparty.name || <span className="muted">—</span>}
+                          {displayName(r.counterparty.name) || <span className="muted">—</span>}
                         </div>
                         <div className="mono muted small">{r.counterparty.id}</div>
                       </td>
@@ -1166,17 +1335,18 @@ export function InvoicesPage({
               <div className="muted small pad">İlk {MAX_ROWS} satır gösteriliyor; daraltmak için filtre kullanın (Excel'e hepsi aktarılır).</div>
             )}
           </div>
-        {selected ? (
-          <InvoiceDetail
-            key={selected.inv.key}
-            row={selected}
-            onClose={() => setSelectedKey(null)}
-            onResizeStart={drawer.onResizeStart}
-            onResetWidth={drawer.onResetWidth}
-          />
-        ) : null}
         </div>
       </div>
+      {/* Belge paneli: sayfanın sağında tam yükseklikte; sol kenarı sürüklenerek genişletilir */}
+      {selected ? (
+        <InvoiceDetail
+          key={selected.inv.key}
+          row={selected}
+          onClose={() => setSelectedKey(null)}
+          onResizeStart={drawer.onResizeStart}
+          onResetWidth={drawer.onResetWidth}
+        />
+      ) : null}
       {templateExport && (
         <TemplateExportDialog
           converter={templateExport}

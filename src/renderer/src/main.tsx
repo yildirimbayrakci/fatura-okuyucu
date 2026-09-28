@@ -5,9 +5,11 @@ import { ArchiverProvider } from './archiver'
 import { ImporterProvider } from './importer'
 import { StoreProvider } from './store'
 import './styles.css'
+import { installFocusFix } from './focusFix'
 import { initTheme } from './theme'
 
 initTheme()
+installFocusFix()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

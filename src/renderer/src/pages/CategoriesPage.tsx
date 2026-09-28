@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { cleanRules, findKeywordMatch, matchTexts, parseKeywords, setKeywordRule, setPartyRule, updateClientRules, withClientRules } from '../../../core/categorize'
 import { CATEGORY_COLORS, newId } from '../../../core/db'
+import { displayName } from '../../../core/nameCase'
 import { totalsOf } from '../../../core/report'
 import type { Category, CategoryDirection } from '../../../core/types'
 import { ClientSwitcher } from '../components/ContextBar'
@@ -139,7 +140,7 @@ export function CategoriesPage({
     <div className="page">
       <PageHeader
         title="Kategoriler"
-        subtitle="Kategoriler tüm mükelleflerde ortaktır; kurallar genel ya da mükellefe özel yazılır. Belge; elle seçim → mükellefin cari kuralı → mükellefin anahtar kelimesi → genel cari varsayılanı → genel anahtar kelime sırasıyla kategorilenir. Listede üstteki kategori önceliklidir."
+        subtitle={`${db.categories.length} kategori${scopeClient ? ` · kurallar: ${displayName(scopeClient.name)}` : ''}`}
         actions={
           <>
             <span className="rule-scope">
@@ -159,6 +160,10 @@ export function CategoriesPage({
           </>
         }
       />
+      <p className="page-note">
+        Kategoriler tüm mükelleflerde ortaktır; kurallar genel ya da mükellefe özel yazılır. Sıra: elle seçim → mükellefin cari kuralı → mükellefin
+        anahtar kelimesi → genel cari varsayılanı → genel anahtar kelime. Listede üstteki kategori önceliklidir.
+      </p>
       <div className="split">
         <div className="panel list-panel">
           {db.categories.map((c, i) => (
@@ -278,7 +283,7 @@ export function CategoriesPage({
                   const assigned = r.categoryId === selected.id
                   return (
                     <div key={r.key} className="match-row">
-                      <span className="ellipsis">{r.counterparty.name ?? r.counterparty.id}</span>
+                      <span className="ellipsis">{displayName(r.counterparty.name) || r.counterparty.id}</span>
                       <span className="muted ellipsis small">{r.inv.itemsText}</span>
                       <span className="num">{money(r.inv.taxInclusive)}</span>
                       {!assigned && (
@@ -300,15 +305,17 @@ export function CategoriesPage({
 
       <div className="panel">
         <h3 className="panel-title">
-          Kategorisiz belgeler — cari bazında hızlı atama{scopeClient && ` (yalnız ${scopeClient.name})`}{' '}
-          <span className="muted">({uncategorized.length} cari)</span>
+          Kategorisiz belgeler{' '}
+          <span className="muted small">
+            cari bazında hızlı atama · {uncategorized.length} cari{scopeClient && ` · yalnız ${displayName(scopeClient.name)}`}
+          </span>
         </h3>
         {uncategorized.length ? (
-          <table className="grid compact">
+          <div className="table-flat">
+          <table className="grid compact static">
             <thead>
               <tr>
                 <th>Karşı taraf</th>
-                <th>VKN/TCKN</th>
                 <th className="num">Belge</th>
                 <th className="num">Toplam</th>
                 <th>{scopeClient ? 'Bu mükellefte kategori ata' : 'Varsayılan kategori ata (genel)'}</th>
@@ -317,8 +324,10 @@ export function CategoriesPage({
             <tbody>
               {uncategorized.map((u) => (
                 <tr key={u.id}>
-                  <td>{u.name ?? '—'}</td>
-                  <td className="mono">{u.id}</td>
+                  <td>
+                    <div className="ellipsis">{displayName(u.name) || '—'}</div>
+                    <div className="mono muted small">{u.id}</div>
+                  </td>
                   <td className="num">{u.count}</td>
                   <td className="num">{money(u.total)}</td>
                   <td>
@@ -335,6 +344,7 @@ export function CategoriesPage({
               ))}
             </tbody>
           </table>
+          </div>
         ) : (
           <p className="muted">Tüm belgeler bir kategoriye atanmış.</p>
         )}

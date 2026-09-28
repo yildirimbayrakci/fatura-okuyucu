@@ -29,6 +29,8 @@ let folder = ''
 let host: () => BrowserWindow | undefined = () => undefined
 let send: (channel: string, ...args: unknown[]) => void = () => undefined
 let hidden = false
+/** Şu an görünen portal hesabı (yoksa null): klavye odağı yalnız o zaman portalda kalabilir */
+let shown: string | null = null
 let lastBounds = { x: 0, y: 0, width: 1200, height: 800 }
 let seq = 0
 
@@ -77,7 +79,8 @@ export function openPortal(req: PortalOpenRequest): { ok: boolean; error?: strin
   if (!win) return { ok: false, error: 'Aphos penceresi yok' }
   const partition = partitionOf(req.accountId)
   wireSession(req.accountId, partition)
-  const webPreferences = { partition, sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false }
+  // backgroundThrottling kapalı: gizliyken de çizmeye devam eder, yeniden gösterilince boş (beyaz) kare görünmez
+  const webPreferences = { partition, sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false, backgroundThrottling: false }
   const view = new WebContentsView({ webPreferences })
   view.setBackgroundColor('#ffffff')
   view.setVisible(false)
@@ -86,15 +89,19 @@ export function openPortal(req: PortalOpenRequest): { ok: boolean; error?: strin
   const ctx: Ctx = { req, view }
   accounts.set(req.accountId, ctx)
   const wc = view.webContents
-  // Portalın açtığı yeni sekmeler (PDF görüntüleme vb.) aynı oturumla ayrı pencerede
+  // Portalın açtığı yeni sekmeler (PDF görüntüleme vb.) aynı oturumla ayrı pencerede. Pencere gizli açılır, bir sayfa yüklenince
+  // gösterilir: bazı portallar (Trendyol) indirmeyi yeni pencerede başlatır; o pencere hiç görünmez ve indirme bitince kapanır.
   wc.setWindowOpenHandler(({ url: u }) =>
     /^https?:/i.test(u)
-      ? { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, show: !hidden, title: `${ctx.req.clientName} · portal`, webPreferences } }
+      ? { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, show: false, title: `${ctx.req.clientName} · portal`, webPreferences } }
       : { action: 'deny' },
   )
   wc.on('did-create-window', (w) => {
     popups.add(w)
     w.on('closed', () => popups.delete(w))
+    w.webContents.once('did-navigate', () => {
+      if (!hidden && !w.isDestroyed()) w.show()
+    })
   })
   wc.on('did-finish-load', () => void fill(req.accountId))
   wc.on('did-navigate-in-page', () => void fill(req.accountId))
@@ -117,6 +124,7 @@ export function showPortal(accountId: string, b: PortalBounds, focus = false): b
   if (!win.contentView.children.includes(ctx.view)) win.contentView.addChildView(ctx.view)
   ctx.view.setBounds(lastBounds)
   ctx.view.setVisible(true)
+  shown = accountId
   if (focus) ctx.view.webContents.focus()
   report(accountId)
   return true
@@ -124,6 +132,7 @@ export function showPortal(accountId: string, b: PortalBounds, focus = false): b
 
 export function hidePortal(accountId?: string) {
   for (const [id, ctx] of accounts) if ((!accountId || id === accountId) && alive(ctx)) ctx.view.setVisible(false)
+  if (!accountId || accountId === shown) shown = null
   // Klavye portalda kalmasın
   const win = host()
   if (win && !win.isDestroyed()) win.webContents.focus()
@@ -185,9 +194,15 @@ function wireSession(accountId: string, partition: string) {
   wiredSessions.add(partition)
   const ses = session.fromPartition(partition)
   ses.setPermissionRequestHandler((_wc, _permission, cb) => cb(false))
-  ses.on('will-download', (_e, item) => {
+  ses.on('will-download', (_e, item, source) => {
     const req = accounts.get(accountId)?.req
     if (!req) return item.cancel()
+    // Yalnız indirme için açılmış (hiç sayfa göstermemiş) portal penceresi indirme bitince kapanır
+    const popup = source && !source.isDestroyed() ? BrowserWindow.fromWebContents(source) : null
+    if (popup && popups.has(popup) && !popup.isVisible())
+      item.once('done', () => {
+        if (!popup.isDestroyed()) popup.close()
+      })
     const dir = join(folder, safeDir(req.clientName), localDay())
     mkdirSync(dir, { recursive: true })
     const path = join(dir, uniqueFileName(dir, item.getFilename()))
@@ -257,6 +272,26 @@ async function fill(accountId: string) {
   await wc.executeJavaScript(script, true).catch(() => undefined)
 }
 
+/**
+ * Görünen portal sayfasının anlık görüntüsü (JPEG data URL). Aphos'un açılır menüsü / penceresi portalın üstüne gelince görünüm
+ * gizlenir (yerel görünüm her zaman en üstte çizilir); arayüz bu görüntüyü yer tutucuda gösterir, sayfa boş kalmaz.
+ */
+export async function snapshotPortal(accountId: string): Promise<string | null> {
+  const ctx = accounts.get(accountId)
+  if (!alive(ctx) || shown !== accountId) return null
+  try {
+    const img = await ctx.view.webContents.capturePage()
+    return img.isEmpty() ? null : `data:image/jpeg;base64,${img.toJPEG(85).toString('base64')}`
+  } catch {
+    return null
+  }
+}
+
+/** Görünür bir portal var mı (pencere öne gelince klavye odağı Aphos'a mı verilsin kararı için). */
+export function portalShown(): boolean {
+  return !!shown && alive(accounts.get(shown))
+}
+
 /** Otomatik test: portal görünümünün sayfası. */
 export function portalContentsFor(accountId: string): WebContents | undefined {
   const ctx = accounts.get(accountId)
@@ -274,6 +309,7 @@ export async function forgetPortal(accountId: string) {
   const ctx = accounts.get(accountId)
   if (ctx) destroy(ctx)
   accounts.delete(accountId)
+  if (shown === accountId) shown = null
   await session.fromPartition(partitionOf(accountId)).clearStorageData()
 }
 

@@ -199,6 +199,8 @@ export interface AppApi {
   /** Telefondan yeni fotoğraf geldiğinde çağrılır (telefonda seçilen mükellefle). */
   onPhoneFile(cb: (path: string, clientId?: string) => void): void
   copyText(text: string): Promise<void>
+  /** Klavye odağını pencereye geri verir (confirm() sonrası yazı kutuları odak almıyorsa) */
+  fixFocus(): Promise<void>
   openPath(path: string): Promise<string>
   showInFolder(path: string): Promise<void>
   /** Kaydetme penceresi açar; iptal edilirse null. targetPath verilirse doğrudan oraya yazar. */
@@ -221,6 +223,8 @@ export interface AppApi {
   portalShow(accountId: string, bounds: PortalBounds, focus?: boolean): Promise<boolean>
   /** Portal görünümünü gizler (kapatmaz: sayfa ve oturum korunur); hesap verilmezse hepsi. */
   portalHide(accountId?: string): Promise<void>
+  /** Görünen portal sayfasının görüntüsü (JPEG data URL; görünür değilse null) */
+  portalSnapshot(accountId: string): Promise<string | null>
   portalNav(accountId: string, action: PortalNavAction): Promise<void>
   onPortalState(cb: (s: PortalState) => void): void
   /** Şifreyi şifreli dosyaya yazar (null: siler); şifreleme yoksa false. Şifre arayüze hiç geri verilmez. */
@@ -290,6 +294,7 @@ export const IPC = {
   phoneStatus: 'phone:status',
   phoneFile: 'phone:file',
   copyText: 'clipboard:write',
+  fixFocus: 'window:fixFocus',
   openPath: 'files:open',
   showInFolder: 'files:showInFolder',
   exportExcel: 'excel:export',
@@ -306,6 +311,7 @@ export const IPC = {
   portalForget: 'portal:forget',
   portalShow: 'portal:show',
   portalHide: 'portal:hide',
+  portalSnapshot: 'portal:snapshot',
   portalNav: 'portal:nav',
   portalState: 'portal:state',
   portalDownload: 'portal:download',

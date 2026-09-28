@@ -1,14 +1,16 @@
 // Uygulama içi belge görüntüleyici: PDF (PDFium ile, sayfa sayfa), fotoğraf (fiş bölgesi vurgulu), XML (metin).
 
 import JSZip from 'jszip'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import type { Invoice, PhotoRegion } from '../../../core/types'
+import { embeddedXslt, ublView, viewFromInvoice } from '../../../core/ublView'
 import { api } from '../api'
 import { useArchiver } from '../archiver'
 import { closeViewerDoc, openViewerDoc, renderViewerPage, type ViewerDoc } from '../engine/client'
 import { baseName, IMAGE_EXT } from '../format'
-import { IconExternal, IconFolder, IconWarn } from '../icons'
+import { IconExternal, IconFolder, IconUp, IconWarn } from '../icons'
 import { useStore } from '../store'
+import { UblSummary } from './UblSummary'
 import { Button } from './ui'
 
 const ZOOMS = [0.5, 0.67, 0.8, 1, 1.25, 1.5, 2, 2.5, 3]
@@ -26,6 +28,19 @@ export function useElementWidth(ref: RefObject<HTMLElement | null>): number {
   return w
 }
 
+/** Belge panelinde "belgeyi gizle": verilirse görüntüleyici çubuğunun en solunda gösterilir (işleme modunda yok). */
+export const ViewerCollapseContext = createContext<(() => void) | null>(null)
+
+function CollapseBtn() {
+  const collapse = useContext(ViewerCollapseContext)
+  if (!collapse) return null
+  return (
+    <button type="button" className="icon-btn viewer-collapse" onClick={collapse} title="Belgeyi gizle (yalnız bilgiler)" aria-label="Belgeyi gizle">
+      <IconUp size={15} />
+    </button>
+  )
+}
+
 function stepZoom(z: number, dir: 1 | -1): number {
   if (dir > 0) return ZOOMS.find((x) => x > z + 0.001) ?? z
   return [...ZOOMS].reverse().find((x) => x < z - 0.001) ?? z
@@ -36,14 +51,18 @@ function Toolbar({
   setZoom,
   info,
   path,
+  extra,
 }: {
   zoom: number
   setZoom: (z: number) => void
   info?: ReactNode
   path: string
+  /** Sağdaki düğmelerin başında (ör. fotoğrafta Fiş / Tüm fotoğraf) */
+  extra?: ReactNode
 }) {
   return (
     <div className="viewer-bar">
+      <CollapseBtn />
       <div className="viewer-zoom">
         <button type="button" className="icon-btn" onClick={() => setZoom(stepZoom(zoom, -1))} disabled={zoom <= ZOOMS[0]} aria-label="Uzaklaştır" title="Uzaklaştır">
           −
@@ -64,6 +83,7 @@ function Toolbar({
       </div>
       <div className="viewer-info">{info}</div>
       <div className="viewer-actions">
+        {extra}
         <button type="button" className="icon-btn" onClick={() => api.showInFolder(path)} title="Klasörde göster">
           <IconFolder size={15} />
         </button>
@@ -235,6 +255,16 @@ export function PdfViewer({ path, entry, startPage = 1 }: { path: string; entry?
   )
 }
 
+function clampRegion(r: PhotoRegion, w: number, h: number): PhotoRegion {
+  const x = Math.max(0, Math.min(w - 1, r.x))
+  const y = Math.max(0, Math.min(h - 1, r.y))
+  return { x, y, w: Math.max(1, Math.min(w - x, r.w)), h: Math.max(1, Math.min(h - y, r.h)) }
+}
+
+/**
+ * Fotoğraf. Kaydın fotoğraftaki yeri (fiş bölgesi) biliniyorsa varsayılan "Fiş" görünümü: yalnız o bölge gösterilir ve
+ * yakınlaştırma o bölgeyi büyütür (%100 = fiş panel genişliğinde). "Tüm fotoğraf" görünümünde bölge çerçeveyle işaretlenir.
+ */
 export function PhotoViewer({ path, region }: { path: string; region?: PhotoRegion }) {
   const scroll = useRef<HTMLDivElement>(null)
   const width = useElementWidth(scroll)
@@ -242,6 +272,7 @@ export function PhotoViewer({ path, region }: { path: string; region?: PhotoRegi
   const [size, setSize] = useState<{ w: number; h: number }>()
   const [error, setError] = useState('')
   const [zoom, setZoom] = useState(1)
+  const [focus, setFocus] = useState(true)
   useCtrlWheelZoom(scroll, zoom, setZoom)
   const panning = usePan(scroll)
 
@@ -255,7 +286,15 @@ export function PhotoViewer({ path, region }: { path: string; region?: PhotoRegi
       .then((bytes) => {
         if (!alive) return
         u = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>]))
-        setUrl(u)
+        // Boyut önce öğrenilir: fiş görünümü ilk karede doğru kesilir (tüm fotoğraf bir an görünmez)
+        const probe = new Image()
+        probe.onload = () => {
+          if (!alive) return
+          setSize({ w: probe.naturalWidth, h: probe.naturalHeight })
+          setUrl(u)
+        }
+        probe.onerror = () => alive && setError('görüntü çözülemedi')
+        probe.src = u
       })
       .catch((e: Error) => alive && setError(e.message))
     return () => {
@@ -264,26 +303,62 @@ export function PhotoViewer({ path, region }: { path: string; region?: PhotoRegi
     }
   }, [path])
 
+  const crop = focus && region && size ? clampRegion(region, size.w, size.h) : null
   const shownW = Math.max(160, (width - 28) * zoom)
-  const k = size ? shownW / size.w : 0
+  // Ekran pikseli / fotoğraf pikseli: fiş görünümünde bölge, diğerinde tüm fotoğraf panel genişliğine sığar
+  const k = size ? shownW / (crop ? crop.w : size.w) : 0
 
-  // Fiş bölgesini görünür alana getir
+  // Görünüm ya da belge değişince: fiş görünümünde başa, tüm fotoğrafta fiş bölgesine git
   useEffect(() => {
-    if (!size || !region || !scroll.current) return
     const el = scroll.current
-    el.scrollTop = Math.max(0, region.y * k - 40)
-    el.scrollLeft = Math.max(0, region.x * k - 20)
-  }, [size, region, k])
+    if (!size || !el) return
+    if (crop || !region) {
+      el.scrollTop = 0
+      el.scrollLeft = 0
+    } else {
+      el.scrollTop = Math.max(0, region.y * k - 40)
+      el.scrollLeft = Math.max(0, region.x * k - 20)
+    }
+    // yalnız görünüm / belge değişince (yakınlaştırmada kaydırma korunur)
+  }, [size, region, focus])
+
+  const modeSwitch = region && (
+    <div className="viewer-mode" role="group" aria-label="Fotoğraf görünümü">
+      <button type="button" className={focus ? 'active' : ''} onClick={() => (setFocus(true), setZoom(1))} title="Yalnız bu kaydın fotoğraftaki bölgesi">
+        Fiş
+      </button>
+      <button type="button" className={!focus ? 'active' : ''} onClick={() => (setFocus(false), setZoom(1))} title="Tüm fotoğraf, bölge işaretli">
+        Tüm fotoğraf
+      </button>
+    </div>
+  )
 
   return (
     <div className="viewer">
-      <Toolbar zoom={zoom} setZoom={setZoom} path={path} info={size && `${size.w} × ${size.h} px`} />
+      <Toolbar
+        zoom={zoom}
+        setZoom={setZoom}
+        path={path}
+        info={size && (crop ? `${Math.round(crop.w)} × ${Math.round(crop.h)} px bölge` : `${size.w} × ${size.h} px`)}
+        extra={modeSwitch}
+      />
       <div className={`viewer-scroll pan ${panning ? 'panning' : ''}`} ref={scroll}>
         {error && <div className="viewer-msg">Fotoğraf açılamadı: {error}</div>}
-        {url && (
+        {url && size && crop && (
+          <div className="photo-page" style={{ width: shownW, height: Math.round(crop.h * k) }}>
+            <img
+              src={url}
+              alt=""
+              draggable={false}
+              className="photo-cropped"
+              style={{ width: size.w * k, left: -crop.x * k, top: -crop.y * k }}
+            />
+          </div>
+        )}
+        {url && size && !crop && (
           <div className="photo-page" style={{ width: shownW }}>
-            <img src={url} alt="" draggable={false} onLoad={(e) => setSize({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} />
-            {size && region && (
+            <img src={url} alt="" draggable={false} />
+            {region && (
               <div
                 className="photo-region"
                 style={{ left: region.x * k, top: region.y * k, width: region.w * k, height: region.h * k }}
@@ -313,11 +388,66 @@ function prettyXml(xml: string): string {
   return out.join('\n')
 }
 
-export function XmlViewer({ path, entry }: { path: string; entry?: string }) {
+/**
+ * Faturaya gömülü XSLT ile entegratörün fatura görünümü (HTML). Çalışmazsa null (okunur özet gösterilir).
+ * HTML komut dosyası çalıştırmayan korumalı bir çerçevede gösterilir; dış adreslere (http) giden resim / yazı tipi CSP'ye takılır.
+ */
+function renderOfficial(xml: string): string | null {
+  try {
+    const xslt = embeddedXslt(xml)
+    if (!xslt || typeof XSLTProcessor === 'undefined') return null
+    const parse = (s: string) => {
+      const d = new DOMParser().parseFromString(s, 'application/xml')
+      return d.getElementsByTagName('parsererror').length ? null : d
+    }
+    const xmlDoc = parse(xml)
+    const xslDoc = parse(xslt)
+    if (!xmlDoc || !xslDoc) return null
+    const p = new XSLTProcessor()
+    p.importStylesheet(xslDoc)
+    const out = p.transformToDocument(xmlDoc)
+    const root = out?.documentElement
+    if (!root || !root.textContent?.trim()) return null
+    return `<!doctype html>${root.outerHTML}`
+  } catch {
+    return null
+  }
+}
+
+type XmlMode = 'belge' | 'ozet' | 'kaynak'
+const XML_MODE_KEY = 'aphos.xmlMode'
+
+function loadXmlMode(): XmlMode {
+  try {
+    const v = localStorage.getItem(XML_MODE_KEY)
+    return v === 'ozet' || v === 'kaynak' ? v : 'belge'
+  } catch {
+    return 'belge'
+  }
+}
+
+/**
+ * XML belge: "Belge" = gömülü şablonla faturanın kendi görünümü, "Özet" = tüm bilgilerin okunur sayfası (şablon yoksa varsayılan),
+ * "Kaynak" = girintili XML metni. Seçim hatırlanır.
+ */
+export function XmlViewer({ path, entry, inv }: { path: string; entry?: string; inv?: Invoice }) {
   const [text, setText] = useState<string>()
   const [error, setError] = useState('')
+  const [mode, setModeState] = useState<XmlMode>(loadXmlMode)
+  const [zoom, setZoom] = useState(1)
+  const setMode = (m: XmlMode) => {
+    setModeState(m)
+    setZoom(1)
+    try {
+      localStorage.setItem(XML_MODE_KEY, m)
+    } catch {
+      // yalnız bu oturum
+    }
+  }
   useEffect(() => {
     let alive = true
+    setText(undefined)
+    setError('')
     api
       .readFile(path)
       .then(async (bytes) => {
@@ -327,27 +457,67 @@ export function XmlViewer({ path, entry }: { path: string; entry?: string }) {
           if (!f) throw new Error('ZIP içinde bulunamadı')
           data = await f.async('uint8array')
         }
-        const xml = new TextDecoder('utf-8').decode(data)
-        if (alive) setText(prettyXml(xml.length > 2_000_000 ? xml.slice(0, 2_000_000) : xml))
+        if (alive) setText(new TextDecoder('utf-8').decode(data))
       })
       .catch((e: Error) => alive && setError(e.message))
     return () => {
       alive = false
     }
   }, [path, entry])
+
+  const official = useMemo(() => (text ? renderOfficial(text) : null), [text])
+  const view = useMemo(() => (text ? ublView(text) : null), [text])
+  const summary = view ?? (inv ? viewFromInvoice(inv) : null)
+  const source = useMemo(() => (text && mode === 'kaynak' ? prettyXml(text.length > 2_000_000 ? text.slice(0, 2_000_000) : text) : ''), [text, mode])
+  // Şablon yoksa "Belge" yerine özet; özet de yoksa kaynak
+  const shown: XmlMode = mode === 'belge' && !official ? (summary ? 'ozet' : 'kaynak') : mode === 'ozet' && !summary ? 'kaynak' : mode
+  const frameHtml = useMemo(
+    () => (official ? official.replace(/<head[^>]*>/i, (h) => `${h}<style>html{zoom:${zoom}}</style>`) : ''),
+    [official, zoom],
+  )
+
+  const modeSwitch = text !== undefined && (
+    <div className="viewer-mode" role="group" aria-label="XML görünümü">
+      {official && (
+        <button type="button" className={shown === 'belge' ? 'active' : ''} onClick={() => setMode('belge')} title="Faturanın kendi şablonuyla görünümü">
+          Belge
+        </button>
+      )}
+      {summary && (
+        <button type="button" className={shown === 'ozet' ? 'active' : ''} onClick={() => setMode('ozet')} title="Tüm bilgiler okunur düzende">
+          Özet
+        </button>
+      )}
+      <button type="button" className={shown === 'kaynak' ? 'active' : ''} onClick={() => setMode('kaynak')} title="XML kaynağı (etiketlerle)">
+        Kaynak
+      </button>
+    </div>
+  )
+
   return (
     <div className="viewer">
-      <div className="viewer-bar">
-        <div className="viewer-info">{text && /serbestMeslekMakbuz/.test(text) ? 'e-SMM XML' : 'UBL-TR XML'}</div>
-        <div className="viewer-actions">
-          <button type="button" className="icon-btn" onClick={() => api.showInFolder(path)} title="Klasörde göster">
-            <IconFolder size={15} />
-          </button>
-        </div>
-      </div>
-      <div className="viewer-scroll">
+      <Toolbar
+        zoom={zoom}
+        setZoom={setZoom}
+        path={path}
+        info={text !== undefined && (/serbestMeslekMakbuz|eArsivVeri/.test(text.slice(0, 5000)) ? 'e-SMM XML' : 'UBL-TR XML')}
+        extra={modeSwitch}
+      />
+      <div className={`viewer-scroll xml-scroll xml-${shown}`}>
         {error && <div className="viewer-msg">XML açılamadı: {error}</div>}
-        {text !== undefined && <pre className="xml-view">{text}</pre>}
+        {text !== undefined && shown === 'belge' && (
+          <iframe className="xslt-frame" sandbox="" srcDoc={frameHtml} title="Fatura görünümü" />
+        )}
+        {text !== undefined && shown === 'ozet' && summary && (
+          <div style={{ zoom }}>
+            <UblSummary view={summary} fromRecord={!view} />
+          </div>
+        )}
+        {text !== undefined && shown === 'kaynak' && (
+          <pre className="xml-view" style={{ zoom }}>
+            {source}
+          </pre>
+        )}
       </div>
     </div>
   )
@@ -409,11 +579,18 @@ export function DocViewer({ inv }: { inv: Invoice }) {
       alive = false
     }
   }, [s.file])
-  if (missing) return <MissingFile inv={inv} />
   // Tür dosyanın kendisinden (Belgeler'e çıkarılan ZIP girişi artık ayrı dosya)
   const name = s.entry ?? s.file
-  if (s.kind === 'photo' || IMAGE_EXT.test(name)) return <PhotoViewer path={s.file} region={s.region} />
-  if (/\.pdf$/i.test(name)) return <PdfViewer path={s.file} entry={s.entry} startPage={s.pages?.[0] ?? 1} />
-  if (/\.xml$/i.test(name)) return <XmlViewer path={s.file} entry={s.entry} />
-  return <div className="viewer-msg">Bu kayıt için gösterilecek belge yok.</div>
+  if (!missing && (s.kind === 'photo' || IMAGE_EXT.test(name))) return <PhotoViewer path={s.file} region={s.region} />
+  if (!missing && /\.pdf$/i.test(name)) return <PdfViewer path={s.file} entry={s.entry} startPage={s.pages?.[0] ?? 1} />
+  if (!missing && /\.xml$/i.test(name)) return <XmlViewer path={s.file} entry={s.entry} inv={inv} />
+  // Dosya yok / gösterilecek belge yok: yalnız "gizle" düğmeli çubuk (belge panelinde)
+  return (
+    <div className="viewer">
+      <div className="viewer-bar viewer-bar-bare">
+        <CollapseBtn />
+      </div>
+      {missing ? <MissingFile inv={inv} /> : <div className="viewer-msg">Bu kayıt için gösterilecek belge yok.</div>}
+    </div>
+  )
 }

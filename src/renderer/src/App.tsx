@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type React
 import type { AppShortcut } from '../../shared/api'
 import { clientFolder } from '../../core/archive'
 import { inPeriod, previousMonth, shiftPeriod } from '../../core/dashboard'
+import { displayName } from '../../core/nameCase'
 import { CONVERTERS, listKind } from '../../core/convert'
 import { buildExportPayload } from '../../core/exportPayload'
 import { newId } from '../../core/db'
@@ -95,9 +96,9 @@ function savePeriod(p: string) {
 
 // StrictMode geliştirme modunda efektleri iki kez çalıştırır; dinleyiciler yalnızca bir kez kaydedilmeli.
 /** Otomatik test: çekmecedeki sekmeye tıklar. */
-function clickTab(label: string) {
-  const btn = [...document.querySelectorAll<HTMLButtonElement>('.drawer-head .segmented button')].find((b) => b.textContent === label)
-  btn?.click()
+/** Belge panelinde belgeyi göster (gizliyken şerit) / gizle (görüntüleyici çubuğundaki düğme) */
+function setDrawerDoc(open: boolean) {
+  document.querySelector<HTMLButtonElement>(open ? '.drawer .drawer-doc-bar' : '.drawer .viewer-collapse')?.click()
 }
 
 /** Otomatik test: React denetimli kutuya yazar (değer + input olayı). */
@@ -614,7 +615,7 @@ export function App() {
           setSelectedKey(first.key)
           await sleep(1500)
           await api.selfTestShot('04-detay')
-          clickTab('Belge')
+          setDrawerDoc(true)
           await sleep(2000)
           await api.selfTestShot('04a-belge')
           summary.viewer = document.querySelectorAll('.drawer .pdf-page').length
@@ -690,7 +691,14 @@ export function App() {
           await sleep(300)
           document.querySelector('.drawer-resizer')?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
           await sleep(300)
-          clickTab('Bilgiler')
+          // Belgeyi daralt: yalnız bilgiler kalır, şerit görünür; sonra yeniden aç (seçim hatırlanır)
+          setDrawerDoc(false)
+          await sleep(300)
+          summary.docCollapse = {
+            bar: !!document.querySelector('.drawer-doc-closed .drawer-doc-bar'),
+            viewerGone: !document.querySelector('.drawer .drawer-doc'),
+          }
+          setDrawerDoc(true)
           setSelectedKey(null)
         }
         // Mükellef + en kalabalık ay: dönem çubuğu ve işleme modu (Enter = işlendi, S = sorulacak)
@@ -727,7 +735,7 @@ export function App() {
           await api.selfTestShot('03e-pano')
           summary.dashboard = {
             rows: document.querySelectorAll('.dash-table tbody tr').length,
-            tiles: [...document.querySelectorAll('.dash-tile strong')].map((e) => e.textContent),
+            tiles: [...document.querySelectorAll('.dashboard .sum-card .sum-value')].map((e) => e.textContent),
             tabs: [...document.querySelectorAll('.ctab')].map((e) => e.textContent),
           }
           // Dönem raporu (mükellef sekmesinin Rapor bölümü)
@@ -855,8 +863,8 @@ export function App() {
           nav.openPage('clients')
           await sleep(400)
           // Mükellef formundaki portal hesabı (şifre alanı "kayıtlı" göstermeli, şifrenin kendisini değil)
-          const ayseRow = [...document.querySelectorAll<HTMLTableRowElement>('.page .table-wrap tbody tr')].find((tr) => tr.textContent?.includes(ayse.name))
-          ;[...(ayseRow?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find((b) => b.textContent === 'Düzenle')?.click()
+          const ayseRow = [...document.querySelectorAll<HTMLTableRowElement>('.page .table-wrap tbody tr')].find((tr) => tr.textContent?.includes(displayName(ayse.name)))
+          ;[...(ayseRow?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find((b) => b.title === 'Düzenle')?.click()
           await sleep(600)
           await api.selfTestShot('05f-portal-hesabi')
           const pw = document.querySelector<HTMLInputElement>('.portal-row input[type="password"]')
@@ -930,8 +938,6 @@ export function App() {
             nav.openList({ ...DEFAULT_FILTERS, client: row.clientId })
             setSelectedKey(row.key)
             await sleep(1200)
-            clickTab('Bilgiler')
-            await sleep(300)
             const sel = [...document.querySelectorAll<HTMLSelectElement>('.drawer .work-panel select')].find((x) =>
               [...x.options].some((o) => o.value === '__auto'),
             )

@@ -121,7 +121,7 @@ export function ArchivePanel() {
 
   return (
     <>
-      <div className="panel">
+      <div className="panel" id="set-dosyalar">
         <h3 className="panel-title">Belge dosyaları</h3>
         <p className="muted">
           İçe aktarılan her dosyanın bir kopyası okunur adla Belgeler klasöründe, mükellef / yıl / ay / Alış-Satış klasörlerinde tutulur:{' '}
@@ -173,7 +173,7 @@ export function ArchivePanel() {
         )}
       </div>
 
-      <div className="panel">
+      <div className="panel" id="set-gelen">
         <h3 className="panel-title">Gelen kutusu</h3>
         <p className="muted">
           Gezgin'de <span className="mono small">{info?.inboxRoot}</span> klasörüne yapıştırılan dosyalar kendiliğinden içe aktarılır. Mükellefin

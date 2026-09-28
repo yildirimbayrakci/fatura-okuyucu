@@ -45,6 +45,7 @@ const api: AppApi = {
     ipcRenderer.on(IPC.phoneFile, (_e, path: string, clientId?: string) => cb(path, clientId))
   },
   copyText: (text) => ipcRenderer.invoke(IPC.copyText, text),
+  fixFocus: () => ipcRenderer.invoke(IPC.fixFocus),
   openPath: (path) => ipcRenderer.invoke(IPC.openPath, path),
   showInFolder: (path) => ipcRenderer.invoke(IPC.showInFolder, path),
   exportExcel: (payload, suggestedName, targetPath) => ipcRenderer.invoke(IPC.exportExcel, payload, suggestedName, targetPath),
@@ -61,6 +62,7 @@ const api: AppApi = {
   portalForget: (accountId) => ipcRenderer.invoke(IPC.portalForget, accountId),
   portalShow: (accountId, bounds, focus) => ipcRenderer.invoke(IPC.portalShow, accountId, bounds, focus),
   portalHide: (accountId) => ipcRenderer.invoke(IPC.portalHide, accountId),
+  portalSnapshot: (accountId) => ipcRenderer.invoke(IPC.portalSnapshot, accountId),
   portalNav: (accountId, action) => ipcRenderer.invoke(IPC.portalNav, accountId, action),
   onPortalState: (cb) => {
     ipcRenderer.on(IPC.portalState, (_e, s) => cb(s))

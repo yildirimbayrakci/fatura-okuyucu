@@ -1,61 +1,16 @@
 // Fotoğraftan okunan fiş: fotoğraftaki bölge + düzenlenebilir alanlar + onay.
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { isValidTaxId } from '../../../core/ids'
 import { formatRate, parseTrAmount, round2 } from '../../../core/money'
 import { bestOfVariants } from '../../../core/receipt/refine'
 import { applyReceiptEdit, applyReread } from '../../../core/receipt/toInvoice'
-import type { Invoice, PhotoRegion } from '../../../core/types'
+import type { Invoice } from '../../../core/types'
 import { api } from '../api'
 import { money } from '../format'
 import { IconCheck, IconPlus, IconRefresh, IconTrash } from '../icons'
 import { useStore } from '../store'
 import { Button } from './ui'
-
-/** Fotoğraftaki fiş bölgesini (ya da tüm fotoğrafı) çizer. */
-export function PhotoCrop({ path, region }: { path: string; region?: PhotoRegion }) {
-  const ref = useRef<HTMLCanvasElement>(null)
-  const [full, setFull] = useState(false)
-  const [status, setStatus] = useState<'loading' | 'ok' | 'error'>('loading')
-
-  useEffect(() => {
-    let cancelled = false
-    setStatus('loading')
-    api
-      .readFile(path)
-      .then((bytes) => createImageBitmap(new Blob([bytes as Uint8Array<ArrayBuffer>])))
-      .then((bmp) => {
-        const c = ref.current
-        if (cancelled || !c) return
-        const r = !full && region ? clampRegion(region, bmp.width, bmp.height) : { x: 0, y: 0, w: bmp.width, h: bmp.height }
-        const scale = Math.min(1, 1100 / r.w)
-        c.width = Math.round(r.w * scale)
-        c.height = Math.round(r.h * scale)
-        c.getContext('2d')!.drawImage(bmp, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height)
-        bmp.close()
-        setStatus('ok')
-      })
-      .catch(() => !cancelled && setStatus('error'))
-    return () => {
-      cancelled = true
-    }
-  }, [path, region, full])
-
-  return (
-    <div className={`photo-crop preview-${status}`}>
-      <canvas ref={ref} onClick={() => region && setFull((f) => !f)} title={region ? (full ? 'Yalnız fişi göster' : 'Tüm fotoğrafı göster') : undefined} />
-      {status === 'loading' && <span className="preview-msg">Fotoğraf yükleniyor…</span>}
-      {status === 'error' && <span className="preview-msg">Fotoğraf açılamadı (taşınmış olabilir)</span>}
-      {region && status === 'ok' && <span className="photo-hint">{full ? 'Tüm fotoğraf · fişe dönmek için tıklayın' : 'Tüm fotoğraf için tıklayın'}</span>}
-    </div>
-  )
-}
-
-function clampRegion(r: PhotoRegion, w: number, h: number): PhotoRegion {
-  const x = Math.max(0, r.x)
-  const y = Math.max(0, r.y)
-  return { x, y, w: Math.max(1, Math.min(w - x, r.w)), h: Math.max(1, Math.min(h - y, r.h)) }
-}
 
 const RATES = [20, 10, 1, 0, 18, 8]
 

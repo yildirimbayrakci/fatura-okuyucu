@@ -9,7 +9,8 @@ import { openCount, periodOverview } from '../../../core/dashboard'
 import type { Row } from '../../../core/report'
 import type { Client } from '../../../core/types'
 import type { InvoiceFilters } from '../filters'
-import { IconGlobe, IconPlus, IconUpload, IconX } from '../icons'
+import { displayName } from '../../../core/nameCase'
+import { IconPlus, IconUpload, IconX } from '../icons'
 import { tabClient, tabPage, type CloseKind, type PageId, type TabsState } from '../tabs'
 import { ClientList } from './ClientList'
 import { MenuItem } from './ui'
@@ -128,9 +129,8 @@ export function TabBar({
           let title: string
           let extra = ''
           if (client) {
-            label = client.name
+            label = displayName(client.name)
             title = `${client.name}${st?.total ? ` · ${st.total} belge, ${waiting} işlenmedi${st.ask ? `, ${st.ask} sorulacak` : ''}` : ' · bu dönemde belge yok'}`
-            if (t.section.startsWith('portal:')) icon = <IconGlobe size={13} />
           } else {
             const meta = pages[page ?? 'dashboard']
             label = meta.label

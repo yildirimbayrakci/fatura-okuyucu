@@ -6,11 +6,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { safeSegment } from '../../../core/archive'
 import { CONVERTERS, listKind, type Converter, type ConvertResult, type SheetCell } from '../../../core/convert'
 import { formatRate, formatTr } from '../../../core/money'
+import { displayName } from '../../../core/nameCase'
 import type { SheetFile } from '../../../shared/api'
 import { api } from '../api'
 import { Button, PageHeader, Pager, usePaged } from '../components/ui'
 import { periodLabel } from '../format'
-import { IconCheck, IconExcel, IconFolder, IconInfo, IconUpload, IconWarn } from '../icons'
+import { IconCheck, IconExcel, IconInfo, IconUpload, IconWarn } from '../icons'
 import { useStore } from '../store'
 
 /** App bu sayfadayken pencereye bırakılan dosyaları içe aktarmak yerine bu olayla buraya yollar (detail: yollar). */
@@ -119,40 +120,50 @@ export function ToolsPage() {
   return (
     <div className="page tools-page">
       <PageHeader
-        title="Araçlar"
-        subtitle="Excel dönüştürücü: bir sistemden indirilen Excel'i başka bir programın şablonuna çevirir. Dosyalar bilgisayarınızda işlenir."
+        title="Excel dönüştürücü"
+        subtitle="Araçlar · dosyalar bilgisayarınızda işlenir"
+        actions={
+          <>
+            <span className="convert-pick">
+              <label className="muted" htmlFor="converter">
+                Dönüşüm
+              </label>
+              <select
+                id="converter"
+                value={converterId}
+                onChange={(e) => {
+                  const next = CONVERTERS.find((c) => c.id === e.target.value)
+                  if (!next) return
+                  setConverterId(next.id)
+                  // Yüklü dosya yeni dönüşümle yeniden çevrilir
+                  if (loaded) convert(loaded.file, next)
+                  else setError(undefined)
+                }}
+              >
+                {CONVERTERS.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </span>
+            {result && (
+              <>
+                <Button icon={<IconUpload />} onClick={() => void load()} disabled={busy}>
+                  Başka dosya…
+                </Button>
+                <Button variant="primary" className="convert-save" icon={<IconExcel />} onClick={() => void save()} disabled={!result.sheet.rows.length}>
+                  Excel olarak kaydet
+                </Button>
+              </>
+            )}
+          </>
+        }
       />
 
-      <div className="panel convert-head">
-        <div className="convert-pick">
-          <label className="muted small" htmlFor="converter">
-            Dönüşüm
-          </label>
-          <select
-            id="converter"
-            value={converterId}
-            onChange={(e) => {
-              const next = CONVERTERS.find((c) => c.id === e.target.value)
-              if (!next) return
-              setConverterId(next.id)
-              // Yüklü dosya yeni dönüşümle yeniden çevrilir
-              if (loaded) convert(loaded.file, next)
-              else setError(undefined)
-            }}
-          >
-            {CONVERTERS.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </div>
-        <p className="muted small">
-          <strong>Kaynak:</strong> {converter.from}
-          <br />
-          <strong>Hedef:</strong> {converter.to}. {converter.notes}
-        </p>
-      </div>
+      <p className="page-note">
+        <strong>Kaynak:</strong> {converter.from} · <strong>Hedef:</strong> {converter.to}. {converter.notes}
+      </p>
 
       {error && (
         <div className="issues issues-warn">
@@ -173,58 +184,53 @@ export function ToolsPage() {
         </div>
       ) : (
         <>
-          <div className="panel convert-summary">
-            <div className="convert-stats">
-              <div className="stat-box">
-                <strong>{result.invoices.toLocaleString('tr-TR')}</strong>
-                <span>fatura</span>
+          <section className="sum-cards convert-summary" aria-label="Dönüşüm özeti">
+            <div className="sum-card">
+              <div className="sum-label">Kaynak dosya</div>
+              <div className="sum-value convert-file-name" title={loaded?.file.path}>
+                {loaded?.file.fileName}
               </div>
-              <div className="stat-box">
-                <strong>{result.sheet.rows.length.toLocaleString('tr-TR')}</strong>
-                <span>satır (KDV oranı başına)</span>
-              </div>
-              <div className="stat-box">
-                <strong>{result.period ? periodLabel(result.period) : '—'}</strong>
-                <span>dönem</span>
-              </div>
-              {result.skipped > 0 && (
-                <div className="stat-box stat-warn">
-                  <strong>{result.skipped.toLocaleString('tr-TR')}</strong>
-                  <span>fatura alınmadı</span>
-                </div>
-              )}
-              <div className="convert-file">
-                <div className="mono small ellipsis" title={loaded?.file.path}>
-                  {loaded?.file.fileName}
-                </div>
-                {result.client && (
-                  <div className="small">
-                    Mükellef: {client ? <strong>{client.name}</strong> : result.client.name || '—'}{' '}
-                    <span className="muted">({result.client.taxId})</span>
-                    {!client && <span className="muted"> · mükellef listesinde yok</span>}
-                  </div>
+              <div className="sum-sub">
+                {result.client ? (
+                  <>
+                    {client ? displayName(client.name) : displayName(result.client.name) || '—'} ({result.client.taxId})
+                    {!client && ' · mükellef listesinde yok'}
+                  </>
+                ) : (
+                  'Mükellef bilgisi yok'
                 )}
               </div>
             </div>
-            <div className="btn-row">
-              <Button variant="primary" className="convert-save" icon={<IconExcel />} onClick={() => void save()} disabled={!result.sheet.rows.length}>
-                Excel olarak kaydet
-              </Button>
-              <Button icon={<IconUpload />} onClick={() => void load()} disabled={busy}>
-                Başka dosya…
-              </Button>
-              {saved && (
-                <>
-                  <span className="muted small ellipsis" title={saved}>
-                    <IconCheck size={13} /> Kaydedildi: {saved}
-                  </span>
-                  <Button size="sm" variant="ghost" icon={<IconFolder />} onClick={() => void api.showInFolder(saved)}>
-                    Klasörde göster
-                  </Button>
-                </>
-              )}
+            <div className="sum-card">
+              <div className="sum-label">Faturalar</div>
+              <div className="sum-value">
+                {result.invoices.toLocaleString('tr-TR')} <small>fatura</small>
+              </div>
+              <div className={`sum-sub ${result.skipped ? 'tone-warn' : ''}`}>
+                {result.skipped > 0 ? `${result.skipped.toLocaleString('tr-TR')} fatura alınmadı` : 'Hepsi alındı'}
+              </div>
             </div>
-          </div>
+            <div className="sum-card">
+              <div className="sum-label">Şablon satırı</div>
+              <div className="sum-value">
+                {result.sheet.rows.length.toLocaleString('tr-TR')} <small>satır</small>
+              </div>
+              <div className="sum-sub">KDV oranı başına bir satır</div>
+            </div>
+            <div className="sum-card">
+              <div className="sum-label">Dönem</div>
+              <div className="sum-value">{result.period ? periodLabel(result.period) : '—'}</div>
+              <div className="sum-sub">
+                {saved ? (
+                  <button type="button" className="link-btn" onClick={() => void api.showInFolder(saved)} title={saved}>
+                    <IconCheck size={12} /> Kaydedildi · klasörde göster
+                  </button>
+                ) : (
+                  'Henüz kaydedilmedi'
+                )}
+              </div>
+            </div>
+          </section>
 
           <div className="report-grid">
             <div className="report-card">
@@ -304,7 +310,7 @@ export function ToolsPage() {
             </div>
           </div>
 
-          <div className="table-wrap convert-preview">
+          <div className="table-wrap table-flat convert-preview">
             <table className="grid">
               <thead>
                 <tr>

@@ -31,7 +31,7 @@ import { runOcr, runOcrRegions, runOcrStamp, stopOcr } from './ocrHost'
 import { phoneInfo, startPhoneServer, stopPhoneServer } from './phoneServer'
 import { migrateLegacyData, Storage } from './store'
 import { checkForUpdates, initUpdater, installUpdate, openReleasesPage, updateStatus } from './updater'
-import { closeAllPortals, forgetPortal, hidePortal, initPortals, openPortal, portalContentsFor, portalNav, showPortal } from './portal'
+import { closeAllPortals, forgetPortal, hidePortal, initPortals, openPortal, portalContentsFor, portalNav, portalShown, showPortal, snapshotPortal } from './portal'
 import { portalPasswordStatus, setPortalPassword } from './secrets'
 import { startFakePortal } from './selfTestPortal'
 
@@ -286,6 +286,10 @@ function createWindow() {
   })
   // Ana pencere kapanınca portal görünümleri ve açtıkları pencereler de kapanır (uygulama arkada açık kalmasın)
   win.on('closed', () => closeAllPortals())
+  // Pencere öne gelince (başka programdan dönüşte) klavye gizli bir portal görünümünde kalmasın: arama kutuları yazı almaz
+  win.on('focus', () => {
+    if (!portalShown() && !win.webContents.isDestroyed()) win.webContents.focus()
+  })
   // Ctrl+W varsayılan menüde pencereyi kapatır; Aphos'ta sekmeyi kapatır
   win.webContents.on('before-input-event', (e, input) => {
     if (input.type === 'keyDown' && (input.control || input.meta) && !input.shift && !input.alt && input.key.toLowerCase() === 'w') {
@@ -390,6 +394,16 @@ function registerIpc() {
     ),
   )
   ipcMain.handle(IPC.copyText, (_e, text: string) => clipboard.writeText(String(text)))
+  // Windows'ta Electron hatası: confirm() / alert() penceresi kapanınca yazı kutuları odak almaz; pencereyi bırakıp geri almak düzeltir
+  ipcMain.handle(IPC.fixFocus, (e) => {
+    const win = BrowserWindow.fromWebContents(e.sender)
+    if (!win || win.isDestroyed()) return
+    if (win.isFocused()) {
+      win.blur()
+      win.focus()
+    }
+    e.sender.focus()
+  })
   ipcMain.handle(IPC.phoneStop, () => stopPhoneServer())
   ipcMain.handle(IPC.phoneStatus, () => phoneInfo())
   ipcMain.handle(IPC.openPath, (_e, path: string) => shell.openPath(path))
@@ -522,6 +536,8 @@ function registerIpc() {
     typeof accountId === 'string' && b && [b.x, b.y, b.width, b.height].every(Number.isFinite) ? showPortal(accountId, b, !!focus) : false,
   )
   ipcMain.handle(IPC.portalHide, (_e, accountId?: string) => hidePortal(typeof accountId === 'string' ? accountId : undefined))
+  // Gizlemeden önce sayfanın görüntüsü (üstte açılır menü / pencere varken yer tutucuda gösterilir)
+  ipcMain.handle(IPC.portalSnapshot, (_e, accountId: string) => (typeof accountId === 'string' ? snapshotPortal(accountId) : null))
   ipcMain.handle(IPC.portalNav, (_e, accountId: string, action: PortalNavAction) => portalNav(String(accountId), action))
   ipcMain.handle(IPC.portalSetPassword, (_e, accountId: string, password: string | null) =>
     typeof accountId === 'string' && accountId ? setPortalPassword(accountId, typeof password === 'string' ? password : null) : false,

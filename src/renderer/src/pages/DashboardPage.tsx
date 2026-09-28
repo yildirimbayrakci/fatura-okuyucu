@@ -1,13 +1,28 @@
 // Dönem panosu (açılış sayfası): seçilen dönemde her mükellefin durumu, açık işi çok olan önce. Sabah yapılacaklar listesi.
+// Görünüm Belgeler sayfasıyla aynı dilde: dört özet kartı, tek satır dikkat, ince çizgili liste ve sütunların altında toplam.
 
 import { useMemo, useState } from 'react'
-import { openCount, periodOverview, sortByWork } from '../../../core/dashboard'
+import { openCount, periodOverview, sortByWork, type ClientPeriodStat } from '../../../core/dashboard'
+import { displayName } from '../../../core/nameCase'
 import { ContextBar } from '../components/ContextBar'
-import { Button, ClientAvatar } from '../components/ui'
+import { Button, ClientAvatar, Dropdown, Pager, usePaged } from '../components/ui'
 import type { InvoiceFilters } from '../filters'
 import { periodLabel } from '../format'
 import { IconBriefcase, IconDown, IconLock, IconPlay, IconRight, IconWarn } from '../icons'
 import { useStore } from '../store'
+
+const PAGE_SIZE = 100
+
+/** İlerleme çubuğu: işlendi · sorulacak · bekleyen (Belgeler özet kartındaki gibi) */
+function Meter({ s }: { s: Pick<ClientPeriodStat, 'total' | 'done' | 'ask'> }) {
+  const pct = (n: number) => (s.total ? `${(n / s.total) * 100}%` : '0%')
+  return (
+    <div className="sum-meter" aria-hidden="true">
+      <i className="m-done" style={{ width: pct(s.done) }} />
+      <i className="m-ask" style={{ width: pct(s.ask) }} />
+    </div>
+  )
+}
 
 export function DashboardPage({
   filters,
@@ -29,17 +44,24 @@ export function DashboardPage({
   const period = filters.period
   const overview = useMemo(() => periodOverview(rows, clients, period), [rows, clients, period])
   const ordered = useMemo(() => sortByWork(clients, overview.byClient), [clients, overview])
-  const withDocs = ordered.filter((c) => (overview.byClient.get(c.id)?.total ?? 0) > 0)
-  const withoutDocs = ordered.filter((c) => (overview.byClient.get(c.id)?.total ?? 0) === 0)
+  const withDocs = useMemo(() => ordered.filter((c) => (overview.byClient.get(c.id)?.total ?? 0) > 0), [ordered, overview])
+  const withoutDocs = useMemo(() => ordered.filter((c) => (overview.byClient.get(c.id)?.total ?? 0) === 0), [ordered, overview])
   const [showEmpty, setShowEmpty] = useState(false)
+  const paged = usePaged(withDocs, PAGE_SIZE, period)
 
   const totals = useMemo(() => {
-    const t = { busy: 0, waiting: 0, ask: 0, review: 0, done: 0, total: 0 }
+    const t = { busy: 0, ready: 0, closed: 0, waiting: 0, ask: 0, review: 0, warnings: 0, uncategorized: 0, done: 0, total: 0 }
     for (const s of overview.byClient.values()) {
-      if (openCount(s) > 0) t.busy++
+      if (s.total) {
+        if (openCount(s) > 0) t.busy++
+        else t.ready++
+      }
+      if (s.closed) t.closed++
       t.waiting += s.waiting
       t.ask += s.ask
       t.review += s.review
+      t.warnings += s.warnings
+      t.uncategorized += s.uncategorized
       t.done += s.done
       t.total += s.total
     }
@@ -86,8 +108,39 @@ export function DashboardPage({
         {n}
       </button>
     ) : (
-      <span className="muted">—</span>
+      <span className="dash-zero">—</span>
     )
+
+  // Dikkat isteyenler tek satırda (Belgeler sayfasındaki gibi): en çok üçü görünür, gerisi "+N daha"
+  const attentionItems = [
+    unassignedAll > 0 && (
+      <button key="unassigned" type="button" className="attention-item attention-link" onClick={() => onOpenList({ client: 'none', period: 'all' })}>
+        <strong>{unassignedAll} belge</strong> hiçbir mükellefe bağlı değil (tüm dönemler)
+      </button>
+    ),
+    undatedAll > 0 && (
+      <button key="undated" type="button" className="attention-item attention-link" onClick={() => onOpenList({ client: 'all', period: 'none' })}>
+        <strong>{undatedAll} belgenin</strong> tarihi okunamadı (Tarihsiz)
+      </button>
+    ),
+    totals.review > 0 && (
+      <button key="review" type="button" className="attention-item attention-link" onClick={() => onOpenList({ client: 'all', onlyUnreviewed: true })}>
+        <strong>{totals.review}</strong> fiş / sözleşme kontrol bekliyor
+      </button>
+    ),
+    totals.warnings > 0 && (
+      <button key="issues" type="button" className="attention-item attention-link" onClick={() => onOpenList({ client: 'all', onlyIssues: true })}>
+        <strong>{totals.warnings}</strong> uyarılı belge
+      </button>
+    ),
+    totals.uncategorized > 0 && (
+      <button key="uncat" type="button" className="attention-item attention-link" onClick={() => onOpenList({ client: 'all', category: 'none' })}>
+        <strong>{totals.uncategorized}</strong> kategorisiz
+      </button>
+    ),
+  ].filter(Boolean)
+
+  const pct = (n: number) => (totals.total ? Math.round((n / totals.total) * 100) : 0)
 
   return (
     <div className="page dashboard">
@@ -98,57 +151,68 @@ export function DashboardPage({
         right={
           next && (
             <Button variant="primary" icon={<IconPlay size={14} />} onClick={() => onProcessClient(next.id)} title="Açık işi en çok olan mükellefin belgelerini sırayla işle">
-              Sıradaki: {next.name}
+              Sıradaki: <span className="dash-next">{next.name}</span>
             </Button>
           )
         }
-      >
-        {totals.total} belge · {totals.done} işlendi · {clients.length} mükellef
-      </ContextBar>
+      />
 
-      <div className="dash-tiles">
-        <div className="dash-tile">
-          <span>İşi olan mükellef</span>
-          <strong>
-            {totals.busy} <small>/ {withDocs.length}</small>
-          </strong>
+      <section className="sum-cards" aria-label="Dönem özeti">
+        <div className="sum-card">
+          <div className="sum-label">Mükellefler · {clients.length.toLocaleString('tr-TR')}</div>
+          <div className="sum-value">
+            {totals.busy} <small>işi olan</small>
+          </div>
+          <div className="sum-sub">
+            {withDocs.length} belgeli · {totals.ready} hazır{totals.closed > 0 && ` · ${totals.closed} kapalı`}
+          </div>
         </div>
-        <button type="button" className="dash-tile" onClick={() => onOpenList({ client: 'all', status: 'new' })} disabled={!totals.waiting}>
-          <span>Bekleyen belge</span>
-          <strong>{totals.waiting}</strong>
+        <button type="button" className="sum-card sum-card-btn" onClick={() => onOpenList({ client: 'all', status: 'new' })} disabled={!totals.waiting}>
+          <div className="sum-label">Bekleyen belge</div>
+          <div className="sum-value">
+            {totals.waiting} <small>belge</small>
+          </div>
+          <div className="sum-sub">Yeni ya da kontrol edildi, işlenmedi</div>
         </button>
-        <button type="button" className="dash-tile tone-out" onClick={() => onOpenList({ client: 'all', status: 'ask' })} disabled={!totals.ask}>
-          <span>Sorulacak</span>
-          <strong>{totals.ask}</strong>
+        <button type="button" className="sum-card sum-card-btn" onClick={() => onOpenList({ client: 'all', status: 'ask' })} disabled={!totals.ask}>
+          <div className="sum-label">Sorulacak</div>
+          <div className={`sum-value ${totals.ask ? 'tone-ask' : ''}`}>
+            {totals.ask} <small>soru</small>
+          </div>
+          <div className="sum-sub">Mükellefe sorulacak belgeler</div>
         </button>
-        <button type="button" className="dash-tile tone-warn" onClick={() => onOpenList({ client: 'all', onlyUnreviewed: true })} disabled={!totals.review}>
-          <span>Kontrol bekleyen fiş / sözleşme</span>
-          <strong>{totals.review}</strong>
-        </button>
-      </div>
+        <div className="sum-card sum-progress">
+          <div className="sum-label">
+            İlerleme · {totals.done} / {totals.total} işlendi
+          </div>
+          <Meter s={totals} />
+          <div className="sum-legend">
+            <span className="m-done">İşlendi %{pct(totals.done)}</span>
+            <span className="m-ask">Soru {totals.ask}</span>
+            <span className="m-new">Bekleyen {totals.waiting}</span>
+          </div>
+        </div>
+      </section>
 
-      {(unassignedAll > 0 || undatedAll > 0) && (
-        <div className="dash-alerts">
-          {unassignedAll > 0 && (
-            <button type="button" className="chip-btn chip-warn" onClick={() => onOpenList({ client: 'none', period: 'all' })}>
-              <IconWarn size={13} /> <strong>{unassignedAll}</strong> belge hiçbir mükellefe atanmamış (tüm dönemler)
-            </button>
-          )}
-          {undatedAll > 0 && (
-            <button type="button" className="chip-btn chip-warn" onClick={() => onOpenList({ client: 'all', period: 'none' })}>
-              <IconWarn size={13} /> <strong>{undatedAll}</strong> belgenin tarihi okunamadı (Tarihsiz)
-            </button>
+      {attentionItems.length > 0 && (
+        <div className="attention">
+          <IconWarn size={15} className="warn-icon" />
+          {attentionItems.slice(0, 3)}
+          {attentionItems.length > 3 && (
+            <Dropdown trigger={<span>+{attentionItems.length - 3} daha</span>} triggerClass="attention-more" panelClass="menu-panel attention-panel">
+              {() => <div className="attention-list">{attentionItems.slice(3)}</div>}
+            </Dropdown>
           )}
         </div>
       )}
 
-      <div className="table-wrap">
+      <div className="table-wrap dash-wrap">
         <table className="grid dash-table">
           <thead>
             <tr>
               <th>Mükellef</th>
               <th className="num">Belge</th>
-              <th>İlerleme</th>
+              <th className="col-progress">İlerleme</th>
               <th className="num">Bekleyen</th>
               <th className="num">Sorulacak</th>
               <th className="num">Kontrol</th>
@@ -158,42 +222,45 @@ export function DashboardPage({
             </tr>
           </thead>
           <tbody>
-            {withDocs.map((c) => {
+            {paged.slice.map((c) => {
               const s = overview.byClient.get(c.id)!
-              const pct = s.total ? Math.round((s.done / s.total) * 100) : 0
+              const open = openCount(s)
               return (
-                <tr key={c.id} className={openCount(s) === 0 ? 'is-done' : ''} onClick={() => onOpenList({ client: c.id })}>
+                <tr key={c.id} className={open === 0 ? 'is-done' : ''} onClick={() => onOpenList({ client: c.id })}>
                   <td>
                     <div className="dash-client">
-                      <ClientAvatar client={c} size={24} />
-                      <span className="ellipsis">{c.name}</span>
+                      <ClientAvatar client={c} size={26} />
+                      <div className="dash-client-text">
+                        <span className="ellipsis dash-client-name" title={c.name}>
+                          {displayName(c.name)}
+                        </span>
+                        <span className="mono muted small">{c.taxIds.join(' · ')}</span>
+                      </div>
                     </div>
                   </td>
                   <td className="num">{s.total}</td>
-                  <td>
-                    <div className="dash-progress" title={`${s.done} / ${s.total} işlendi`}>
-                      <div className="dash-bar">
-                        <span style={{ width: `${pct}%` }} />
-                      </div>
-                      <span className="small muted">
+                  <td className="col-progress">
+                    <div className="dash-progress" title={`${s.done} / ${s.total} işlendi${s.ask ? `, ${s.ask} sorulacak` : ''}`}>
+                      <Meter s={s} />
+                      <span className="dash-progress-n">
                         {s.done}/{s.total}
                       </span>
                     </div>
                   </td>
                   <td className="num">{cell(s.waiting, { status: 'new' }, c.id)}</td>
-                  <td className="num">{cell(s.ask, { status: 'ask' }, c.id, 'out')}</td>
+                  <td className="num">{cell(s.ask, { status: 'ask' }, c.id, 'ask')}</td>
                   <td className="num">{cell(s.review, { onlyUnreviewed: true }, c.id, 'warn')}</td>
                   <td className="num">{cell(s.warnings, { onlyIssues: true }, c.id, 'warn')}</td>
                   <td className="num">{cell(s.uncategorized, { category: 'none' }, c.id)}</td>
                   <td>
                     {s.closed ? (
-                      <span className="badge badge-good">
-                        <IconLock size={11} /> Kapalı
+                      <span className="dash-state st-closed">
+                        <IconLock size={12} /> Kapalı
                       </span>
-                    ) : openCount(s) === 0 ? (
-                      <span className="badge badge-good">Hazır</span>
+                    ) : open === 0 ? (
+                      <span className="dash-state st-ready">Hazır</span>
                     ) : (
-                      <span className="muted small">Açık</span>
+                      <span className="dash-state st-open">Açık</span>
                     )}
                   </td>
                 </tr>
@@ -207,8 +274,28 @@ export function DashboardPage({
               </tr>
             )}
           </tbody>
+          {withDocs.length > 0 && (
+            <tfoot>
+              <tr>
+                <td className="tot-label">
+                  <strong>{withDocs.length}</strong> mükellef
+                </td>
+                <td className="num">{totals.total}</td>
+                <td className="col-progress">
+                  <span className="dash-progress-n">%{pct(totals.done)} işlendi</span>
+                </td>
+                <td className="num">{totals.waiting || '—'}</td>
+                <td className="num">{totals.ask || '—'}</td>
+                <td className="num">{totals.review || '—'}</td>
+                <td className="num">{totals.warnings || '—'}</td>
+                <td className="num">{totals.uncategorized || '—'}</td>
+                <td />
+              </tr>
+            </tfoot>
+          )}
         </table>
       </div>
+      <Pager paged={paged} />
 
       {withoutDocs.length > 0 && (
         <div className="dash-empty">
@@ -219,7 +306,7 @@ export function DashboardPage({
             <div className="dash-empty-list">
               {withoutDocs.slice(0, 200).map((c) => (
                 <button key={c.id} type="button" className="chip-btn" onClick={() => onOpenList({ client: c.id })}>
-                  <ClientAvatar client={c} size={18} /> {c.name}
+                  <ClientAvatar client={c} size={18} /> {displayName(c.name)}
                 </button>
               ))}
               {withoutDocs.length > 200 && <span className="muted small">+{withoutDocs.length - 200} mükellef daha</span>}

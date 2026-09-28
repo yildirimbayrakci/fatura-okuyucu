@@ -65,8 +65,13 @@ OCR: PaddleOCR PP-OCRv6 small (det + multilingual rec) + ch_ppocr v2 cls, ONNX m
   - `portals.ts` portal kinds/presets, `portalName`, `normalizePortals` (`Client.portals`: id, kind, url, username; never passwords)
   - `docTypes.ts` document kinds (`docKind`: fatura / fis / noter / smm / arac; `awaitsReview` / `isReviewed` for photo documents) · `notary.ts` noter e-makbuzu
     parser (scrambled text layer → fields by shape; KDV base = printed amount matching KDV at a legal rate; rest as 0 % line)
+  - `ublView.ts` readable XML view data (`ublView`: parties with address / tax office / contact, references, lines, taxes incl.
+    withholding + exemption reasons, totals, payment, notes; `embeddedXslt`: the invoice's own XSLT; `viewFromInvoice` for non-UBL
+    XML such as e-SMM); `tests/ublView.test.ts`
+  - `nameCase.ts` `displayName`: capitals → Turkish title case for display (legal suffixes, acronyms, "ve"); `tests/nameCase.test.ts`
   - `importBatch.ts` "Son yükleme" batches (`addBatch` merges phone/portal uploads within 15 min, `summarizeBatch`)
-- Renderer extras: `ui.tsx` has `usePaged` + `Pager` (100 rows/page); `filters.ts` `clientMatches`; `update.ts` update-status hook.
+- Renderer extras: `ui.tsx` has `usePaged` + `Pager` (100 rows/page); `filters.ts` `clientMatches`; `update.ts` update-status hook;
+  `summaryCards.ts` (which four Belgeler summary cards: Satışlar, Alışlar, KDV farkı, İlerleme, Tevkifat, Stopaj, Ba/Bs, Açık sorular).
   - `receipt/` — `layout.ts` segmentation, `parse.ts` fields + checks (`validate`, `revalidate`), `photo.ts` photo → invoices
     (`readPhotoCodes`: e-invoice photo without a decoded invoice QR → retry on `upscaleSmooth` 1.5x / 2.5x / 3x, ≤16 MP),
     `docLines.ts` (`looksLikeEInvoice`, `photoDocLines`: OCR boxes → PDF-like lines, left column then right, label + value joined;
@@ -84,7 +89,9 @@ OCR: PaddleOCR PP-OCRv6 small (det + multilingual rec) + ch_ppocr v2 cls, ONNX m
   `phonePage.ts` phone upload page (client search, crop editor after camera, gallery tray with optional crop) · `excel.ts` list export + period report workbook +
   `readSheetRows` + converter I/O (`readSheetValues` keeps numbers, dates → `YYYY-MM-DDTHH:mm`; `writeSheetSpec`) · `updater.ts` electron-updater (GitHub feed, status events, portable = notify only) · `portal.ts` integrator
   portal as a `WebContentsView` inside the main window (partition `persist:portal-<accountId>`; renderer sends the placeholder's bounds,
-  view hidden but kept alive when the section/tab changes or a renderer overlay is open; login-form fill on the account's own host only;
+  view hidden but kept alive when the section/tab changes or a renderer overlay is open (for an overlay `portalSnapshot` captures
+  the page, the placeholder paints that image, only then `portalHide`: no blank frame under a menu; portal views use
+  `backgroundThrottling: false` so they have a frame ready when shown again); login-form fill on the account's own host only;
   download events → `IPC.portalDownload`, finished XML/ZIP/PDF → import; Alt+←/→ / F5 in the view, tab shortcuts forwarded as `IPC.shortcut`)
   · `secrets.ts`
   `safeStorage` password file `userData/portal-sifreleri.bin` · `fileNames.ts` safe names, `localDay` · `selfTestPortal.ts` fake portal
@@ -93,9 +100,13 @@ OCR: PaddleOCR PP-OCRv6 small (det + multilingual rec) + ch_ppocr v2 cls, ONNX m
   `filters.ts`, `workActions.ts` (Db→Db status/assign/period/close), `themes.ts` (theme data: ~23 seed colours per theme,
   pure, tested by `tests/themes.test.ts`) + `theme.ts` (applies seeds as `--c-*` on `<html>`, `localStorage` `aphos.theme`), `engine/` (Web Worker: PDF/QR/XML/ZIP,
   viewer rendering). Pages: Dashboard (*Dönem panosu*, start page), Invoices (compact context bar, summary cards, attention line, toolbar with *Excel ▾* =
-  report / converter templates, status tabs / bulk bar, then `.list-split`: list with sticky totals rows under the columns + document panel
-  (`InvoiceDetail`, only while a document is open; columns drop by container query when the list is narrow; narrow panel = *Belge* /
-  *Bilgiler* tabs, wide panel = viewer on top and details below with a draggable divider, `aphos.drawerDocHeight`)). Deleting documents:
+  report / converter templates, status tabs / bulk bar, then `.list-split`: list with sticky totals rows under the columns) + document panel
+  as the page's second grid column, full height from the tab bar down (`InvoiceDetail`, only while a document is open, no space reserved
+  when closed; the left column narrows: below 900 px the four summary cards become the one-line `.sum-strip` (same chosen figures),
+  below 760 px Yükle / Excel go icon-only; list columns drop by container query when the list is narrow; viewer on top and details
+  below at any width with a draggable divider, `aphos.drawerDocHeight`; the ↑ button in the viewer bar (left of the folder icon,
+  `ViewerCollapseContext`, absent in İşleme modu) collapses the viewer to a thin bar that reopens it,
+  `aphos.drawerDocOpen`; no Belge / Bilgiler tabs)). Deleting documents:
   row trash icon, bulk *Sil*, Delete key, all via `useDeleteDocuments` (`archiver.tsx`: confirm, closed months skipped,
   files to `_Silinenler`); the document panel itself has no delete button (owner's choice),
   Clients, Reports (own client switcher in the Raporlar tab; also the *Dönem raporu* section of a client tab), Tools (*Araçlar* › Excel dönüştürücü: pick/drop, preview, save; while on this
@@ -114,7 +125,9 @@ OCR: PaddleOCR PP-OCRv6 small (det + multilingual rec) + ch_ppocr v2 cls, ONNX m
   Components: `ContextBar` (title = client name + VKN/TCKN, section switch in client tabs, actions, direction, `PeriodStepper`;
   `pickClient` = `ClientSwitcher` as title (Raporlar tab); `ClientSwitcher` also used for the rules scope on Kategoriler / Cariler),
   `TabBar` ("+" / Ctrl+T opens `ClientList` as a picker: search, pinned, per-period counts via `core/dashboard.ts`), `CommandPalette` + `ShortcutSheet` (Ctrl+K, ?), `ui.tsx` `Dropdown` / `MenuItem` / `ClientAvatar`,
-  `InvoiceDetail` (drawer), `DocViewer` (PDF/photo/XML, hand tool, zoom),
+  `InvoiceDetail` (drawer), `DocViewer` (PDF/photo/XML, hand tool, zoom; photo with a known region: *Fiş* (only the region,
+  zoom enlarges it) / *Tüm fotoğraf*; XML: *Belge* (embedded XSLT via `XSLTProcessor` in a `sandbox=""` srcdoc iframe; falls back
+  if Chromium drops XSLT) / *Özet* (`UblSummary`) / *Kaynak* (raw XML), `aphos.xmlMode`),
   `WorkPanel`, `ProcessMode` (keyboard processing), `ReceiptPanel` (crop + editor + high-quality re-read), `VehiclePanel` (contract
   editor), `PhoneDialog`.
 - `tests/` — unit tests + e2e tests on the sample files (skipped if the samples are missing).
@@ -214,6 +227,10 @@ the form fill, downloads a UBL and checks it was imported for the right client (
   = net + VAT (Arçelik). Both corrected in `qr.ts` / `invoiceFromQr`.
 - React StrictMode double-registers listeners → module-level "registered" flags (`App.tsx`).
 - Clipboard goes through IPC (`copyText`); the sandboxed preload has no clipboard module.
+- **Text fields that stop taking input** (Ctrl+K, list search): Electron on Windows loses keyboard focus after a native `confirm()` /
+  `alert()`, and focus can stay in a hidden portal `WebContentsView` after the window is re-activated. `focusFix.ts` wraps
+  confirm/alert and clicks on a field while `!document.hasFocus()` → IPC `fixFocus` (blur + focus the window); the main window's
+  `focus` event gives the keyboard back to the renderer unless a portal is shown (`portalShown()`).
 - **Theme:** two light themes, Antrasit (default) and Kobalt; no dark theme. Seeds live in `themes.ts` and are written as `--c-*` on
   `<html>`; every other token in `styles.css` `:root` is derived from them (`color-mix`). Add new colours as derived tokens (or a new seed
   in every theme + the contrast test), never literals. Direction (Alış / Satış) is not colour-coded; `--out` means "Sorulacak" violet.
@@ -265,8 +282,12 @@ client tab with a downloads shelf, wide document panel stacks viewer over detail
   `design/mockups/` (`index.html`; `a-lab.html` with the settings link in DESIGN.md is the reference). Applied: themes
   (Antrasit default + Kobalt, dark / Sistem removed), dark sidebar with groups, client tabs + picker, compact header, summary
   cards, one-line attention, status dots, direction arrows, totals under the columns, document panel beside the list, bold icons.
-  Not yet: choose-your-four summary figures (pencil), "⋯" menu for month actions, company names in title case, restyling
-  of the other pages beyond the shared tokens (Pano, Raporlar, Mükellefler, Ayarlar keep their layout).
+  Also applied (2026-09-28): "⋯" month menu (Dönem raporu / Dönemi kapat; *Soruları kopyala* removed on the owner's request), pencil to choose the four
+  summary cards (`summaryCards.ts`, `localStorage` `aphos.sumCards`), company names in title case for display only
+  (`displayName`; search / copy / export keep the original), Pano / Mükellefler / Raporlar / Ayarlar in the same language
+  (compact `PageHeader`, flat `.panel` cards, `.table-flat` lists, attention line; Ayarlar has a sticky section list).
+  Kategoriler, Cariler, Araçlar followed (page note under the header, flat lists, Cariler paged). All controls in a row are 32 px
+  (block at the end of `styles.css`); İşleme modu header spaced like the panel header.
 
 - **Archive root is fixed** at `%USERPROFILE%\Aphos\Belgeler`. Waiting for the accountant: where his own documents folder is and how he
   names it; if it is outside Documents/Desktop the root could become a setting (needs a "move all files" step).

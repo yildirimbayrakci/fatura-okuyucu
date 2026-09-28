@@ -3,6 +3,7 @@
 
 import { useContext, useMemo, useState, type ReactNode } from 'react'
 import { isMonthPeriod, shiftPeriod } from '../../../core/dashboard'
+import { displayName } from '../../../core/nameCase'
 import { clientMatches, type InvoiceFilters } from '../filters'
 import { periodLabel } from '../format'
 import { IconCalendar, IconDown, IconGrid, IconLeft, IconLock, IconRight, IconSearch, IconWarn } from '../icons'
@@ -117,7 +118,7 @@ export function ClientSwitcher({
   const [query, setQuery] = useState('')
   const clients = db.settings.clients
   const current = clients.find((c) => c.id === client)
-  const label = current?.name ?? (client === 'none' ? 'Atanmamış belgeler' : allowAll ? (allLabel ?? 'Tüm mükellefler') : 'Mükellef seçin')
+  const label = (current && displayName(current.name)) ?? (client === 'none' ? 'Atanmamış belgeler' : allowAll ? (allLabel ?? 'Tüm mükellefler') : 'Mükellef seçin')
   return (
     <Dropdown
       trigger={
@@ -174,7 +175,7 @@ export function ClientSwitcher({
               )}
               {list.slice(0, 60).map((c) => (
                 <MenuItem key={c.id} active={client === c.id} icon={<ClientAvatar client={c} size={20} />} onClick={() => pick(c.id)} hint={c.pinned ? '★' : undefined}>
-                  {c.name}
+                  {displayName(c.name)}
                 </MenuItem>
               ))}
               {list.length > 60 && <div className="menu-note">+{list.length - 60} sonuç daha: aramayı daraltın</div>}
@@ -220,7 +221,7 @@ export function ContextBar({
   const client = db.settings.clients.find((c) => c.id === filters.client)
   const closedAt = client && isMonthPeriod(filters.period) && !noPeriod ? client.closed?.[filters.period] : undefined
   const heading =
-    title ?? client?.name ?? (filters.client === 'none' ? 'Atanmamış belgeler' : allowAllClients ? 'Tüm mükellefler' : 'Mükellef seçin')
+    title ?? (client && displayName(client.name)) ?? (filters.client === 'none' ? 'Atanmamış belgeler' : allowAllClients ? 'Tüm mükellefler' : 'Mükellef seçin')
   return (
     <header className="context-bar">
       <div className="context-row">

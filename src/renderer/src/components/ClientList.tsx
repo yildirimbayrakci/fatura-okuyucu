@@ -3,6 +3,7 @@
 
 import { useMemo, useState } from 'react'
 import { openCount, periodOverview, type ClientPeriodStat } from '../../../core/dashboard'
+import { displayName } from '../../../core/nameCase'
 import type { Row } from '../../../core/report'
 import type { Client } from '../../../core/types'
 import { clientMatches, type InvoiceFilters } from '../filters'
@@ -32,7 +33,7 @@ function ClientRow({
     <div className={`client-row ${active ? 'active' : ''}`}>
       <button type="button" className="client-main" onClick={() => onPick(client.id)} title={tip}>
         <ClientAvatar client={client} size={22} />
-        <span className="client-name">{client.name}</span>
+        <span className="client-name">{displayName(client.name)}</span>
         {stat.closed && <IconLock size={11} className="client-lock" aria-label="Dönem kapalı" />}
         {stat.ask > 0 && (
           <span className="client-ask" title={`${stat.ask} sorulacak`}>

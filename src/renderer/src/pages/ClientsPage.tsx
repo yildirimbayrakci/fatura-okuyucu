@@ -6,14 +6,15 @@ import { cleanRules, setKeywordRule, setPartyRule, withClientRules } from '../..
 import { planClientImport, type ClientImportKind } from '../../../core/clientImport'
 import { newId } from '../../../core/db'
 import { idKind, isValidTaxId } from '../../../core/ids'
+import { displayName } from '../../../core/nameCase'
 import { suggestClients } from '../../../core/report'
 import type { Client, ClientCategoryRules, PortalAccount } from '../../../core/types'
 import { api } from '../api'
 import { applyPortalEdits, PortalAccountsEditor, PortalButtons, type PortalEdits } from '../components/PortalAccounts'
-import { Badge, Button, Field, Modal, PageHeader, Pager, usePaged } from '../components/ui'
+import { Badge, Button, ClientAvatar, Field, Modal, PageHeader, Pager, usePaged } from '../components/ui'
 import { clientMatches } from '../filters'
 import { monthLabel } from '../format'
-import { IconBriefcase, IconEdit, IconExcel, IconPlus, IconSearch, IconTrash, IconX } from '../icons'
+import { IconEdit, IconExcel, IconLock, IconPlus, IconSearch, IconStar, IconTrash, IconWarn, IconX } from '../icons'
 import { useStore } from '../store'
 
 interface Draft {
@@ -339,7 +340,17 @@ export function ClientsPage({
     toast(`${c.name} kaldırıldı`, 'info')
   }
 
-  const clients = useMemo(() => [...db.settings.clients].sort((a, b) => a.name.localeCompare(b.name, 'tr')), [db.settings.clients])
+  const togglePin = (id: string) =>
+    update((d) => ({
+      ...d,
+      settings: { ...d.settings, clients: d.settings.clients.map((c) => (c.id === id ? { ...c, pinned: c.pinned ? undefined : true } : c)) },
+    }))
+
+  // Sabitlenenler önce, sonra ada göre
+  const clients = useMemo(
+    () => [...db.settings.clients].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || a.name.localeCompare(b.name, 'tr')),
+    [db.settings.clients],
+  )
   const [query, setQuery] = useState('')
   const filtered = useMemo(() => clients.filter((c) => clientMatches(c, query)), [clients, query])
   const paged = usePaged(filtered, PAGE_SIZE, query)
@@ -362,18 +373,20 @@ export function ClientsPage({
       />
 
       {suggestions.length > 0 && (
-        <div className="banner">
-          <IconBriefcase />
-          <div className="banner-text">
-            <strong>Mükellef olabilir:</strong> hiçbir mükellefle eşleşmeyen belgelerde sık geçen numaralar.
-          </div>
-          <div className="banner-actions">
-            {suggestions.map((s) => (
-              <Button key={s.id} size="sm" onClick={() => setEditing({ name: s.name ?? '', taxIds: [s.id], note: '' })}>
-                {s.name ?? s.id} <span className="mono muted">({s.id} · {s.count})</span>
-              </Button>
-            ))}
-          </div>
+        <div className="attention">
+          <IconWarn size={15} className="warn-icon" />
+          <span className="attention-item">Mükellef olabilir (eşleşmeyen belgelerde sık geçen):</span>
+          {suggestions.slice(0, 3).map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              className="attention-item attention-link"
+              onClick={() => setEditing({ name: s.name ?? '', taxIds: [s.id], note: '' })}
+              title={`${s.id} · ${s.count} belge: mükellef olarak ekle`}
+            >
+              <strong>{s.name ?? s.id}</strong> ({s.count})
+            </button>
+          ))}
         </div>
       )}
 
@@ -392,10 +405,11 @@ export function ClientsPage({
         </div>
       )}
 
-      <div className="table-wrap">
-        <table className="grid">
+      <div className="table-wrap table-flat">
+        <table className="grid clients-table">
           <thead>
             <tr>
+              <th className="col-pin" aria-label="Sabitlenen" />
               <th>Mükellef</th>
               <th>VKN / TCKN</th>
               <th className="num">Belge</th>
@@ -411,9 +425,27 @@ export function ClientsPage({
               const closedCount = Object.keys(c.closed ?? {}).length
               return (
                 <tr key={c.id} onClick={() => onShowClient(c.id)} className="clickable">
+                  <td className="col-pin" onClick={(e) => e.stopPropagation()}>
+                    <button
+                      type="button"
+                      className={`client-pin ${c.pinned ? 'on' : ''}`}
+                      onClick={() => togglePin(c.id)}
+                      title={c.pinned ? 'Sabitlemeyi kaldır' : 'Listelerin üstüne sabitle'}
+                      aria-label={c.pinned ? 'Sabitlemeyi kaldır' : 'Sabitle'}
+                    >
+                      <IconStar size={14} filled={c.pinned} />
+                    </button>
+                  </td>
                   <td>
-                    <div className="strong">{c.name}</div>
-                    {c.note && <div className="muted small ellipsis">{c.note}</div>}
+                    <div className="dash-client">
+                      <ClientAvatar client={c} size={26} />
+                      <div className="dash-client-text">
+                        <span className="ellipsis dash-client-name" title={c.name}>
+                          {displayName(c.name)}
+                        </span>
+                        {c.note && <span className="muted small ellipsis clients-note">{c.note}</span>}
+                      </div>
+                    </div>
                   </td>
                   <td>
                     <div className="id-list">
@@ -424,40 +456,49 @@ export function ClientsPage({
                       ))}
                     </div>
                   </td>
-                  <td className="num">{s?.total ?? 0}</td>
-                  <td className="num">{s?.open ? <Badge tone="warn">{s.open}</Badge> : <span className="muted">0</span>}</td>
-                  <td className="num">{s?.ask ? <Badge tone="out">{s.ask}</Badge> : <span className="muted">0</span>}</td>
+                  <td className="num">{s?.total || <span className="dash-zero">—</span>}</td>
+                  <td className="num">{s?.open || <span className="dash-zero">—</span>}</td>
+                  <td className="num">{s?.ask ? <span className="tone-ask strong">{s.ask}</span> : <span className="dash-zero">—</span>}</td>
                   <td className="nowrap">
                     {s?.last ? monthLabel(s.last) : <span className="muted">—</span>}
-                    {closedCount > 0 && <div className="muted small">{closedCount} dönem kapalı</div>}
+                    {closedCount > 0 && (
+                      <div className="muted small">
+                        <IconLock size={11} /> {closedCount} dönem kapalı
+                      </div>
+                    )}
                   </td>
                   <td className="num nowrap" onClick={(e) => e.stopPropagation()}>
-                    <PortalButtons client={c} />
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      icon={<IconEdit size={14} />}
-                      onClick={() =>
-                        setEditing({ id: c.id, name: c.name, taxIds: c.taxIds, note: c.note ?? '', portals: c.portals, categoryRules: c.categoryRules })
-                      }
-                    >
-                      Düzenle
-                    </Button>
-                    <Button size="sm" variant="ghost" icon={<IconTrash size={14} />} onClick={() => remove(c)} aria-label={`${c.name} kaldır`} />
+                    <div className="row-actions">
+                      <PortalButtons client={c} />
+                      <button
+                        type="button"
+                        className="icon-btn row-hover"
+                        onClick={() =>
+                          setEditing({ id: c.id, name: c.name, taxIds: c.taxIds, note: c.note ?? '', portals: c.portals, categoryRules: c.categoryRules })
+                        }
+                        title="Düzenle"
+                        aria-label={`${c.name} düzenle`}
+                      >
+                        <IconEdit size={15} />
+                      </button>
+                      <button type="button" className="icon-btn icon-btn-danger row-hover" onClick={() => remove(c)} title="Kaldır" aria-label={`${c.name} kaldır`}>
+                        <IconTrash size={15} />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               )
             })}
             {!clients.length && (
               <tr>
-                <td colSpan={7} className="empty-row">
+                <td colSpan={8} className="empty-row">
                   Henüz mükellef eklenmedi (tek tek ya da “Excel'den yükle” ile toplu eklenebilir). Belgeler, alıcı ya da satıcı VKN/TCKN'si bir mükellefle eşleşince otomatik o mükellefe bağlanır.
                 </td>
               </tr>
             )}
             {clients.length > 0 && !filtered.length && (
               <tr>
-                <td colSpan={7} className="empty-row">
+                <td colSpan={8} className="empty-row">
                   “{query}” aramasına uyan mükellef yok.
                 </td>
               </tr>

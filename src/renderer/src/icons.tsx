@@ -150,6 +150,11 @@ export const IconLock = (p: P) => (
     <path d="M8 11V7a4 4 0 0 1 8 0v4" />
   </Svg>
 )
+export const IconMore = (p: P) => (
+  <Svg {...p}>
+    <path d="M5 12h.01M12 12h.01M19 12h.01" />
+  </Svg>
+)
 export const IconRight = (p: P) => (
   <Svg {...p}>
     <path d="m9 18 6-6-6-6" />

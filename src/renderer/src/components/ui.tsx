@@ -210,9 +210,9 @@ export function Pager({ paged }: { paged: ReturnType<typeof usePaged> }) {
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: ReactNode; actions?: ReactNode }) {
   return (
     <header className="page-head">
-      <div>
+      <div className="page-head-main">
         <h1>{title}</h1>
-        {subtitle && <p className="page-sub">{subtitle}</p>}
+        {subtitle && <span className="page-sub">{subtitle}</span>}
       </div>
       {actions && <div className="page-actions">{actions}</div>}
     </header>

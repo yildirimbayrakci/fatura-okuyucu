@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react'
 import { setPartyRule, updateClientRules } from '../../../core/categorize'
+import { displayName } from '../../../core/nameCase'
 import { foldTr } from '../../../core/text'
 import { ClientSwitcher } from '../components/ContextBar'
-import { Badge, PageHeader } from '../components/ui'
+import { Badge, PageHeader, Pager, usePaged } from '../components/ui'
 import { money } from '../format'
 import { IconSearch } from '../icons'
 import { useStore } from '../store'
@@ -64,6 +65,7 @@ export function PartiesPage({ onShowParty, initialScope }: { onShowParty: (id: s
       .filter((p) => !f || foldTr(`${p.name ?? ''} ${p.id}`).includes(f))
       .sort((a, b) => b.inTotal + b.outTotal - (a.inTotal + a.outTotal))
   }, [rows, db.settings, q, scopeClient])
+  const paged = usePaged(parties, 100, `${q}|${scope}`)
 
   const setParty = (id: string, patch: { name?: string; categoryId?: string | null }) =>
     update((d) => ({
@@ -78,11 +80,7 @@ export function PartiesPage({ onShowParty, initialScope }: { onShowParty: (id: s
     <div className="page">
       <PageHeader
         title="Cariler"
-        subtitle={
-          scopeClient
-            ? `${scopeClient.name} belgelerindeki karşı taraflar. Bu mükellefe özel cari kuralı, genel varsayılandan ve anahtar kelimelerden önce gelir.`
-            : 'Belgelerdeki karşı taraflar. Unvanı düzeltebilir, cariye varsayılan kategori atayabilirsiniz (tüm mükelleflerde o carinin belgelerine uygulanır; mükellefe özel kural önce gelir).'
-        }
+        subtitle={`${parties.length.toLocaleString('tr-TR')} cari${scopeClient ? ` · ${displayName(scopeClient.name)}` : ''}`}
         actions={
           <span className="rule-scope">
             <span className="rule-scope-label">Kurallar:</span>
@@ -90,18 +88,22 @@ export function PartiesPage({ onShowParty, initialScope }: { onShowParty: (id: s
           </span>
         }
       />
-      <div className="filters">
+      <div className="list-toolbar">
         <div className="search">
           <IconSearch size={15} />
           <input value={q} placeholder="Unvan veya VKN/TCKN ara…" onChange={(e) => setQ(e.target.value)} />
         </div>
-        <span className="muted">{parties.length} cari</span>
+        <Pager paged={paged} />
       </div>
-      <div className="table-wrap">
-        <table className="grid static">
+      <p className="page-note">
+        {scopeClient
+          ? 'Bu mükellefin belgelerindeki karşı taraflar. Mükellefe özel cari kuralı, genel varsayılandan ve anahtar kelimelerden önce gelir.'
+          : 'Belgelerdeki karşı taraflar. Unvanı düzeltebilir, cariye varsayılan kategori atayabilirsiniz (tüm mükelleflerde o carinin belgelerine uygulanır; mükellefe özel kural önce gelir).'}
+      </p>
+      <div className="table-wrap table-flat">
+        <table className="grid static parties-table">
           <thead>
             <tr>
-              <th>VKN / TCKN</th>
               <th>Unvan</th>
               <th className="num">Alış</th>
               <th className="num">Alış toplamı</th>
@@ -111,14 +113,8 @@ export function PartiesPage({ onShowParty, initialScope }: { onShowParty: (id: s
             </tr>
           </thead>
           <tbody>
-            {parties.map((p) => (
+            {paged.slice.map((p) => (
               <tr key={p.id}>
-                <td className="mono">
-                  <button type="button" className="link-btn mono" onClick={() => onShowParty(p.id, scopeClient?.id)} title="Belgelerini göster">
-                    {p.id}
-                  </button>
-                  {p.isClient && <Badge tone="good">Mükellef</Badge>}
-                </td>
                 <td className="cp-edit">
                   {editing?.id === p.id ? (
                     <input
@@ -136,14 +132,20 @@ export function PartiesPage({ onShowParty, initialScope }: { onShowParty: (id: s
                     />
                   ) : (
                     <button type="button" className="link-btn" onClick={() => setEditing({ id: p.id, text: p.customName ?? p.name ?? '' })}>
-                      {p.customName ?? p.name ?? <em className="muted">unvan yok — eklemek için tıklayın</em>}
+                      {displayName(p.customName ?? p.name) || <em className="muted">unvan yok — eklemek için tıklayın</em>}
                     </button>
                   )}
                   {p.customName && <span className="muted small"> (düzeltildi)</span>}
+                  <div className="party-id">
+                    <button type="button" className="link-btn mono small" onClick={() => onShowParty(p.id, scopeClient?.id)} title="Belgelerini göster">
+                      {p.id}
+                    </button>
+                    {p.isClient && <Badge tone="good">Mükellef</Badge>}
+                  </div>
                 </td>
-                <td className="num">{p.inCount || ''}</td>
+                <td className="num">{p.inCount || <span className="dash-zero">—</span>}</td>
                 <td className="num">{p.inCount ? money(p.inTotal) : ''}</td>
-                <td className="num">{p.outCount || ''}</td>
+                <td className="num">{p.outCount || <span className="dash-zero">—</span>}</td>
                 <td className="num">{p.outCount ? money(p.outTotal) : ''}</td>
                 <td>
                   {scopeClient ? (
@@ -172,7 +174,7 @@ export function PartiesPage({ onShowParty, initialScope }: { onShowParty: (id: s
             ))}
             {!parties.length && (
               <tr>
-                <td colSpan={7} className="empty-row">
+                <td colSpan={6} className="empty-row">
                   Cari bulunamadı.
                 </td>
               </tr>
@@ -180,6 +182,7 @@ export function PartiesPage({ onShowParty, initialScope }: { onShowParty: (id: s
           </tbody>
         </table>
       </div>
+      <Pager paged={paged} />
     </div>
   )
 }

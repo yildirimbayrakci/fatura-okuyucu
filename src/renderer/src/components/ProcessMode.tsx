@@ -10,6 +10,7 @@ import type { DocStatus } from '../../../core/types'
 import { STATUS_LABEL, STATUS_ORDER } from '../../../core/work'
 import { api } from '../api'
 import { money, monthLabel, plainAmount, scenarioLabel, trDate, typeLabel } from '../format'
+import { displayName } from '../../../core/nameCase'
 import { IconCheck, IconCopy, IconLeft, IconWarn } from '../icons'
 import { useStore } from '../store'
 import { patchRows } from '../workActions'
@@ -192,7 +193,7 @@ export function ProcessMode({ queue, start, title, onClose }: { queue: string[];
                 return (
                   <div className="drawer-context">
                     <ClientAvatar client={c} size={22} />
-                    <span className="drawer-client">{c?.name ?? 'Atanmamış'}</span>
+                    <span className="drawer-client">{c ? displayName(c.name) : 'Atanmamış'}</span>
                     <Badge tone={row.direction === 'in' ? 'in' : row.direction === 'out' ? 'out' : 'neutral'}>
                       {row.direction === 'in' ? 'Alış' : row.direction === 'out' ? 'Satış' : 'Yön belirsiz'}
                     </Badge>
@@ -202,7 +203,7 @@ export function ProcessMode({ queue, start, title, onClose }: { queue: string[];
                 )
               })()}
               <div className="drawer-title">
-                <span className="drawer-party ellipsis">{row.counterparty.name || row.counterparty.id || '—'}</span>
+                <span className="drawer-party ellipsis">{displayName(row.counterparty.name) || row.counterparty.id || '—'}</span>
                 <span className="drawer-no">{row.inv.no || '(numarasız)'}</span>
               </div>
               <div className="drawer-badges">

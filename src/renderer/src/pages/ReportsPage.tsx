@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react'
 import { isMonthPeriod, previousMonth } from '../../../core/dashboard'
 import { formatRate } from '../../../core/money'
+import { displayName } from '../../../core/nameCase'
 import {
   babsLimitOf,
   babsReport,
@@ -16,7 +17,7 @@ import {
 } from '../../../core/reports'
 import { api } from '../api'
 import { ContextBar } from '../components/ContextBar'
-import { Button, CopyBtn, PageHeader } from '../components/ui'
+import { Button, CopyBtn, Dropdown, PageHeader } from '../components/ui'
 import type { InvoiceFilters } from '../filters'
 import { money, monthLabel, periodLabel, plainAmount } from '../format'
 import { IconBriefcase, IconCalendar, IconExcel, IconInvoices, IconWarn } from '../icons'
@@ -109,7 +110,7 @@ function BabsTable({
                 {r.id} <CopyBtn text={r.id} label="VKN/TCKN" />
               </td>
               <td className="ellipsis-cell" title={r.name}>
-                {r.name || <span className="muted">—</span>}
+                {displayName(r.name) || <span className="muted">—</span>}
               </td>
               <td className="num">{r.count}</td>
               <td className="num nowrap">
@@ -227,19 +228,27 @@ export function ReportsPage({
     }
   }
 
-  const chips: { label: string; n: number; tone?: string; go: Partial<InvoiceFilters> }[] = [
-    { label: 'belge', n: checklist.total, go: {} },
-    { label: 'işlendi', n: checklist.done, tone: 'good', go: { status: 'done' } },
-    { label: 'bekliyor', n: checklist.waiting, tone: checklist.waiting ? 'warn' : undefined, go: { status: 'new' } },
-    { label: 'sorulacak', n: checklist.ask, tone: checklist.ask ? 'out' : undefined, go: { status: 'ask' } },
-    { label: 'kategorisiz', n: checklist.uncategorized, go: { category: 'none' } },
-    { label: 'uyarılı', n: checklist.warnings, tone: checklist.warnings ? 'warn' : undefined, go: { onlyIssues: true } },
-    { label: 'fiş kontrol bekliyor', n: checklist.unreviewedReceipts, go: { onlyUnreviewed: true, docType: 'fis' } },
-    // Araç sözleşmesi az mükellefte olur: yalnız varsa gösterilir
-    ...(checklist.unreviewedContracts
-      ? [{ label: 'araç sözleşmesi kontrol bekliyor', n: checklist.unreviewedContracts, go: { onlyUnreviewed: true, docType: 'arac' as const } }]
-      : []),
-  ]
+  // Dikkat satırı (Belgeler sayfasındaki gibi): tıklayınca ilgili belgeler açılır; en çok üçü görünür
+  type AttentionItem = { key: string; n: number; text: string; go?: Partial<InvoiceFilters> }
+  const attention = ([
+    { key: 'open', n: checklist.waiting + checklist.ask, text: 'belge henüz işlenmedi (rapor onları da içerir)', go: { status: 'new' } },
+    { key: 'foreign', n: checklist.foreign, text: 'belge TL dışı: KDV ve Ba/Bs toplamlarına katılmadı' },
+    { key: 'issues', n: checklist.warnings, text: 'uyarılı belge', go: { onlyIssues: true } },
+    { key: 'receipts', n: checklist.unreviewedReceipts, text: 'fiş kontrol bekliyor', go: { onlyUnreviewed: true, docType: 'fis' } },
+    { key: 'contracts', n: checklist.unreviewedContracts, text: 'araç sözleşmesi kontrol bekliyor', go: { onlyUnreviewed: true, docType: 'arac' } },
+    { key: 'uncat', n: checklist.uncategorized, text: 'kategorisiz', go: { category: 'none' } },
+  ] satisfies AttentionItem[] as AttentionItem[]).filter((a) => a.n > 0)
+  const attentionItem = (a: AttentionItem) =>
+    a.go ? (
+      <button key={a.key} type="button" className="attention-item attention-link" onClick={() => show(a.go!)}>
+        <strong>{a.n}</strong> {a.text}
+      </button>
+    ) : (
+      <span key={a.key} className="attention-item">
+        <strong>{a.n}</strong> {a.text}
+      </span>
+    )
+  const pct = (n: number) => (checklist.total ? `${(n / checklist.total) * 100}%` : '0%')
 
   return (
     <div className="page">
@@ -262,26 +271,51 @@ export function ReportsPage({
         Dönem raporu · KDV özeti, Ba/Bs ve numara boşlukları
       </ContextBar>
 
-      <div className="report-card">
-        <h3>Dönem durumu</h3>
-        <div className="check-chips">
-          {chips.map((c) => (
-            <button key={c.label} type="button" className={`check-chip ${c.tone ? `tone-${c.tone}` : ''}`} onClick={() => show(c.go)} disabled={!c.n}>
-              <strong>{c.n}</strong> {c.label}
-            </button>
-          ))}
+      <section className="sum-cards" aria-label="Dönem özeti">
+        <div className="sum-card">
+          <div className="sum-label">Hesaplanan KDV · satışlar</div>
+          <div className="sum-value">{money(vat.outputDue)}</div>
+          <div className="sum-sub">
+            {vat.out.docs} belge{vat.withheldBySales > 0 && ` · tevkifat ${money(vat.withheldBySales)} düşüldü`}
+          </div>
         </div>
-        {checklist.waiting + checklist.ask > 0 && (
-          <p className="report-warn">
-            <IconWarn size={14} /> Dönemde henüz işlenmemiş {checklist.waiting + checklist.ask} belge var; rapor onları da içerir.
-          </p>
-        )}
-        {checklist.foreign > 0 && (
-          <p className="report-warn">
-            <IconWarn size={14} /> {checklist.foreign} belge TL dışı para biriminde; KDV ve Ba/Bs toplamlarına katılmadı.
-          </p>
-        )}
-      </div>
+        <div className="sum-card">
+          <div className="sum-label">İndirilecek KDV · alışlar</div>
+          <div className="sum-value">{money(vat.in.total.vat)}</div>
+          <div className="sum-sub">{vat.in.docs} belge</div>
+        </div>
+        <div className="sum-card" title="Önceki dönemden devreden KDV dahil değildir. Kontrol amaçlıdır; beyanname öncesi muhasebe kayıtlarıyla karşılaştırın.">
+          <div className="sum-label">{vat.net >= 0 ? 'Ödenecek KDV farkı' : 'Sonraki döneme devreden'} (kontrol amaçlı)</div>
+          <div className="sum-value">{money(Math.abs(vat.net))}</div>
+          <div className="sum-sub">Devreden KDV hariç</div>
+        </div>
+        <button type="button" className="sum-card sum-card-btn sum-progress" onClick={() => show({})} title="Dönemin belgelerini göster">
+          <div className="sum-label">
+            İlerleme · {checklist.done} / {checklist.total} işlendi
+          </div>
+          <div className="sum-meter" aria-hidden="true">
+            <i className="m-done" style={{ width: pct(checklist.done) }} />
+            <i className="m-ask" style={{ width: pct(checklist.ask) }} />
+          </div>
+          <div className="sum-legend">
+            <span className="m-done">İşlendi {checklist.done}</span>
+            <span className="m-ask">Soru {checklist.ask}</span>
+            <span className="m-new">Bekleyen {checklist.waiting}</span>
+          </div>
+        </button>
+      </section>
+
+      {attention.length > 0 && (
+        <div className="attention">
+          <IconWarn size={15} className="warn-icon" />
+          {attention.slice(0, 3).map(attentionItem)}
+          {attention.length > 3 && (
+            <Dropdown trigger={<span>+{attention.length - 3} daha</span>} triggerClass="attention-more" panelClass="menu-panel attention-panel">
+              {() => <div className="attention-list">{attention.slice(3).map(attentionItem)}</div>}
+            </Dropdown>
+          )}
+        </div>
+      )}
 
       <h2 className="report-title">KDV özeti</h2>
       <div className="report-grid">

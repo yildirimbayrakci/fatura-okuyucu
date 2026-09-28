@@ -81,6 +81,8 @@ export function PortalPane({
   const hostRef = useRef<HTMLDivElement>(null)
   const [ready, setReady] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  /** Görünüm gizliyken (üstte menü / pencere) gösterilen sayfa görüntüsü */
+  const [snapshot, setSnapshot] = useState<string | null>(null)
   const { states, downloads } = usePortalStore()
   const { showBatch } = useImporter()
   const state = states[account.id]
@@ -110,17 +112,35 @@ export function PortalPane({
     let raf = 0
     let sent = ''
     let first = true
+    let live = true
     const place = () => {
       cancelAnimationFrame(raf)
       raf = requestAnimationFrame(() => {
         const r = el.getBoundingClientRect()
-        const covered = !!document.querySelector(OVERLAYS) || r.width < 40 || r.height < 40
+        const overlay = !!document.querySelector(OVERLAYS)
+        const covered = overlay || r.width < 40 || r.height < 40
         const key = covered ? 'hidden' : [r.left, r.top, r.width, r.height].map(Math.round).join(',')
         if (key === sent) return
         sent = key
-        if (covered) void api.portalHide(accountId)
+        if (covered && overlay) {
+          // Üstte menü / pencere: önce sayfanın görüntüsü alınıp yer tutucuda çizilir, sonra görünüm gizlenir (arada boş kare olmasın)
+          void api.portalSnapshot(accountId).then(async (image) => {
+            if (!live || sent !== 'hidden') return
+            if (image) {
+              const img = new Image()
+              img.src = image
+              await img.decode().catch(() => undefined)
+              if (!live || sent !== 'hidden') return
+              setSnapshot(image)
+              await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+            }
+            if (live && sent === 'hidden') void api.portalHide(accountId)
+          })
+        } else if (covered) void api.portalHide(accountId)
         else {
-          void api.portalShow(accountId, { x: r.left, y: r.top, width: r.width, height: r.height }, first)
+          void api.portalShow(accountId, { x: r.left, y: r.top, width: r.width, height: r.height }, first).then(() => {
+            if (live && sent === key) setSnapshot(null)
+          })
           first = false
         }
       })
@@ -133,6 +153,8 @@ export function PortalPane({
     document.body.classList.add('portal-shown')
     place()
     return () => {
+      live = false
+      setSnapshot(null)
       cancelAnimationFrame(raf)
       ro.disconnect()
       mo.disconnect()
@@ -188,6 +210,7 @@ export function PortalPane({
           </span>
         </div>
         <div className="portal-view" ref={hostRef}>
+          {snapshot && !error && <img className="portal-snapshot" src={snapshot} alt="" draggable={false} />}
           {error ? (
             <div className="portal-note portal-error">
               <IconWarn size={18} /> {error}
