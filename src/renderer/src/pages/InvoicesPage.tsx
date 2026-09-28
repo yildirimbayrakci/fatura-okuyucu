@@ -15,10 +15,11 @@ import { api } from '../api'
 import { useDeleteDocuments } from '../archiver'
 import { clientFolder } from '../../../core/archive'
 import { portalName } from '../../../core/portals'
-import { ContextBar } from '../components/ContextBar'
+import { ClientPickList, ContextBar, PeriodGrid } from '../components/ContextBar'
+import { ask } from '../components/dialogs'
 import { InvoiceDetail } from '../components/InvoiceDetail'
 import { TemplateExportDialog } from '../components/TemplateExportDialog'
-import { Badge, Button, CategoryPill, ClientAvatar, Dropdown, Field, MenuItem, PageHeader, Segmented, StatusPill } from '../components/ui'
+import { Badge, Button, CategoryPill, ClientAvatar, Dropdown, Field, MenuItem, PageHeader, Segmented, StatusPill, Tip, TipText } from '../components/ui'
 import { needsReview, rowMatches, type InvoiceFilters } from '../filters'
 import { DEFAULT_SUMMARY, loadSummary, saveSummary, SUMMARY_CARDS, SUMMARY_COUNT, toggleSummary, type SummaryCardId } from '../summaryCards'
 import { DIR_SHORT, money, monthLabel, periodLabel, SOURCE_SHORT, trDate, typeLabel } from '../format'
@@ -26,8 +27,10 @@ import {
   IconArrowIn,
   IconArrowOut,
   IconBriefcase,
+  IconCalendar,
   IconChart,
   IconCheck,
+  IconCloudDown,
   IconDown,
   IconEdit,
   IconExcel,
@@ -36,12 +39,15 @@ import {
   IconFilter,
   IconCopy,
   IconFolder,
+  IconFolderPlus,
   IconInbox,
   IconLock,
   IconMore,
   IconPhone,
+  IconPhoneUp,
   IconPlay,
   IconSearch,
+  IconSheet,
   IconTrash,
   IconUpload,
   IconWarn,
@@ -175,7 +181,6 @@ export function InvoicesPage({
   const drawer = useDrawerWidth()
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'date', desc: true })
   const [sel, setSel] = useState<Set<string>>(() => new Set())
-  const [movePeriod, setMovePeriod] = useState('')
   // Excel › dönüştürücü şablonu seçildi: önizleme + kaydet penceresi
   const [templateExport, setTemplateExport] = useState<Converter | null>(null)
   const set = (patch: Partial<InvoiceFilters>) => setFilters({ ...filters, ...patch })
@@ -317,10 +322,15 @@ export function InvoicesPage({
     onProcess(keys, start, contextLabel + (filters.status !== 'all' ? ` · ${STATUS_LABEL[filters.status]}` : ''))
   }
 
-  const togglePeriodClosed = () => {
+  const togglePeriodClosed = async () => {
     if (!client || !isMonth) return
     if (periodClosedAt) {
-      if (!confirm(`${client.name} · ${monthLabel(filters.period)} dönemi yeniden açılsın mı?`)) return
+      const ok = await ask({
+        title: 'Dönemi yeniden aç',
+        message: `${displayName(client.name)} · ${monthLabel(filters.period)} dönemi yeniden açılsın mı? Belgelerin kilidi kalkar.`,
+        ok: 'Yeniden aç',
+      })
+      if (!ok) return
       update((d) => setPeriodClosed(d, client.id, filters.period, false))
       toast('Dönem yeniden açıldı', 'info')
       return
@@ -328,8 +338,8 @@ export function InvoicesPage({
     const waiting = periodStat.total - periodStat.done
     const msg = waiting
       ? `${waiting} belge henüz "İşlendi" değil. ${monthLabel(filters.period)} dönemi yine de kapatılsın mı?`
-      : `${client.name} · ${monthLabel(filters.period)} dönemi kapatılsın mı? (beyan edildi; belgeler kilitlenir)`
-    if (!confirm(msg)) return
+      : `${displayName(client.name)} · ${monthLabel(filters.period)} dönemi kapatılsın mı? (beyan edildi; belgeler kilitlenir)`
+    if (!(await ask({ title: 'Dönemi kapat', message: msg, ok: 'Dönemi kapat' }))) return
     update((d) => setPeriodClosed(d, client.id, filters.period, true))
     toast('Dönem kapatıldı; bu döneme sonradan gelen belgeler uyarıyla gösterilir', 'success')
   }
@@ -352,10 +362,10 @@ export function InvoicesPage({
     )
     setSel(new Set())
   }
-  const bulkMove = () => {
-    if (!/^\d{4}-\d{2}$/.test(movePeriod)) return
-    update((d) => patchRows(d, selectedRows, { period: movePeriod }))
-    toast(`${selectedRows.filter((r) => !r.locked).length} belge ${monthLabel(movePeriod)} dönemine taşındı`, 'success')
+  const bulkMove = (period: string) => {
+    if (!/^\d{4}-\d{2}$/.test(period)) return
+    update((d) => patchRows(d, selectedRows, { period }))
+    toast(`${selectedRows.filter((r) => !r.locked).length} belge ${monthLabel(period)} dönemine taşındı`, 'success')
     setSel(new Set())
   }
   /** Satırların dosyaları (aynı dosyadan çıkan belgeler tek dosya). */
@@ -396,18 +406,18 @@ export function InvoicesPage({
     return i < 0 ? null : ((visible[i + 1] ?? visible[i - 1])?.key ?? null)
   }
   const nextAfterSelected = selected ? neighborOf(selected.key) : null
-  const bulkDelete = () => {
-    if (!deleteDocuments(selectedRows)) return
+  const bulkDelete = async () => {
+    if (!(await deleteDocuments(selectedRows))) return
     setSel(new Set())
     if (selected && selectedRows.some((r) => r.inv.key === selected.inv.key)) setSelectedKey(null)
   }
-  const deleteOpen = () => {
-    if (selected && deleteDocuments([selected])) setSelectedKey(nextAfterSelected)
+  const deleteOpen = async () => {
+    if (selected && (await deleteDocuments([selected]))) setSelectedKey(nextAfterSelected)
   }
   /** Satırdaki çöp kutusu: açık belge silinirse panel sonraki belgeye geçer */
-  const deleteRow = (r: Row) => {
+  const deleteRow = async (r: Row) => {
     const next = r.key === selectedKey ? neighborOf(r.key) : selectedKey
-    if (!deleteDocuments([r])) return
+    if (!(await deleteDocuments([r]))) return
     setSelectedKey(next)
     setSel((s) => {
       if (!s.has(r.key)) return s
@@ -511,6 +521,9 @@ export function InvoicesPage({
     ...(filters.onlyUnreviewed ? [{ label: 'Kontrol bekleyen', clear: { onlyUnreviewed: false } }] : []),
   ]
   const showUnassigned = db.settings.clients.length > 0 && unassigned > 0 && (isAll || filters.client === 'none')
+  // Yükleme ipuçlarında: yüklenenlerin kime atanacağı
+  const toWhom = client && `Yüklenenler ${displayName(client.name)} mükellefine atanır`
+  const portals = client?.portals ?? []
   // Dönem işlemleri tek "⋯" menüsünde (gruplu); başlık satırı dolmasın
   const monthActions = client && isMonth && !batch && (
     <Dropdown
@@ -982,165 +995,213 @@ export function InvoicesPage({
             </span>
           ))}
           <span className="toolbar-spacer" />
-          <Dropdown
-            trigger={
-              <>
-                <IconUpload size={15} />
-                <span className="tb-label">Yükle</span>
-                <IconDown size={12} />
-              </>
-            }
-            align="right"
-            panelClass="menu-panel"
-            title={client ? `Belgeler ${client.name} mükellefine yüklenir` : 'Belge yükle'}
-          >
-            {(close) => (
-              <>
-                <MenuItem
-                  icon={<IconFilePlus size={15} />}
-                  onClick={() => {
-                    close()
-                    void pickFiles()
-                  }}
-                >
-                  Dosya ekle
-                </MenuItem>
-                <MenuItem
-                  icon={<IconFolder size={15} />}
-                  onClick={() => {
-                    close()
-                    void pickFolder()
-                  }}
-                >
-                  Klasör ekle
-                </MenuItem>
-                <MenuItem
-                  icon={<IconPhone size={15} />}
-                  onClick={() => {
-                    close()
-                    onOpenPhone()
-                  }}
-                >
-                  Telefondan gönder
-                </MenuItem>
-                {client?.portals?.map((a) => (
-                  <MenuItem
-                    key={a.id}
-                    icon={<IconGlobe size={15} />}
-                    onClick={() => {
-                      close()
-                      nav.openClient(client.id, { section: `portal:${a.id}` })
-                    }}
-                  >
-                    Portaldan indir: {portalName(a)}
-                  </MenuItem>
-                ))}
-                <MenuItem
-                  icon={<IconInbox size={15} />}
-                  onClick={() => {
-                    close()
-                    void api.inboxOpen(client ? clientFolder(client) : undefined)
-                  }}
-                  hint="Gezgin"
-                >
-                  {client ? 'Gelen kutusu klasörü' : 'Gelen kutusu'}
-                </MenuItem>
-                <div className="menu-note">
-                  {client ? `Yüklenenler ${client.name} mükellefine atanır. ` : 'Pencereye sürükleyip bırakarak da yükleyebilirsiniz. '}
-                  Gelen kutusuna yapıştırılan dosyalar kendiliğinden aktarılır.
-                </div>
-              </>
+          {/* Yükleme ve dışa aktarma: yalnız simgeler, açıklama ipucunda */}
+          <div className="icon-bar" role="toolbar" aria-label="Belge ekle ve dışa aktar">
+            <Tip text={<TipText title="Dosya ekle" lines={['PDF, XML, ZIP ya da fiş / sözleşme fotoğrafı', 'Pencereye sürükleyip bırakarak da eklenebilir', toWhom]} />}>
+              <button type="button" className="icon-btn" aria-label="Dosya ekle" onClick={() => void pickFiles()}>
+                <IconFilePlus size={17} />
+              </button>
+            </Tip>
+            <Tip text={<TipText title="Klasör ekle" lines={['Klasördeki tüm belgeler (alt klasörler dahil)', toWhom]} />}>
+              <button type="button" className="icon-btn" aria-label="Klasör ekle" onClick={() => void pickFolder()}>
+                <IconFolderPlus size={17} />
+              </button>
+            </Tip>
+            <Tip text={<TipText title="Telefondan gönder" lines={['Telefonla QR kodu okutup fotoğraf / dosya gönderin', toWhom]} />}>
+              <button type="button" className="icon-btn" aria-label="Telefondan gönder" onClick={onOpenPhone}>
+                <IconPhoneUp size={17} />
+              </button>
+            </Tip>
+            {client && portals.length === 1 && (
+              <Tip text={<TipText title={`Portaldan indir: ${portalName(portals[0])}`} lines={['Portal bu mükellefin sekmesinde açılır; indirilenler kendiliğinden aktarılır']} />}>
+                <button type="button" className="icon-btn" aria-label="Portaldan indir" onClick={() => nav.openClient(client.id, { section: `portal:${portals[0].id}` })}>
+                  <IconCloudDown size={17} />
+                </button>
+              </Tip>
             )}
-          </Dropdown>
-          <Dropdown
-            trigger={
-              <>
-                <IconExcel />
-                <span className="tb-label">Excel</span>
-                <IconDown size={12} />
-              </>
-            }
-            triggerClass="btn btn-secondary btn-md btn-excel"
-            align="right"
-            panelClass="menu-panel"
-            title="Listedeki belgeleri Excel'e aktar"
-          >
-            {(close) => (
-              <>
-                <MenuItem
-                  icon={<IconExcel size={15} />}
-                  hint="Varsayılan"
-                  onClick={() => {
-                    close()
-                    void exportExcel()
-                  }}
-                >
-                  Fatura raporu
-                </MenuItem>
-                {CONVERTERS.map((c) => {
-                  const n = c.kind === 'purchase' ? filteredIn : filteredOut
-                  return (
+            {client && portals.length > 1 && (
+              <Tip text={<TipText title="Portaldan indir" lines={[`${portals.length} portal hesabı; indirilenler kendiliğinden aktarılır`]} />}>
+                <Dropdown trigger={<IconCloudDown size={17} />} triggerClass="icon-btn" label="Portaldan indir" align="right" panelClass="menu-panel">
+                  {(close) =>
+                    portals.map((a) => (
+                      <MenuItem
+                        key={a.id}
+                        icon={<IconGlobe size={15} />}
+                        onClick={() => {
+                          close()
+                          nav.openClient(client.id, { section: `portal:${a.id}` })
+                        }}
+                      >
+                        {portalName(a)}
+                      </MenuItem>
+                    ))
+                  }
+                </Dropdown>
+              </Tip>
+            )}
+            <Tip
+              text={
+                <TipText
+                  title={client ? 'Gelen kutusu klasörü' : 'Gelen kutusu'}
+                  lines={['Gezginde açılır; buraya yapıştırılan dosyalar kendiliğinden aktarılır']}
+                />
+              }
+            >
+              <button type="button" className="icon-btn" aria-label="Gelen kutusu" onClick={() => void api.inboxOpen(client ? clientFolder(client) : undefined)}>
+                <IconInbox size={17} />
+              </button>
+            </Tip>
+            <Tip text={<TipText title="Excel'e aktar" lines={['Fatura raporu ya da muhasebe şablonları']} />}>
+              <Dropdown
+                trigger={<IconSheet size={17} />}
+                triggerClass="icon-btn icon-btn-excel"
+                align="right"
+                panelClass="menu-panel"
+                label="Excel'e aktar"
+              >
+                {(close) => (
+                  <>
                     <MenuItem
-                      key={c.id}
                       icon={<IconExcel size={15} />}
-                      hint={`${n.toLocaleString('tr-TR')} ${c.kind === 'purchase' ? 'alış' : 'satış'}`}
+                      hint="Varsayılan"
                       onClick={() => {
                         close()
-                        if (!filtered.length) return toast('Dışa aktarılacak belge yok', 'error')
-                        setTemplateExport(c)
+                        void exportExcel()
                       }}
                     >
-                      {c.exportName}
+                      Fatura raporu
                     </MenuItem>
-                  )
-                })}
-                <div className="menu-note">
-                  Şablonlar Araçlar › Excel dönüştürücü'dekilerle aynı: gider şablonuna listedeki alışlar, satışlar şablonuna satışlar yazılır.
-                </div>
-              </>
-            )}
-          </Dropdown>
+                    {CONVERTERS.map((c) => {
+                      const n = c.kind === 'purchase' ? filteredIn : filteredOut
+                      return (
+                        <MenuItem
+                          key={c.id}
+                          icon={<IconExcel size={15} />}
+                          hint={`${n.toLocaleString('tr-TR')} ${c.kind === 'purchase' ? 'alış' : 'satış'}`}
+                          onClick={() => {
+                            close()
+                            if (!filtered.length) return toast('Dışa aktarılacak belge yok', 'error')
+                            setTemplateExport(c)
+                          }}
+                        >
+                          {c.exportName}
+                        </MenuItem>
+                      )
+                    })}
+                    <div className="menu-note">
+                      Şablonlar Araçlar › Excel dönüştürücü'dekilerle aynı: gider şablonuna listedeki alışlar, satışlar şablonuna satışlar yazılır.
+                    </div>
+                  </>
+                )}
+              </Dropdown>
+            </Tip>
+          </div>
           <Button variant="primary" icon={<IconPlay size={14} />} onClick={startProcess} disabled={!filtered.length} title="Listedeki belgeleri sırayla işle">
             İşleme modu
           </Button>
         </div>
 
         {sel.size > 0 ? (
-          <div className="bulk-bar">
-            <strong>{sel.size} seçili</strong>
-            <div className="bulk-group">
-              {STATUS_ORDER.map((s) => (
-                <Button key={s} size="sm" onClick={() => bulkStatus(s)}>
-                  {STATUS_LABEL[s]}
-                </Button>
-              ))}
-            </div>
-            <div className="bulk-group">
-              <select value="" onChange={(e) => e.target.value !== '' && bulkAssign(e.target.value === '__none' ? '' : e.target.value)} aria-label="Mükellefe ata">
-                <option value="">Mükellefe ata…</option>
-                {db.settings.clients.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-                <option value="__none">— Atamayı kaldır —</option>
-              </select>
-            </div>
-            <div className="bulk-group">
-              <input type="month" value={movePeriod} onChange={(e) => setMovePeriod(e.target.value)} aria-label="Taşınacak dönem" />
-              <Button size="sm" disabled={!movePeriod} onClick={bulkMove}>
-                Döneme taşı
-              </Button>
-            </div>
-            <Button size="sm" icon={<IconCopy size={14} />} onClick={() => void copySelectedFiles()} title="Seçili belgelerin dosyalarını bir klasöre kopyala">
-              Dosyaları kopyala…
-            </Button>
-            <Button size="sm" variant="danger" icon={<IconTrash size={14} />} onClick={bulkDelete} title="Seçili belgeleri listeden sil (Delete)">
-              Sil
-            </Button>
-            <button type="button" className="link-btn" onClick={() => setSel(new Set())}>
-              Seçimi kaldır
-            </button>
+          <div className="bulk-bar" role="toolbar" aria-label="Seçili belgeler">
+            <span className="bulk-count">
+              <strong>{sel.size.toLocaleString('tr-TR')}</strong> seçili
+              <Tip text="Seçimi kaldır">
+                <button type="button" className="icon-btn" aria-label="Seçimi kaldır" onClick={() => setSel(new Set())}>
+                  <IconX size={14} />
+                </button>
+              </Tip>
+            </span>
+            <Dropdown
+              trigger={
+                <>
+                  <IconCheck size={15} />
+                  <span>Durum</span>
+                  <IconDown size={12} />
+                </>
+              }
+              triggerClass="btn btn-secondary btn-sm"
+              panelClass="menu-panel"
+              label="Durumu değiştir"
+            >
+              {(close) => (
+                <>
+                  <div className="menu-group">Seçili belgelerin durumu</div>
+                  {STATUS_ORDER.map((s) => (
+                    <MenuItem
+                      key={s}
+                      onClick={() => {
+                        close()
+                        bulkStatus(s)
+                      }}
+                    >
+                      <StatusPill status={s} />
+                    </MenuItem>
+                  ))}
+                </>
+              )}
+            </Dropdown>
+            <Dropdown
+              trigger={
+                <>
+                  <IconBriefcase size={15} />
+                  <span>Mükellefe ata</span>
+                  <IconDown size={12} />
+                </>
+              }
+              triggerClass="btn btn-secondary btn-sm"
+              panelClass="client-switch-panel"
+              label="Mükellefe ata"
+            >
+              {(close) => (
+                <ClientPickList
+                  onPick={(id) => {
+                    close()
+                    bulkAssign(id === '_none' ? '' : id)
+                  }}
+                  top={(pick) => (
+                    <MenuItem icon={<IconX size={15} />} onClick={() => pick('_none')}>
+                      Atamayı kaldır
+                    </MenuItem>
+                  )}
+                />
+              )}
+            </Dropdown>
+            <Dropdown
+              trigger={
+                <>
+                  <IconCalendar size={15} />
+                  <span>Döneme taşı</span>
+                  <IconDown size={12} />
+                </>
+              }
+              triggerClass="btn btn-secondary btn-sm"
+              panelClass="period-panel"
+              label="Döneme taşı"
+            >
+              {(close) => (
+                <>
+                  <div className="menu-group">Kayıt dönemi: seçili belgeler bu aya işlenir</div>
+                  <PeriodGrid
+                    value=""
+                    onPick={(ym) => {
+                      close()
+                      bulkMove(ym)
+                    }}
+                  />
+                </>
+              )}
+            </Dropdown>
+            <span className="toolbar-spacer" />
+            <Tip text={<TipText title="Dosyaları kopyala…" lines={['Seçili belgelerin dosyalarını bir klasöre kopyalar']} />}>
+              <button type="button" className="icon-btn" aria-label="Dosyaları kopyala" onClick={() => void copySelectedFiles()}>
+                <IconCopy size={16} />
+              </button>
+            </Tip>
+            <Tip text={<TipText title="Sil" lines={['Seçili belgeleri listeden siler (Delete); dosyalar _Silinenler klasörüne taşınır']} />}>
+              <button type="button" className="icon-btn icon-btn-danger" aria-label="Sil" onClick={bulkDelete}>
+                <IconTrash size={16} />
+              </button>
+            </Tip>
           </div>
         ) : (
           <div className="status-tabs" role="tablist" aria-label="Durum">
@@ -1169,7 +1230,7 @@ export function InvoicesPage({
                     <input type="checkbox" checked={allSelected} onChange={toggleAll} aria-label="Tümünü seç" />
                   </th>
                   <th className="col-flag" />
-                  {th('date', 'Tarih')}
+                  {th('date', 'Belge Tarihi')}
                   <th className="col-dir" title="Yön: ↙ alış, ↗ satış" />
                   {th('no', 'Belge No')}
                   {th('counterparty', 'Karşı Taraf')}

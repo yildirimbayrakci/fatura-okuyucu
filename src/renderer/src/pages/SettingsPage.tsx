@@ -6,6 +6,7 @@ import type { AppInfo, BackupEntry, StorageInfo } from '../../../shared/api'
 import { api } from '../api'
 import { useArchiver } from '../archiver'
 import { ArchivePanel } from '../components/ArchivePanel'
+import { ask } from '../components/dialogs'
 import { Button, PageHeader, Segmented } from '../components/ui'
 import { IconFolder, IconRefresh, IconTrash, IconUpload } from '../icons'
 import { useStore } from '../store'
@@ -101,8 +102,13 @@ export function SettingsPage() {
   const restoreAuto = async () => {
     const b = backups.find((x) => x.name === pickedBackup)
     if (!b) return
-    if (!confirm(`${dateTimeText(b.at)} tarihli otomatik yedek geri yüklensin mi? Şu anki veriler bu yedekle DEĞİŞTİRİLİR (önce şu anki durumun da yedeği alınır).`))
-      return
+    const ok = await ask({
+      title: 'Yedeği geri yükle',
+      message: `${dateTimeText(b.at)} tarihli otomatik yedek geri yüklensin mi?\nŞu anki veriler bu yedekle DEĞİŞTİRİLİR (önce şu anki durumun da yedeği alınır).`,
+      ok: 'Geri yükle',
+      danger: true,
+    })
+    if (!ok) return
     setBusy(true)
     await flush()
     suspendSaving(true)
@@ -125,18 +131,25 @@ export function SettingsPage() {
     const raw = await api.importBackup()
     if (!raw) return
     const next = normalizeDb(raw)
-    if (!confirm(`Yedekte ${next.invoices.length} belge ve ${next.settings.clients.length} mükellef var. Mevcut veriler yedekle DEĞİŞTİRİLSİN mi?`)) return
+    const ok = await ask({
+      title: 'Yedeği geri yükle',
+      message: `Yedekte ${next.invoices.length} belge ve ${next.settings.clients.length} mükellef var. Mevcut veriler yedekle DEĞİŞTİRİLSİN mi?`,
+      ok: 'Geri yükle',
+      danger: true,
+    })
+    if (!ok) return
     replaceDb(next)
     toast('Yedek geri yüklendi', 'success')
   }
 
-  const clearInvoices = () => {
-    if (
-      !confirm(
-        `${db.invoices.length} belgenin tamamı listeden silinsin mi? Mükellefler, kategoriler, cariler ve ayarlar korunur. Asıl dosyalarınız silinmez; Belgeler klasöründeki kopyalar _Silinenler klasörüne taşınır.`,
-      )
-    )
-      return
+  const clearInvoices = async () => {
+    const ok = await ask({
+      title: 'Belge listesini temizle',
+      message: `${db.invoices.length} belgenin tamamı listeden silinsin mi? Mükellefler, kategoriler, cariler ve ayarlar korunur.\nAsıl dosyalarınız silinmez; Belgeler klasöründeki kopyalar _Silinenler klasörüne taşınır.`,
+      ok: 'Tümünü sil',
+      danger: true,
+    })
+    if (!ok) return
     removeInvoices(() => false)
     toast('Belge listesi temizlendi', 'info')
   }

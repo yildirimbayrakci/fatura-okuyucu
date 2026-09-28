@@ -1,5 +1,6 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { Client, DocStatus } from '../../../core/types'
 import { STATUS_LABEL } from '../../../core/work'
 import { api } from '../api'
@@ -219,6 +220,37 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
   )
 }
 
+/**
+ * Açılır panelin durumu (Dropdown, tarih / ay seçicileri): ref = sarmalayıcı (içine tıklama paneli kapatmaz), panel = açılan kutu.
+ * Dışarı tıklama ya da Esc ile kapanır; açılınca panel görünür alana sığdırılır.
+ */
+export function usePopover() {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (open && panel.current) keepInside(panel.current)
+  }, [open])
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.stopPropagation()
+      setOpen(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    window.addEventListener('keydown', onKey, true)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      window.removeEventListener('keydown', onKey, true)
+    }
+  }, [open])
+  return { open, setOpen, ref, panel }
+}
+
 /** Açılır menü / panel: düğmeye tıklayınca açılır; dışarı tıklama ya da Esc ile kapanır. */
 export function Dropdown({
   trigger,
@@ -237,33 +269,110 @@ export function Dropdown({
   panelClass?: string
   children: (close: () => void) => ReactNode
 }) {
-  const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!open) return
-    const onDown = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false)
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      e.stopPropagation()
-      setOpen(false)
-    }
-    document.addEventListener('mousedown', onDown)
-    window.addEventListener('keydown', onKey, true)
-    return () => {
-      document.removeEventListener('mousedown', onDown)
-      window.removeEventListener('keydown', onKey, true)
-    }
-  }, [open])
+  const { open, setOpen, ref, panel } = usePopover()
   return (
     <div className="dropdown" ref={ref}>
       <button type="button" className={triggerClass} title={title} aria-label={label} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         {trigger}
       </button>
-      {open && <div className={`dropdown-panel dropdown-${align} ${panelClass}`}>{children(() => setOpen(false))}</div>}
+      {open && (
+        <div ref={panel} className={`dropdown-panel dropdown-${align} ${panelClass}`}>
+          {children(() => setOpen(false))}
+        </div>
+      )}
     </div>
   )
+}
+
+/**
+ * Üzerine gelince ipucu balonu (yerel title'dan hızlı). Pencere düzeyinde çizilir: taşmayı kesen sütunlarda kesilmez, pencere
+ * kenarına sığdırılır. Sarmalayıcı düzeni etkilemez (display: contents); tıklanınca kapanır.
+ */
+export function Tip({ text, children }: { text: ReactNode; children: ReactNode }) {
+  const wrap = useRef<HTMLSpanElement>(null)
+  const tip = useRef<HTMLDivElement>(null)
+  const timer = useRef<number | undefined>(undefined)
+  const [at, setAt] = useState<{ x: number; y: number; above: boolean }>()
+  const show = () => {
+    window.clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => {
+      const el = wrap.current?.firstElementChild
+      if (!el) return
+      const r = el.getBoundingClientRect()
+      const above = r.bottom + 80 > window.innerHeight
+      setAt({ x: r.left + r.width / 2, y: above ? r.top - 6 : r.bottom + 6, above })
+    }, 300)
+  }
+  const hide = () => {
+    window.clearTimeout(timer.current)
+    setAt(undefined)
+  }
+  useEffect(() => () => window.clearTimeout(timer.current), [])
+  useLayoutEffect(() => {
+    const el = tip.current
+    if (!at || !el) return
+    const w = el.offsetWidth
+    const left = Math.max(8, Math.min(window.innerWidth - 8 - w, at.x - w / 2))
+    el.style.left = `${Math.round(left)}px`
+    el.style.top = `${Math.round(at.above ? at.y - el.offsetHeight : at.y)}px`
+  }, [at])
+  return (
+    <span className="tip-wrap" ref={wrap} onMouseEnter={show} onMouseLeave={hide} onMouseDown={hide}>
+      {children}
+      {at &&
+        createPortal(
+          <div className="tip" role="tooltip" ref={tip}>
+            {text}
+          </div>,
+          document.body,
+        )}
+    </span>
+  )
+}
+
+/** İpucu içeriği: kalın başlık + soluk açıklama satırları (boş satırlar atlanır). */
+export function TipText({ title, lines = [] }: { title: ReactNode; lines?: (string | false | null | undefined)[] }) {
+  return (
+    <>
+      <strong>{title}</strong>
+      {lines.filter(Boolean).map((l) => (
+        <span key={l as string} className="tip-line">
+          {l}
+        </span>
+      ))}
+    </>
+  )
+}
+
+/**
+ * Açılan paneli yatayda görünür alana kaydırır: taşmayı kesen en dar ata (ör. belge paneli açıkken daralan liste sütunu) ya da
+ * pencere. Aksi halde dar başlıkta alt satıra kayan düğmenin menüsü sol menünün / belge panelinin altında kalır.
+ */
+function keepInside(el: HTMLElement) {
+  el.style.transform = ''
+  el.classList.remove('dropdown-up')
+  let left = 0
+  let right = window.innerWidth
+  let top = 0
+  let bottom = window.innerHeight
+  for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+    const s = getComputedStyle(p)
+    if (s.overflowX === 'visible' && s.overflowY === 'visible') continue
+    const r = p.getBoundingClientRect()
+    left = Math.max(left, r.left)
+    right = Math.min(right, r.right)
+    top = Math.max(top, r.top)
+    bottom = Math.min(bottom, r.bottom)
+  }
+  const gap = 8
+  const r = el.getBoundingClientRect()
+  let dx = 0
+  if (r.right > right - gap) dx = right - gap - r.right
+  if (r.left + dx < left + gap) dx = left + gap - r.left
+  if (dx) el.style.transform = `translateX(${Math.round(dx)}px)`
+  // Altta yer yoksa ve üstte varsa yukarı açılır (ör. belge panelinin altındaki bilgiler)
+  const anchor = el.parentElement?.getBoundingClientRect()
+  if (anchor && r.bottom > bottom - gap && anchor.top - top > r.height + gap * 2) el.classList.add('dropdown-up')
 }
 
 export function MenuItem({

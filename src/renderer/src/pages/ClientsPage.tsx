@@ -11,6 +11,7 @@ import { suggestClients } from '../../../core/report'
 import type { Client, ClientCategoryRules, PortalAccount } from '../../../core/types'
 import { api } from '../api'
 import { applyPortalEdits, PortalAccountsEditor, PortalButtons, type PortalEdits } from '../components/PortalAccounts'
+import { ask } from '../components/dialogs'
 import { Badge, Button, ClientAvatar, Field, Modal, PageHeader, Pager, usePaged } from '../components/ui'
 import { clientMatches } from '../filters'
 import { monthLabel } from '../format'
@@ -331,9 +332,15 @@ export function ClientsPage({
     return m
   }, [rows])
 
-  const remove = (c: Client) => {
+  const remove = async (c: Client) => {
     const n = stats.get(c.id)?.total ?? 0
-    if (!confirm(`"${c.name}" mükelleflerden kaldırılsın mı?${n ? ` ${n} belgesi silinmez, "Atanmamış" olur.` : ''}`)) return
+    const ok = await ask({
+      title: 'Mükellefi kaldır',
+      message: `"${displayName(c.name)}" mükelleflerden kaldırılsın mı?${n ? `\n${n} belgesi silinmez, "Atanmamış" olur.` : ''}`,
+      ok: 'Kaldır',
+      danger: true,
+    })
+    if (!ok) return
     update((d) => ({ ...d, settings: { ...d.settings, clients: d.settings.clients.filter((x) => x.id !== c.id) } }))
     // Portal şifreleri ve oturumları da silinir
     void applyPortalEdits({ passwords: {}, removed: (c.portals ?? []).map((p) => p.id) })

@@ -5,6 +5,7 @@ import { displayName } from '../../../core/nameCase'
 import { totalsOf } from '../../../core/report'
 import type { Category, CategoryDirection } from '../../../core/types'
 import { ClientSwitcher } from '../components/ContextBar'
+import { ask } from '../components/dialogs'
 import { Badge, Button, CategoryPill, Field, PageHeader, Segmented } from '../components/ui'
 import { money } from '../format'
 import { IconDown, IconPlus, IconTrash, IconUp } from '../icons'
@@ -59,9 +60,15 @@ export function CategoriesPage({
     setSelectedId(id)
   }
 
-  const remove = (c: Category) => {
+  const remove = async (c: Category) => {
     const used = totalsOf(rows.filter((r) => r.categoryId === c.id)).count
-    if (!confirm(`"${c.name}" kategorisi silinsin mi? (tüm mükelleflerden)${used ? ` ${used} belge kategorisiz kalacak veya başka kurala düşecek.` : ''}`)) return
+    const ok = await ask({
+      title: 'Kategoriyi sil',
+      message: `"${c.name}" kategorisi tüm mükelleflerden silinsin mi?${used ? `\n${used} belge kategorisiz kalacak veya başka kurala düşecek.` : ''}`,
+      ok: 'Sil',
+      danger: true,
+    })
+    if (!ok) return
     const other = (id: string) => id !== c.id
     update((d) => ({
       ...d,

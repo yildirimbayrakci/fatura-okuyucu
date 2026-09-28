@@ -9,6 +9,7 @@ import { docMonth, nextOpenPeriod, STATUS_LABEL, STATUS_ORDER } from '../../../c
 import { monthLabel } from '../format'
 import { IconLock, IconWarn, IconX } from '../icons'
 import { useStore } from '../store'
+import { MonthPicker } from './pickers'
 import { Button } from './ui'
 import { assignClient, patchRows } from '../workActions'
 
@@ -133,11 +134,11 @@ export function WorkPanel({
 
         <span className="work-label">Dönem</span>
         <div className="work-period">
-          <input
-            type="month"
+          <MonthPicker
             value={row.period}
             disabled={locked}
-            onChange={(e) => e.target.value && update((d) => patchRows(d, [row], { period: e.target.value === month ? undefined : e.target.value }))}
+            className={row.period ? '' : 'needs-value'}
+            onChange={(ym) => update((d) => patchRows(d, [row], { period: ym === month ? undefined : ym }))}
           />
           {!month ? (
             <span className="field-hint">belge tarihi okunamadı: dönem seçin</span>

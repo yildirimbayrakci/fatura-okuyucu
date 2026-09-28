@@ -1,7 +1,7 @@
 {
   "name": "aphos",
   "productName": "Aphos",
-  "version": "0.9.9",
+  "version": "0.9.10",
   "private": true,
   "description": "Aphos: e-Fatura / e-Arşiv ve yazar kasa fişi okuyucu ve raporlayıcı",
   "main": "./out/main/index.js",
@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "dist": "electron-vite build && electron-builder --win --publish never",
-    "release": "electron-vite build && electron-builder --win --publish always"
+    "release": "electron-vite build && node scripts/ensure-release.mjs && electron-builder --win --publish always"
   },
   "dependencies": {
     "electron-updater": "^6.8.9",

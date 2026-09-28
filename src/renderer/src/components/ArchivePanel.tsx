@@ -6,6 +6,7 @@ import { api } from '../api'
 import { useArchiver } from '../archiver'
 import { IconFolder, IconInbox, IconRefresh, IconUpload } from '../icons'
 import { useStore } from '../store'
+import { ask } from './dialogs'
 import { Button } from './ui'
 
 function sizeText(bytes: number): string {
@@ -55,13 +56,14 @@ export function ArchivePanel() {
     const total = found.reduce((s, p) => s + p.size, 0)
     const missing = files.length - found.length
     if (!found.length) return toast(`${files.length} dosyanın hiçbiri yerinde değil; Dosyaları denetle ile bulmayı deneyin`, 'error')
-    if (
-      !confirm(
+    const ok = await ask({
+      title: 'Belgeleri topla',
+      message:
         `${found.length.toLocaleString('tr-TR')} dosya (${sizeText(total)}) Belgeler klasörüne kopyalanacak (telefondan / portaldan gelenler taşınır).` +
-          `${missing ? `\n${missing} dosya yerinde olmadığı için atlanacak.` : ''}\nAsıl dosyalarınıza dokunulmaz. Devam edilsin mi?`,
-      )
-    )
-      return
+        `${missing ? `\n${missing} dosya yerinde olmadığı için atlanacak.` : ''}\nAsıl dosyalarınıza dokunulmaz.`,
+      ok: 'Topla',
+    })
+    if (!ok) return
     const r = await collectOld()
     toast(`${r.stored} dosya Belgeler klasörüne alındı${r.failed ? ` · ${r.failed} dosya alınamadı` : ''}`, r.failed ? 'error' : 'success')
   }
@@ -112,8 +114,12 @@ export function ArchivePanel() {
   const trashOrphans = async () => {
     if (!check?.orphans.length) return
     const sample = check.orphans.slice(0, 8).join('\n')
-    if (!confirm(`Hiçbir belgenin kullanmadığı ${check.orphans.length} dosya Belgeler\\${TRASH_FOLDER} klasörüne taşınsın mı?\n\n${sample}${check.orphans.length > 8 ? '\n…' : ''}`))
-      return
+    const ok = await ask({
+      title: 'Kullanılmayan dosyalar',
+      message: `Hiçbir belgenin kullanmadığı ${check.orphans.length} dosya Belgeler\\${TRASH_FOLDER} klasörüne taşınsın mı?\n\n${sample}${check.orphans.length > 8 ? '\n…' : ''}`,
+      ok: 'Taşı',
+    })
+    if (!ok) return
     const n = await api.archiveTrash(check.orphans.map((rel) => ({ rel })))
     toast(`${n} dosya ${TRASH_FOLDER} klasörüne taşındı`, 'success')
     setCheck((c) => (c ? { ...c, orphans: [] } : c))

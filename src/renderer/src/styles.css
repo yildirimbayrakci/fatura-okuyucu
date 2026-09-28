@@ -89,13 +89,14 @@
   --excel: var(--c-text);
   --excel-border: var(--c-line-strong);
   --excel-bg: var(--c-surface);
+  /* Excel simgesinin yeşili: temanın "İşlendi" yeşili (Excel logosuna yakın) */
+  --excel-green: var(--c-done);
 
   /* gölgeler ve katmanlar */
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
   --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.06);
   --overlay: rgba(0, 0, 0, 0.4);
   --toast-bg: var(--c-chrome);
-  --bulk-bg: var(--c-chrome);
 
   /* koyu çerçeve: kenar çubuğu ve mükellef sekmeleri */
   --chrome: var(--c-chrome);
@@ -1326,18 +1327,24 @@ body.resizing-v * {
   box-shadow: var(--shadow);
 }
 
-/* XML "Belge": faturanın kendi şablonu korumalı çerçevede, görüntüleyiciyi doldurur (kendi içinde kayar) */
+/* XML "Belge": faturanın kendi şablonu korumalı çerçevede; çerçeve içerik boyunda, yakınlaştırmada ölçeklenir, dış alan kayar */
 .viewer-scroll.xml-belge {
   padding: 0;
+  background: var(--paper);
+}
+
+.xslt-page {
+  margin: 0 auto;
   overflow: hidden;
 }
 
 .xslt-frame {
   display: block;
-  width: 100%;
-  height: 100%;
   border: 0;
   background: var(--paper);
+  transform-origin: 0 0;
+  /* fare olayları dış alana: el aracı ve Ctrl + tekerlek */
+  pointer-events: none;
 }
 
 /* XML "Özet": kağıt fatura düzeni (sayfa beyaz kalır) */
@@ -2384,43 +2391,47 @@ button.url-line.active {
   color: var(--warn);
 }
 
-/* Toplu işlem çubuğu */
+/* Toplu işlem çubuğu: seçim varken durum sekmelerinin yerinde; açık zemin, açılır menülü düğmeler, sağda simgeler */
 .bulk-bar {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 6px;
   flex-wrap: wrap;
-  background: var(--bulk-bg);
-  color: #e5e9f0;
-  border-radius: var(--radius);
-  padding: 9px 14px;
-  box-shadow: var(--shadow);
+  padding: 3px 4px 3px 12px;
+  background: var(--primary-weak);
+  border: 1px solid var(--border);
+  border-radius: 8px;
 }
 
-.bulk-group {
-  display: flex;
+.bulk-count {
+  display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding-left: 12px;
-  border-left: 1px solid rgba(255, 255, 255, 0.15);
+  gap: 5px;
+  margin-right: 6px;
+  padding-right: 8px;
+  border-right: 1px solid var(--border);
+  color: var(--text-2);
+  white-space: nowrap;
 }
 
-.bulk-bar select,
-.bulk-bar input[type="month"] {
-  padding: 4px 6px;
-  font-size: 13px;
-}
-
-/* Çubuğun açık renkli yazısı açık zeminli düğme/kutulara geçmesin (açık temada yazılar görünmüyordu) */
-.bulk-bar .btn,
-.bulk-bar select,
-.bulk-bar input {
+.bulk-count strong {
   color: var(--text);
 }
 
-.bulk-bar .link-btn {
-  color: #9cc0ff;
-  margin-left: auto;
+.bulk-bar .icon-btn {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  color: var(--text-2);
+}
+
+.bulk-count .icon-btn {
+  width: 24px;
+  height: 24px;
+}
+
+.bulk-bar .btn[aria-expanded='true'] {
+  border-color: var(--primary);
 }
 
 /* "Son yükleme" görünümü */
@@ -4440,14 +4451,6 @@ body.portal-shown .bg-task {
   background: var(--hover);
 }
 
-.period-quick .active,
-.period-year-btn.active,
-.period-month.active {
-  background: var(--primary);
-  border-color: var(--primary);
-  color: var(--on-accent);
-}
-
 .period-year {
   display: flex;
   gap: 8px;
@@ -4458,6 +4461,14 @@ body.portal-shown .bg-task {
 .period-year-btn {
   align-self: flex-start;
   font-weight: 600;
+}
+
+/* Yıl yalnız etiket (Döneme taşı: yıl seçilemez) */
+.period-year-btn.period-year-label,
+.period-year-btn.period-year-label:hover {
+  cursor: default;
+  background: transparent;
+  border-color: transparent;
 }
 
 .period-months {
@@ -4476,6 +4487,15 @@ body.portal-shown .bg-task {
 .period-month.has-docs {
   color: var(--text);
   font-weight: 600;
+}
+
+/* Seçili dönem: .period-month / .has-docs renklerinden sonra gelmeli (aynı özgüllük) */
+.period-quick .active,
+.period-year-btn.active,
+.period-month.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-accent);
 }
 
 .context-closed {
@@ -4556,14 +4576,11 @@ body.portal-shown .bg-task {
   }
 }
 
-/* Dar sol sütunda araç çubuğu: arama kısalır, Yükle / Excel yalnız simge (ipucu başlıkta) */
+/* Dar sol sütunda araç çubuğu: arama kısalır */
 @container (max-width: 760px) {
   .toolbar .search {
     min-width: 140px;
     flex: 1 1 200px;
-  }
-  .toolbar .tb-label {
-    display: none;
   }
 }
 
@@ -4580,6 +4597,76 @@ body.portal-shown .bg-task {
 
 .toolbar-spacer {
   flex: 1;
+}
+
+/* Belgeler araç çubuğu: yükleme / dışa aktarma simgeleri tek çerçevede (açıklama ipucunda) */
+.icon-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  height: 32px;
+  padding: 0 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--panel);
+}
+
+/* Tüm simgeler aynı renk ve aralıkta (Excel ayrı renk / ayraç almaz) */
+.icon-bar .icon-btn {
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  color: var(--text-2);
+}
+
+.icon-bar .icon-btn:hover:not(:disabled),
+.icon-bar .icon-btn[aria-expanded='true'] {
+  background: var(--chip);
+  color: var(--text);
+}
+
+/* Excel: logodaki gibi yeşil */
+.icon-bar .icon-btn-excel,
+.icon-bar .icon-btn-excel:hover:not(:disabled),
+.icon-bar .icon-btn-excel[aria-expanded='true'] {
+  color: var(--excel-green);
+}
+
+.icon-bar .icon-btn-excel:hover:not(:disabled),
+.icon-bar .icon-btn-excel[aria-expanded='true'] {
+  background: var(--good-bg);
+}
+
+/* İpucu balonu (ui.tsx Tip): pencere düzeyinde, koyu çerçeve renginde */
+.tip-wrap {
+  display: contents;
+}
+
+.tip {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 1000;
+  max-width: 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  background: var(--chrome);
+  color: var(--chrome-text);
+  box-shadow: var(--shadow-lg);
+  font-size: 12px;
+  line-height: 1.35;
+  pointer-events: none;
+}
+
+.tip strong {
+  font-weight: 600;
+}
+
+.tip-line {
+  opacity: 0.75;
 }
 
 .filter-panel {
@@ -5392,23 +5479,44 @@ button.sum-card-btn:disabled {
   max-height: 70vh;
 }
 
+/* Arama: yuvarlak köşeli, içinde büyüteç ve Esc; odakta yalnız zemin / çerçeve tonu değişir (halka yok) */
 .palette-search {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--border);
+  gap: 9px;
+  /* uzun listede sütun daralırken arama kutusu küçülmesin (boşken kısalıyordu) */
+  flex: none;
+  height: 40px;
+  margin: 10px 10px 4px;
+  padding: 0 8px 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-2);
   color: var(--muted);
 }
 
-.palette-search input {
+.palette-search:focus-within {
+  border-color: var(--border-strong);
+  background: var(--panel);
+}
+
+.palette-search input,
+.palette-search input:focus {
   flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
   border: 0;
   outline: none;
+  box-shadow: none;
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 15px;
+  font-size: 14px;
+}
+
+.palette-search input::placeholder {
+  color: var(--faint);
 }
 
 .palette-list {
@@ -5521,9 +5629,24 @@ button.sum-card-btn:disabled {
 }
 
 /* Kategoriler listesi: seçili satır zemin tonu + solda ince çizgi (renkli dolgu yok) */
+/* Seçili satır: zemin + solda yuvarlak uçlu ince çubuk (köşeli satırda inset gölge köşeye kıvrılıp bulanık görünüyordu) */
+.list-item {
+  position: relative;
+}
+
 .list-item.active {
   background: var(--chip);
-  box-shadow: inset 2px 0 0 var(--primary);
+}
+
+.list-item.active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--primary);
 }
 
 .convert-pick {
@@ -5660,13 +5783,295 @@ select {
   height: 30px;
 }
 
-.bulk-bar select,
-.bulk-bar input[type='month'] {
-  height: 32px;
-}
-
 /* Fiş düzenleyicisindeki tablo içi kutular sık satırlı kalır */
 .vat-edit select,
 input.num-input {
   height: 28px;
+}
+
+/* ───────── Açılır listeler (select): Chromium'un özelleştirilebilir select'i ─────────
+   Liste de uygulamanın açılır paneli gibi çizilir (Windows'un eski listesi değil). Bu kipte kutu seçili seçeneğin
+   genişliğine göre boyutlanır: seçim değişince zıplamasın diye en az genişlik verilir. */
+select,
+::picker(select) {
+  appearance: base-select;
+}
+
+select {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 150px;
+  padding: 0 8px 0 10px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+select:hover:not(:disabled) {
+  border-color: var(--muted);
+}
+
+select:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* Ok: diğer açılır düğmelerdeki IconDown (maske; renk currentColor'dan) */
+select::picker-icon {
+  content: '';
+  width: 12px;
+  height: 12px;
+  margin-left: auto;
+  flex: none;
+  background: var(--muted);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+::picker(select) {
+  margin-block: 4px;
+  padding: 4px;
+  max-height: min(60vh, 420px);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+}
+
+select option {
+  padding: 6px 9px;
+  border-radius: 6px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+select option::checkmark {
+  display: none;
+}
+
+select option:hover,
+select option:focus-visible {
+  background: var(--hover);
+  outline: none;
+}
+
+select option:checked {
+  background: var(--primary-weak);
+  color: var(--primary);
+  font-weight: 500;
+}
+
+select option:disabled {
+  color: var(--faint);
+  cursor: default;
+}
+
+/* KDV oranı gibi kısa seçenekli sık tablolarda dar kalır */
+.vat-edit select {
+  min-width: 0;
+  padding: 0 6px 0 8px;
+  gap: 4px;
+}
+
+/* Altta yer yoksa panel düğmenin üstünde açılır (ui.tsx keepInside) */
+.dropdown-panel.dropdown-up {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+/* ───────── Ay / tarih seçicileri (pickers.tsx): yerel takvim yerine tema renkli panel ───────── */
+.picker {
+  min-width: 150px;
+}
+
+.form-grid .picker {
+  width: 100%;
+  min-width: 0;
+}
+
+.picker-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding: 0 8px 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--input);
+  color: var(--text);
+  font: inherit;
+  font-weight: 400;
+  text-align: left;
+  cursor: pointer;
+}
+
+.picker-field > svg,
+.picker-toggle {
+  margin-left: auto;
+  flex: none;
+  color: var(--muted);
+}
+
+.picker-field:hover:not(:disabled):not(.disabled) {
+  border-color: var(--muted);
+}
+
+.picker-field[aria-expanded='true'],
+.picker-field.open,
+.picker-field:focus-visible,
+.picker-field:focus-within {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-weak);
+  outline: none;
+}
+
+.picker-field:disabled,
+.picker-field.disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* Tarih kutusu: içteki yazı alanı çerçevesiz */
+.picker-field input,
+.picker-field input:focus {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.picker-toggle {
+  display: inline-grid;
+  place-items: center;
+  padding: 2px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.picker-toggle:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--chip);
+}
+
+.picker-panel {
+  width: 264px;
+  min-width: 0;
+  padding: 10px;
+}
+
+.picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.picker-head strong {
+  font-weight: 600;
+}
+
+.picker-months {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+
+.picker-days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+
+.picker-dow {
+  padding: 2px 0 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  text-align: center;
+}
+
+.picker-cell {
+  padding: 6px 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.picker-cell:hover {
+  background: var(--hover);
+}
+
+.picker-cell.other {
+  color: var(--faint);
+}
+
+.picker-cell.today {
+  border-color: var(--border-strong);
+  font-weight: 600;
+}
+
+.picker-cell.active,
+.picker-cell.active:hover {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-accent);
+}
+
+.picker-foot {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 12.5px;
+}
+
+/* Onay penceresi (dialogs.tsx): satır sonları korunur */
+.confirm-text {
+  white-space: pre-line;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+/* ───────── Odak ─────────
+   Onay kutuları yazı kutusu kurallarını almaz (32 px en az yükseklik + odak gölgesi tablo satırı boyunda halka çiziyordu);
+   tema rengiyle çizilir, halka yalnız klavyeyle gelince. Düğmelerde de klavye odağı tek tip ince halka. */
+input[type='checkbox'],
+input[type='radio'] {
+  width: 15px;
+  height: 15px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  accent-color: var(--primary);
+  vertical-align: middle;
+}
+
+input[type='checkbox']:focus,
+input[type='radio']:focus {
+  box-shadow: none;
+  outline: none;
+}
+
+input[type='checkbox']:focus-visible,
+input[type='radio']:focus-visible,
+:where(button, [role='tab']):focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--primary) 45%, transparent);
+  outline-offset: 1px;
 }

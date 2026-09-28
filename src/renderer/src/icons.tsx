@@ -58,6 +58,35 @@ export const IconFolder = (p: P) => (
     <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
   </Svg>
 )
+export const IconFolderPlus = (p: P) => (
+  <Svg {...p}>
+    <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+    <path d="M12 10.5v6M9 13.5h6" />
+  </Svg>
+)
+/** Telefon + yukarı ok: telefondan gönder */
+export const IconPhoneUp = (p: P) => (
+  <Svg {...p}>
+    <rect x="3" y="2" width="11" height="20" rx="2.5" />
+    <path d="M7.5 18h2M19 21V9M15.5 12.5 19 9l3.5 3.5" />
+  </Svg>
+)
+/** Bulut + aşağı ok: portaldan indir */
+export const IconCloudDown = (p: P) => (
+  <Svg {...p}>
+    <path d="M4.4 15.3A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.4 8.3" />
+    <path d="M12 12v9M8.5 17.5 12 21l3.5-3.5" />
+  </Svg>
+)
+/** Excel'e aktar: "X" rozeti + arkasında tablolu sayfa (Excel simgesi düzeninde) */
+export const IconSheet = (p: P) => (
+  <Svg {...p}>
+    <path d="M8 6V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-1" />
+    <path d="M14 9.5h7M14 14.5h7" />
+    <rect x="2" y="6" width="12" height="12" rx="2" />
+    <path d="m5.5 9.5 5 5M10.5 9.5l-5 5" />
+  </Svg>
+)
 export const IconExcel = (p: P) => (
   <Svg {...p}>
     <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />

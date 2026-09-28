@@ -10,6 +10,8 @@ import { api } from '../api'
 import { money } from '../format'
 import { IconCheck, IconPlus, IconRefresh, IconTrash } from '../icons'
 import { useStore } from '../store'
+import { DatePicker } from './pickers'
+import { ask } from './dialogs'
 import { Button } from './ui'
 
 const RATES = [20, 10, 1, 0, 18, 8]
@@ -35,7 +37,11 @@ export function ReceiptEditor({ inv }: { inv: Invoice }) {
   const reread = async () => {
     const region = inv.source.region
     if (!region) return toast('Bu fişin fotoğraftaki yeri bilinmiyor', 'error')
-    if (inv.receipt?.reviewed && !confirm('Onayladığınız fiş yeniden okunacak; elle düzelttiğiniz alanlar yeni okumayla değişebilir. Devam edilsin mi?')) return
+    if (
+      inv.receipt?.reviewed &&
+      !(await ask({ title: 'Fişi yeniden oku', message: 'Onayladığınız fiş yeniden okunacak; elle düzelttiğiniz alanlar yeni okumayla değişebilir.', ok: 'Yeniden oku' }))
+    )
+      return
     setRereading(true)
     try {
       const [variants] = await api.ocrRegions(inv.source.file, [region])
@@ -43,7 +49,11 @@ export function ReceiptEditor({ inv }: { inv: Invoice }) {
       if (!best) return toast('Yeniden okumada fiş bulunamadı', 'error')
       const before = Math.round((inv.receipt?.confidence ?? 0) * 100)
       const after = Math.round(best.confidence * 100)
-      if (after < before && !confirm(`Yeni okumanın güveni daha düşük (%${after}, önceki %${before}). Yine de uygulansın mı?`)) return
+      if (
+        after < before &&
+        !(await ask({ title: 'Daha düşük güven', message: `Yeni okumanın güveni daha düşük (%${after}, önceki %${before}). Yine de uygulansın mı?`, ok: 'Uygula', cancel: 'Eskisi kalsın' }))
+      )
+        return
       update((d) => ({ ...d, invoices: d.invoices.map((i) => (i.key === inv.key ? applyReread(i, best) : i)) }))
       toast(`Yeniden okundu: güven %${before} → %${after}`, after >= before ? 'success' : 'info')
     } catch (err) {
@@ -100,7 +110,7 @@ export function ReceiptEditor({ inv }: { inv: Invoice }) {
         </label>
         <label>
           <span>Tarih</span>
-          <input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} />
+          <DatePicker value={f.date} onChange={(date) => setF({ ...f, date })} />
         </label>
         <label>
           <span>Fiş no</span>

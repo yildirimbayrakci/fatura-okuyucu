@@ -8,6 +8,7 @@ import { applyVehicleEdit } from '../../../core/vehicle'
 import { money } from '../format'
 import { IconCheck } from '../icons'
 import { useStore } from '../store'
+import { DatePicker } from './pickers'
 import { Button } from './ui'
 
 const digits = (s: string) => s.replace(/\D/g, '')
@@ -76,7 +77,7 @@ export function VehicleEditor({ inv }: { inv: Invoice }) {
       <div className="form-grid form-grid-2">
         <label>
           <span>Tarih</span>
-          <input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} />
+          <DatePicker value={f.date} onChange={(date) => setF({ ...f, date })} />
         </label>
         <label>
           <span>Belge no (damga)</span>

@@ -99,11 +99,11 @@ OCR: PaddleOCR PP-OCRv6 small (det + multilingual rec) + ch_ppocr v2 cls, ONNX m
 - `src/renderer/src/` — React app. `store.tsx` (db + rows + toasts; saves `diffDb` vs. last saved state, full save when unknown), `importer.tsx` (import queue, photo OCR + second read),
   `filters.ts`, `workActions.ts` (Db→Db status/assign/period/close), `themes.ts` (theme data: ~23 seed colours per theme,
   pure, tested by `tests/themes.test.ts`) + `theme.ts` (applies seeds as `--c-*` on `<html>`, `localStorage` `aphos.theme`), `engine/` (Web Worker: PDF/QR/XML/ZIP,
-  viewer rendering). Pages: Dashboard (*Dönem panosu*, start page), Invoices (compact context bar, summary cards, attention line, toolbar with *Excel ▾* =
-  report / converter templates, status tabs / bulk bar, then `.list-split`: list with sticky totals rows under the columns) + document panel
+  viewer rendering). Pages: Dashboard (*Dönem panosu*, start page), Invoices (compact context bar, summary cards, attention line, toolbar with an `.icon-bar` (Dosya / Klasör ekle, Telefondan, Portaldan, Gelen kutusu, Excel ▾ =
+  report / converter templates; icons only, `Tip` hover tooltips from `ui.tsx`), status tabs / bulk bar, then `.list-split`: list with sticky totals rows under the columns) + document panel
   as the page's second grid column, full height from the tab bar down (`InvoiceDetail`, only while a document is open, no space reserved
   when closed; the left column narrows: below 900 px the four summary cards become the one-line `.sum-strip` (same chosen figures),
-  below 760 px Yükle / Excel go icon-only; list columns drop by container query when the list is narrow; viewer on top and details
+  below 760 px the search box shrinks; list columns drop by container query when the list is narrow; viewer on top and details
   below at any width with a draggable divider, `aphos.drawerDocHeight`; the ↑ button in the viewer bar (left of the folder icon,
   `ViewerCollapseContext`, absent in İşleme modu) collapses the viewer to a thin bar that reopens it,
   `aphos.drawerDocOpen`; no Belge / Bilgiler tabs)). Deleting documents:
@@ -197,6 +197,7 @@ npm run typecheck
 npm test               # ~40 s; e2e parts need the sample folders
 npm run dist           # release/Aphos-Kurulum-<v>.exe + Aphos-Tasinabilir-<v>.exe (bump package.json version first; only when asked)
 npm run release        # dist + upload to github.com/yildirimbayrakci/aphos-releases (GH_TOKEN; only when the owner says so)
+                       # scripts/ensure-release.mjs creates the v<version> release first (nsis + portable uploads raced to create it → 422)
 APHOS_BENCH=1 npx vitest run tests/receipts.refine.bench.test.ts   # second-read benchmark (~3 min per variant set)
 ```
 
@@ -236,6 +237,14 @@ the form fill, downloads a UBL and checks it was imported for the right client (
   in every theme + the contrast test), never literals. Direction (Alış / Satış) is not colour-coded; `--out` means "Sorulacak" violet.
   The main process only keeps the window background per theme (`arayuz.json`); old light/dark/system values fall back to Antrasit.
   PDF pages and the phone QR box stay white (`--paper`). Font: Bahnschrift (tabular figures) for all UI text.
+  Native `<select>`s use Chromium's customizable select (`appearance: base-select`, block at the end of `styles.css`): the list is
+  drawn like our dropdown panels. In that mode a select is as wide as the *chosen* option, hence a `min-width` (narrow ones override it).
+  Bulk bar (rows selected) = light bar with *Durum ▾* / *Mükellefe ata ▾* (`ClientPickList`) / *Döneme taşı ▾* (`PeriodGrid`, both
+  from `ContextBar.tsx`) + copy / delete icons; no native month input.
+  **No native pickers or dialogs:** month / date fields use `MonthPicker` / `DatePicker` (`components/pickers.tsx`; the date can be typed
+  as gg.aa.yyyy or picked from the calendar), confirmations use `await ask({ title, message, ok, danger })` (`components/dialogs.tsx`,
+  rendered by `<DialogHost />` in `App.tsx`; Turkish buttons, Esc = Vazgeç, Enter = the focused confirm button). Never call
+  `confirm()` / `alert()` or add `type="date"` / `type="month"` inputs. Dropdown panels open upward when there is no room below.
 - The receipt parser was tuned on only 4 photos / 22 receipts (22/22 there) — expect lower accuracy on new layouts; add new samples
   to `tests/receipts.truth.ts` before tuning.
 - OCR first pass sees at most 2000 px; the phone page uploads 2600 px (4000 px when second read is on).

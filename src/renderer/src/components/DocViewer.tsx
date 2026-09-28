@@ -11,6 +11,7 @@ import { baseName, IMAGE_EXT } from '../format'
 import { IconExternal, IconFolder, IconUp, IconWarn } from '../icons'
 import { useStore } from '../store'
 import { UblSummary } from './UblSummary'
+import { ask } from './dialogs'
 import { Button } from './ui'
 
 const ZOOMS = [0.5, 0.67, 0.8, 1, 1.25, 1.5, 2, 2.5, 3]
@@ -111,11 +112,11 @@ function useCtrlWheelZoom(ref: RefObject<HTMLElement | null>, zoom: number, setZ
 }
 
 /** El aracı: sayfa tutulup sürüklenerek kaydırılır (kaydırma çubuklarına dokunulmaz). */
-function usePan(ref: RefObject<HTMLElement | null>): boolean {
+function usePan(ref: RefObject<HTMLElement | null>, enabled = true): boolean {
   const [panning, setPanning] = useState(false)
   useEffect(() => {
     const el = ref.current
-    if (!el) return
+    if (!el || !enabled) return
     let start: { id: number; x: number; y: number; left: number; top: number } | undefined
     const down = (e: PointerEvent) => {
       if (e.button !== 0 || e.pointerType === 'touch') return
@@ -145,8 +146,9 @@ function usePan(ref: RefObject<HTMLElement | null>): boolean {
       el.removeEventListener('pointermove', move)
       el.removeEventListener('pointerup', up)
       el.removeEventListener('pointercancel', up)
+      setPanning(false)
     }
-  }, [ref])
+  }, [ref, enabled])
   return panning
 }
 
@@ -435,6 +437,10 @@ export function XmlViewer({ path, entry, inv }: { path: string; entry?: string; 
   const [error, setError] = useState('')
   const [mode, setModeState] = useState<XmlMode>(loadXmlMode)
   const [zoom, setZoom] = useState(1)
+  const scroll = useRef<HTMLDivElement>(null)
+  const width = useElementWidth(scroll)
+  const frame = useRef<HTMLIFrameElement>(null)
+  const [frameSize, setFrameSize] = useState<{ w: number; h: number }>()
   const setMode = (m: XmlMode) => {
     setModeState(m)
     setZoom(1)
@@ -471,10 +477,27 @@ export function XmlViewer({ path, entry, inv }: { path: string; entry?: string; 
   const source = useMemo(() => (text && mode === 'kaynak' ? prettyXml(text.length > 2_000_000 ? text.slice(0, 2_000_000) : text) : ''), [text, mode])
   // Şablon yoksa "Belge" yerine özet; özet de yoksa kaynak
   const shown: XmlMode = mode === 'belge' && !official ? (summary ? 'ozet' : 'kaynak') : mode === 'ozet' && !summary ? 'kaynak' : mode
-  const frameHtml = useMemo(
-    () => (official ? official.replace(/<head[^>]*>/i, (h) => `${h}<style>html{zoom:${zoom}}</style>`) : ''),
-    [official, zoom],
-  )
+  useCtrlWheelZoom(scroll, zoom, setZoom)
+  // El aracı yalnız "Belge"de: özette / kaynakta metin seçilebilsin
+  const panning = usePan(scroll, shown === 'belge')
+
+  // "Belge" çerçevesi kendi içinde kaydırılmaz: %100'deki doğal boyutu ölçülür, yakınlaştırma çerçeveyi ölçekler ve dış alan
+  // kaydırılır (fare olayları dışarıda kalır: el aracı ve Ctrl + tekerlek PDF'teki gibi çalışır, şablon her adımda yeniden yüklenmez)
+  const measureFrame = useCallback(() => {
+    const f = frame.current
+    const d = f?.contentDocument
+    if (!f || !d || d.URL !== 'about:srcdoc' || width < 50) return
+    const root = d.documentElement
+    root.style.overflow = 'hidden'
+    f.style.width = `${width}px`
+    f.style.height = '0px'
+    const w = Math.max(width, Math.ceil(root.scrollWidth))
+    f.style.width = `${w}px`
+    const h = Math.ceil(root.scrollHeight)
+    f.style.height = `${h}px`
+    setFrameSize({ w, h })
+  }, [width])
+  useLayoutEffect(measureFrame, [measureFrame, shown])
 
   const modeSwitch = text !== undefined && (
     <div className="viewer-mode" role="group" aria-label="XML görünümü">
@@ -503,10 +526,22 @@ export function XmlViewer({ path, entry, inv }: { path: string; entry?: string; 
         info={text !== undefined && (/serbestMeslekMakbuz|eArsivVeri/.test(text.slice(0, 5000)) ? 'e-SMM XML' : 'UBL-TR XML')}
         extra={modeSwitch}
       />
-      <div className={`viewer-scroll xml-scroll xml-${shown}`}>
+      <div className={`viewer-scroll xml-scroll xml-${shown} ${shown === 'belge' ? 'pan' : ''} ${panning ? 'panning' : ''}`} ref={scroll}>
         {error && <div className="viewer-msg">XML açılamadı: {error}</div>}
-        {text !== undefined && shown === 'belge' && (
-          <iframe className="xslt-frame" sandbox="" srcDoc={frameHtml} title="Fatura görünümü" />
+        {text !== undefined && shown === 'belge' && official && (
+          <div className="xslt-page" style={frameSize && { width: frameSize.w * zoom, height: frameSize.h * zoom }}>
+            {/* allow-same-origin yalnız ölçmek için; komut dosyası izni yok, şablondaki script çalışmaz */}
+            <iframe
+              ref={frame}
+              className="xslt-frame"
+              sandbox="allow-same-origin"
+              srcDoc={official}
+              title="Fatura görünümü"
+              tabIndex={-1}
+              onLoad={measureFrame}
+              style={{ transform: `scale(${zoom})` }}
+            />
+          </div>
         )}
         {text !== undefined && shown === 'ozet' && summary && (
           <div style={{ zoom }}>
@@ -545,7 +580,8 @@ function MissingFile({ inv }: { inv: Invoice }) {
     const [path] = await api.pickFiles()
     if (!path) return
     if (s.stored?.sha256 && (await api.archiveHash(path)).sha256 !== s.stored.sha256) {
-      if (!confirm('Seçilen dosyanın içeriği kayıtlı dosyadan farklı. Yine de bu belgeye bağlansın mı?')) return
+      const ok = await ask({ title: 'Farklı dosya', message: 'Seçilen dosyanın içeriği kayıtlı dosyadan farklı. Yine de bu belgeye bağlansın mı?', ok: 'Bağla' })
+      if (!ok) return
     }
     relink(inv, path)
     toast('Dosya belgeye bağlandı', 'success')

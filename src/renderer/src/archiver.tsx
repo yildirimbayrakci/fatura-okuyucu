@@ -8,6 +8,7 @@ import { buildRows, type Row } from '../../core/report'
 import type { Invoice } from '../../core/types'
 import type { ArchiveInfo } from '../../shared/api'
 import { api } from './api'
+import { ask } from './components/dialogs'
 import { useStore } from './store'
 
 /** Başarısız işlem bu kadar sonra yeniden denenir (ör. dosya başka programda açık). */
@@ -179,11 +180,11 @@ export function useArchiver(): ArchiverValue {
  * Belgeleri listeden siler (onay sorar; çekmecedeki çöp kutusu, toplu işlem çubuğu, Delete tuşu). Kapatılmış dönemdeki belgeler
  * atlanır; Belgeler klasöründeki dosyalar _Silinenler'e taşınır (hiçbir şey kalıcı silinmez). Silme yapıldıysa true.
  */
-export function useDeleteDocuments(): (rows: Row[]) => boolean {
+export function useDeleteDocuments(): (rows: Row[]) => Promise<boolean> {
   const { removeInvoices } = useArchiver()
   const { toast } = useStore()
   return useCallback(
-    (rows: Row[]) => {
+    async (rows: Row[]) => {
       // İki mükellef arasındaki belge iki satırdır; satırlardan biri kilitliyse belge silinmez
       const lockedKeys = new Set(rows.filter((r) => r.locked).map((r) => r.inv.key))
       const docs = [...new Map(rows.filter((r) => !lockedKeys.has(r.inv.key)).map((r) => [r.inv.key, r.inv])).values()]
@@ -195,9 +196,10 @@ export function useDeleteDocuments(): (rows: Row[]) => boolean {
       const what = one ? `${docs[0].no || 'Numarasız'} numaralı belge` : `${docs.length} belge`
       const skipped = lockedKeys.size ? ` ${lockedKeys.size} belge kapatılmış dönemde olduğu için silinmez.` : ''
       const files = docs.some((i) => i.source.stored)
-        ? ` Belgeler klasöründeki ${one ? 'dosyası' : 'dosyaları'} _Silinenler klasörüne taşınır.`
-        : ` ${one ? 'Dosyanın' : 'Dosyaların'} kendisi silinmez.`
-      if (!confirm(`${what} listeden silinsin mi?${skipped}${files}`)) return false
+        ? `Belgeler klasöründeki ${one ? 'dosyası' : 'dosyaları'} _Silinenler klasörüne taşınır.`
+        : `${one ? 'Dosyanın' : 'Dosyaların'} kendisi silinmez.`
+      const ok = await ask({ title: one ? 'Belgeyi sil' : 'Belgeleri sil', message: `${what} listeden silinsin mi?${skipped}\n${files}`, ok: 'Sil', danger: true })
+      if (!ok) return false
       const keys = new Set(docs.map((i) => i.key))
       removeInvoices((i) => !keys.has(i.key))
       if (!one) toast(`${docs.length} belge silindi`, 'success')

@@ -17,6 +17,7 @@ import { PhoneDialog } from './components/PhoneDialog'
 import { PortalPane } from './components/PortalPane'
 import { ProcessMode } from './components/ProcessMode'
 import { TabBar } from './components/TabBar'
+import { ask, DialogHost } from './components/dialogs'
 import { Toasts } from './components/ui'
 import { dragOut } from './dragOut'
 import { DEFAULT_FILTERS, type InvoiceFilters } from './filters'
@@ -147,8 +148,13 @@ let portalRegistered = false
 let shortcutRegistered = false
 let updateChecked = false
 
-function installUpdate() {
-  if (confirm('Aphos kapanıp yeni sürüm kurulacak ve yeniden açılacak. Verileriniz korunur. Devam edilsin mi?')) void api.updateInstall()
+async function installUpdate() {
+  const ok = await ask({
+    title: 'Güncellemeyi kur',
+    message: 'Aphos kapanıp yeni sürüm kurulacak ve yeniden açılacak. Verileriniz korunur.',
+    ok: 'Kur ve yeniden başlat',
+  })
+  if (ok) void api.updateInstall()
 }
 
 /**
@@ -603,10 +609,10 @@ export function App() {
           selectAll.click()
           await sleep(400)
           await api.selfTestShot('03a-toplu-secim')
+          const bar = document.querySelector<HTMLElement>('.bulk-bar')
           const btn = document.querySelector<HTMLElement>('.bulk-bar .btn')
-          const sel = document.querySelector<HTMLElement>('.bulk-bar select')
           const colors = (el: HTMLElement | null) => el && { color: getComputedStyle(el).color, background: getComputedStyle(el).backgroundColor }
-          summary.bulkBar = { text: btn?.textContent, button: colors(btn), select: colors(sel) }
+          summary.bulkBar = { text: btn?.textContent, count: bar?.querySelector('.bulk-count')?.textContent, bar: colors(bar), button: colors(btn) }
           document.querySelector<HTMLInputElement>('.grid thead input[type="checkbox"]')?.click()
           await sleep(200)
         }
@@ -1289,6 +1295,7 @@ export function App() {
           </div>
         )}
         <Toasts />
+        <DialogHost />
       </div>
     </NavContext.Provider>
   )

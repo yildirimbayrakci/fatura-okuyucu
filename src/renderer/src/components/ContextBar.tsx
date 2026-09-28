@@ -13,10 +13,10 @@ import { ClientAvatar, Dropdown, MenuItem, Segmented } from './ui'
 
 const MONTHS_SHORT = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara']
 
-/** Dönem: ‹ Ağustos 2026 › ve ay / yıl seçici. */
-export function PeriodStepper({ period, onChange }: { period: string; onChange: (p: string) => void }) {
+/** Belgelerin dönemleri: seçicide gösterilecek yıllar (bu yıl dahil), belgesi olan aylar, tarihsiz belge sayısı. */
+function usePeriodInfo() {
   const { rows } = useStore()
-  const info = useMemo(() => {
+  return useMemo(() => {
     const years = new Set<string>([String(new Date().getFullYear())])
     const months = new Set<string>()
     let undated = 0
@@ -30,6 +30,46 @@ export function PeriodStepper({ period, onChange }: { period: string; onChange: 
     }
     return { years: [...years].sort().reverse(), months, undated }
   }, [rows])
+}
+
+/** Yıl satırları + 12 ay (belgesi olan aylar koyu). pickYear verilmezse yıl düğmesi yalnız etikettir. */
+export function PeriodGrid({ value, onPick, pickYear }: { value: string; onPick: (ym: string) => void; pickYear?: (y: string) => void }) {
+  const info = usePeriodInfo()
+  return (
+    <>
+      {info.years.map((y) => (
+        <div key={y} className="period-year">
+          {pickYear ? (
+            <button type="button" className={`period-year-btn ${value === y ? 'active' : ''}`} onClick={() => pickYear(y)} title={`${y} yılının tamamı`}>
+              {y}
+            </button>
+          ) : (
+            <span className="period-year-btn period-year-label">{y}</span>
+          )}
+          <div className="period-months">
+            {MONTHS_SHORT.map((m, i) => {
+              const ym = `${y}-${String(i + 1).padStart(2, '0')}`
+              return (
+                <button
+                  key={ym}
+                  type="button"
+                  className={`period-month ${value === ym ? 'active' : ''} ${info.months.has(ym) ? 'has-docs' : ''}`}
+                  onClick={() => onPick(ym)}
+                >
+                  {m}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      ))}
+    </>
+  )
+}
+
+/** Dönem: ‹ Ağustos 2026 › ve ay / yıl seçici. */
+export function PeriodStepper({ period, onChange }: { period: string; onChange: (p: string) => void }) {
+  const info = usePeriodInfo()
   const stepable = isMonthPeriod(period) || /^\d{4}$/.test(period)
   const label = period === 'all' ? 'Tüm dönemler' : periodLabel(period)
   return (
@@ -47,6 +87,7 @@ export function PeriodStepper({ period, onChange }: { period: string; onChange: 
         }
         triggerClass="period-button"
         label="Dönem seç"
+        align="right"
         panelClass="period-panel"
       >
         {(close) => {
@@ -66,28 +107,7 @@ export function PeriodStepper({ period, onChange }: { period: string; onChange: 
                   </button>
                 )}
               </div>
-              {info.years.map((y) => (
-                <div key={y} className="period-year">
-                  <button type="button" className={`period-year-btn ${period === y ? 'active' : ''}`} onClick={() => pick(y)} title={`${y} yılının tamamı`}>
-                    {y}
-                  </button>
-                  <div className="period-months">
-                    {MONTHS_SHORT.map((m, i) => {
-                      const ym = `${y}-${String(i + 1).padStart(2, '0')}`
-                      return (
-                        <button
-                          key={ym}
-                          type="button"
-                          className={`period-month ${period === ym ? 'active' : ''} ${info.months.has(ym) ? 'has-docs' : ''}`}
-                          onClick={() => pick(ym)}
-                        >
-                          {m}
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
-              ))}
+              <PeriodGrid value={period} onPick={pick} pickYear={pick} />
             </>
           )
         }}
@@ -115,9 +135,7 @@ export function ClientSwitcher({
   allLabel?: string
 }) {
   const { db } = useStore()
-  const [query, setQuery] = useState('')
-  const clients = db.settings.clients
-  const current = clients.find((c) => c.id === client)
+  const current = db.settings.clients.find((c) => c.id === client)
   const label = (current && displayName(current.name)) ?? (client === 'none' ? 'Atanmamış belgeler' : allowAll ? (allLabel ?? 'Tüm mükellefler') : 'Mükellef seçin')
   return (
     <Dropdown
@@ -138,53 +156,67 @@ export function ClientSwitcher({
       label="Mükellef seç"
       panelClass="client-switch-panel"
     >
-      {(close) => {
-        const pick = (id: string) => {
-          onChange(id)
-          setQuery('')
-          close()
-        }
-        const list = clients
-          .filter((c) => clientMatches(c, query))
-          .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || a.name.localeCompare(b.name, 'tr'))
-        return (
-          <>
-            <div className="dropdown-search">
-              <IconSearch size={13} />
-              <input
-                autoFocus
-                value={query}
-                placeholder="Mükellef ara: unvan ya da VKN/TCKN…"
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && list[0] && pick(list[0].id)}
-                aria-label="Mükellef ara"
-              />
-            </div>
-            <div className="dropdown-list">
-              {allowAll && !query && (
-                <>
-                  <MenuItem active={client === 'all'} onClick={() => pick('all')}>
-                    {allLabel ?? 'Tüm mükellefler'}
-                  </MenuItem>
-                  {!allLabel && (
-                    <MenuItem active={client === 'none'} onClick={() => pick('none')}>
-                      Atanmamış belgeler
-                    </MenuItem>
-                  )}
-                </>
-              )}
-              {list.slice(0, 60).map((c) => (
-                <MenuItem key={c.id} active={client === c.id} icon={<ClientAvatar client={c} size={20} />} onClick={() => pick(c.id)} hint={c.pinned ? '★' : undefined}>
-                  {displayName(c.name)}
+      {(close) => (
+        <ClientPickList
+          current={client}
+          onPick={(id) => {
+            onChange(id)
+            close()
+          }}
+          top={(pick) =>
+            allowAll && (
+              <>
+                <MenuItem active={client === 'all'} onClick={() => pick('all')}>
+                  {allLabel ?? 'Tüm mükellefler'}
                 </MenuItem>
-              ))}
-              {list.length > 60 && <div className="menu-note">+{list.length - 60} sonuç daha: aramayı daraltın</div>}
-              {!list.length && <div className="menu-note">Eşleşen mükellef yok</div>}
-            </div>
-          </>
-        )
-      }}
+                {!allLabel && (
+                  <MenuItem active={client === 'none'} onClick={() => pick('none')}>
+                    Atanmamış belgeler
+                  </MenuItem>
+                )}
+              </>
+            )
+          }
+        />
+      )}
     </Dropdown>
+  )
+}
+
+/**
+ * Aranabilir mükellef listesi (açılır panelin içi): unvan ya da VKN/TCKN ile aranır, sabitlenenler önce, en çok 60 satır.
+ * top: arama boşken listenin başındaki ek seçenekler (ör. "Tüm mükellefler", "Atamayı kaldır").
+ */
+export function ClientPickList({ current, onPick, top }: { current?: string; onPick: (id: string) => void; top?: (pick: (id: string) => void) => ReactNode }) {
+  const { db } = useStore()
+  const [query, setQuery] = useState('')
+  const list = db.settings.clients
+    .filter((c) => clientMatches(c, query))
+    .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || a.name.localeCompare(b.name, 'tr'))
+  return (
+    <>
+      <div className="dropdown-search">
+        <IconSearch size={13} />
+        <input
+          autoFocus
+          value={query}
+          placeholder="Mükellef ara: unvan ya da VKN/TCKN…"
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && list[0] && onPick(list[0].id)}
+          aria-label="Mükellef ara"
+        />
+      </div>
+      <div className="dropdown-list">
+        {!query && top?.(onPick)}
+        {list.slice(0, 60).map((c) => (
+          <MenuItem key={c.id} active={current === c.id} icon={<ClientAvatar client={c} size={20} />} onClick={() => onPick(c.id)} hint={c.pinned ? '★' : undefined}>
+            {displayName(c.name)}
+          </MenuItem>
+        ))}
+        {list.length > 60 && <div className="menu-note">+{list.length - 60} sonuç daha: aramayı daraltın</div>}
+        {!list.length && <div className="menu-note">Eşleşen mükellef yok</div>}
+      </div>
+    </>
   )
 }
 
