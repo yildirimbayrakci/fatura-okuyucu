@@ -9,7 +9,7 @@ Written by the owner (a Java/React full-stack developer working alone) with Clau
 
 - **Free and local only.** No paid services, no cloud OCR/AI, nothing leaves the PC. One user, not published. The one exception is the
   update check: it only downloads `latest.yml`/installers from the public `aphos-releases` GitHub repo (installers only; source stays private).
-- **Integrator portals (2026-09-25):** the portal window is manual — the accountant presses *Giriş* and downloads; Aphos only fills
+- **Integrator portals (2026-09-25):** the portal (embedded in the client tab since 2026-09-28) is manual — the accountant presses *Giriş* and downloads; Aphos only fills
   the saved login form and imports what is downloaded. Automatic fetching goes through **official web services only** (e.g. Trendyol's
   documented API, a web-service account from Mikrokom/Kolaysoft); no unattended logins into portals or use of their internal calls.
   Passwords only in the `safeStorage`-encrypted secrets file (never in the DB, backups or logs).
@@ -83,17 +83,37 @@ OCR: PaddleOCR PP-OCRv6 small (det + multilingual rec) + ch_ppocr v2 cls, ONNX m
   · `ocrHost.ts`/`ocrWorker.ts` OCR utility process · `phoneServer.ts`/
   `phonePage.ts` phone upload page (client search, crop editor after camera, gallery tray with optional crop) · `excel.ts` list export + period report workbook +
   `readSheetRows` + converter I/O (`readSheetValues` keeps numbers, dates → `YYYY-MM-DDTHH:mm`; `writeSheetSpec`) · `updater.ts` electron-updater (GitHub feed, status events, portable = notify only) · `portal.ts` integrator
-  portal windows (partition `persist:portal-<accountId>`, login-form fill on the account's own host only, downloads → import)
+  portal as a `WebContentsView` inside the main window (partition `persist:portal-<accountId>`; renderer sends the placeholder's bounds,
+  view hidden but kept alive when the section/tab changes or a renderer overlay is open; login-form fill on the account's own host only;
+  download events → `IPC.portalDownload`, finished XML/ZIP/PDF → import; Alt+←/→ / F5 in the view, tab shortcuts forwarded as `IPC.shortcut`)
   · `secrets.ts`
   `safeStorage` password file `userData/portal-sifreleri.bin` · `fileNames.ts` safe names, `localDay` · `selfTestPortal.ts` fake portal
 - `src/preload/index.ts` — sandboxed contextBridge API; contract in `src/shared/api.ts` (IPC names + types)
 - `src/renderer/src/` — React app. `store.tsx` (db + rows + toasts; saves `diffDb` vs. last saved state, full save when unknown), `importer.tsx` (import queue, photo OCR + second read),
-  `filters.ts`, `workActions.ts` (Db→Db status/assign/period/close), `theme.ts`, `engine/` (Web Worker: PDF/QR/XML/ZIP,
-  viewer rendering). Pages: Dashboard (*Dönem panosu*, start page), Invoices (context bar, toolbar with *Excel ▾* = report / converter templates, bulk bar, list, totals, drawer),
-  Clients, Reports (uses the global client + period), Tools (*Araçlar* › Excel dönüştürücü: pick/drop, preview, save; while on this
-  page a file dropped on the window goes to the converter via `TOOL_DROP_EVENT`, not the importer), Categories, Parties, Settings. App layout: `.rail` (pages) + `.client-panel` + content.
-  Components: `ContextBar` (client switcher + `PeriodStepper`, shared by Pano/Belgeler/Raporlar), `ClientList` (sidebar, per-period
-  counts via `core/dashboard.ts`), `CommandPalette` + `ShortcutSheet` (Ctrl+K, ?), `ui.tsx` `Dropdown` / `MenuItem` / `ClientAvatar`,
+  `filters.ts`, `workActions.ts` (Db→Db status/assign/period/close), `themes.ts` (theme data: ~23 seed colours per theme,
+  pure, tested by `tests/themes.test.ts`) + `theme.ts` (applies seeds as `--c-*` on `<html>`, `localStorage` `aphos.theme`), `engine/` (Web Worker: PDF/QR/XML/ZIP,
+  viewer rendering). Pages: Dashboard (*Dönem panosu*, start page), Invoices (compact context bar, summary cards, attention line, toolbar with *Excel ▾* =
+  report / converter templates, status tabs / bulk bar, then `.list-split`: list with sticky totals rows under the columns + document panel
+  (`InvoiceDetail`, only while a document is open; columns drop by container query when the list is narrow; narrow panel = *Belge* /
+  *Bilgiler* tabs, wide panel = viewer on top and details below with a draggable divider, `aphos.drawerDocHeight`)). Deleting documents:
+  row trash icon, bulk *Sil*, Delete key, all via `useDeleteDocuments` (`archiver.tsx`: confirm, closed months skipped,
+  files to `_Silinenler`); the document panel itself has no delete button (owner's choice),
+  Clients, Reports (own client switcher in the Raporlar tab; also the *Dönem raporu* section of a client tab), Tools (*Araçlar* › Excel dönüştürücü: pick/drop, preview, save; while on this
+  page a file dropped on the window goes to the converter via `TOOL_DROP_EVENT`, not the importer), Categories, Parties, Settings. App layout: `.sidebar` (dark chrome: brand + Ctrl K, ungrouped main
+  pages + collapsible groups *Tanımlar* / *Araçlar*, Ayarlar) + `.workspace` (`TabBar`, then the active tab's page).
+  **Tabs (browser-like, 2026-09-28):** `tabs.ts` (pure, `tests/tabs.test.ts`): every page and every client is at most one tab
+  (`page:<id>` / `client:<id>`); a left-menu item opens its page as a tab or jumps to it; new tabs open right of the active one; each tab
+  keeps its own filters + open document, the period stays global; only the active tab is mounted (`<main key={tab.id}>`); tabs
+  remembered in `localStorage` `aphos.tabs` (migrated from `aphos.clientTabs`); Ctrl+T picker, Ctrl+W / middle click close, Ctrl+Tab,
+  Ctrl+1…9, drag to reorder, right-click menu (close / others / to the right / client tabs / all; `closeGroup`, also in Ctrl+K). `nav.tsx` `useNav()` (`openPage`, `openClient(id, {section, filters})`, `openList(patch)`: a real client
+  → its tab, else the Belgeler tab). The Belgeler tab = all clients / Atanmamış / Son yükleme (view switch in its context bar); a client
+  tab = the client's page with sections `ClientSections` (Belgeler · Dönem raporu · Portal; several portal accounts = dropdown, none =
+  *Portal ekle* → client form) shown in the context bar via `ClientSectionsContext`. `PortalPane` = toolbar (back / forward / reload /
+  home / address), the placeholder for the portal view, and a downloads shelf (`portalStore.ts`: downloading → reading → n new /
+  already saved / problem, *Göster* opens the batch); toasts move to the top while a portal is shown.
+  Components: `ContextBar` (title = client name + VKN/TCKN, section switch in client tabs, actions, direction, `PeriodStepper`;
+  `pickClient` = `ClientSwitcher` as title (Raporlar tab); `ClientSwitcher` also used for the rules scope on Kategoriler / Cariler),
+  `TabBar` ("+" / Ctrl+T opens `ClientList` as a picker: search, pinned, per-period counts via `core/dashboard.ts`), `CommandPalette` + `ShortcutSheet` (Ctrl+K, ?), `ui.tsx` `Dropdown` / `MenuItem` / `ClientAvatar`,
   `InvoiceDetail` (drawer), `DocViewer` (PDF/photo/XML, hand tool, zoom),
   `WorkPanel`, `ProcessMode` (keyboard processing), `ReceiptPanel` (crop + editor + high-quality re-read), `VehiclePanel` (contract
   editor), `PhoneDialog`.
@@ -170,13 +190,14 @@ APHOS_BENCH=1 npx vitest run tests/receipts.refine.bench.test.ts   # second-read
 **Screenshot self-test** (run after `npx electron-vite build`, or with `release/win-unpacked/Aphos.exe`):
 `APHOS_PHONE_HOST=127.0.0.1 APHOS_SELFTEST_OUT=<dir> APHOS_SELFTEST_INPUT=<yıldoş folder> npx electron .`
 It imports the samples into a separate userData, walks the screens (list, drawer, viewer, resize, client/month, processing
-mode keys, clients, reports, dark theme, settings, phone dialog), writes PNGs + `summary.json` (DOM/canvas checks, re-read
+mode keys, clients, client picker, reports, Kobalt theme, settings, phone dialog), writes PNGs + `summary.json` (DOM/canvas checks, re-read
 counts) + `rapor.xlsx`, then quits. Steps live in `App.tsx`. Always read `summary.json`, not only the PNGs.
 The self-test also imports a generated 2500-client Excel list (paging/search timings in `summary.clientImport` etc.). With
 `APHOS_UPDATE_TEST_CONFIG=<app-update.yml pointing to a local generic feed>` it also checks, downloads and verifies an update
 (`summary.update`) without installing it; the updater cache then sits in `%LOCALAPPDATA%\<updaterCacheDirName>`.
-It also runs a fake local portal (`selfTestPortal.ts`): saves a portal password, opens the (hidden) portal window, checks the
-form fill, downloads a UBL and checks it was imported for the right client (`summary.portal`, `dbHasPassword` must be false).
+It also runs a fake local portal (`selfTestPortal.ts`): saves a portal password, opens the portal section of the client's tab, checks
+the form fill, downloads a UBL and checks it was imported for the right client (`summary.portal`: `dbHasPassword` must be false,
+`shelf` = downloads shelf text; the screenshot `05e2-portal-sekmesi` does not contain the portal page itself, it is a native view).
 
 ## Pitfalls learned the hard way
 
@@ -193,9 +214,11 @@ form fill, downloads a UBL and checks it was imported for the right client (`sum
   = net + VAT (Arçelik). Both corrected in `qr.ts` / `invoiceFromQr`.
 - React StrictMode double-registers listeners → module-level "registered" flags (`App.tsx`).
 - Clipboard goes through IPC (`copyText`); the sandboxed preload has no clipboard module.
-- **Theme:** colors are CSS variables in `:root` with a dark set under `:root[data-theme='dark']` (resolved in `theme.ts`, also
-  saved to `userData/arayuz.json` for the window background). Add new colors as tokens, never literals. PDF pages and the phone QR
-  box stay white (`--paper`).
+- **Theme:** two light themes, Antrasit (default) and Kobalt; no dark theme. Seeds live in `themes.ts` and are written as `--c-*` on
+  `<html>`; every other token in `styles.css` `:root` is derived from them (`color-mix`). Add new colours as derived tokens (or a new seed
+  in every theme + the contrast test), never literals. Direction (Alış / Satış) is not colour-coded; `--out` means "Sorulacak" violet.
+  The main process only keeps the window background per theme (`arayuz.json`); old light/dark/system values fall back to Antrasit.
+  PDF pages and the phone QR box stay white (`--paper`). Font: Bahnschrift (tabular figures) for all UI text.
 - The receipt parser was tuned on only 4 photos / 22 receipts (22/22 there) — expect lower accuracy on new layouts; add new samples
   to `tests/receipts.truth.ts` before tuning.
 - OCR first pass sees at most 2000 px; the phone page uploads 2600 px (4000 px when second read is on).
@@ -233,9 +256,17 @@ slimmer Belgeler page, "whose document" drawer header, Ctrl+K palette, list keys
 fingerprint, auto move/relink, `_Silinenler`), collect old uploads + copy-out (1d: drag rows to Explorer, *Dosyaları kopyala…*),
 `Aphos\Gelen Kutusu` watched folder per client (1e) · *Araçlar › Excel dönüştürücü* (İşletme Gider Dönüşümü, İşletme Satışlar Dönüşümü) · Belgeler *Excel ▾*: default report or either
 converter template · per-client category rules (cari + keywords) · e-Arşiv as JPG/PNG (QR upscale retry, names/text fallback from OCR),
-QR-less marketplace e-Arşiv PDFs (n11 / hepsiburada templates).
+QR-less marketplace e-Arşiv PDFs (n11 / hepsiburada templates) · browser-like tabs (pages + client pages), portal embedded in the
+client tab with a downloads shelf, wide document panel stacks viewer over details.
 
 ## Open items
+
+- **UI rework (Antrasit, 2026-09-27):** spec `design/DESIGN.md` (Google Stitch DESIGN.md format), mockups in
+  `design/mockups/` (`index.html`; `a-lab.html` with the settings link in DESIGN.md is the reference). Applied: themes
+  (Antrasit default + Kobalt, dark / Sistem removed), dark sidebar with groups, client tabs + picker, compact header, summary
+  cards, one-line attention, status dots, direction arrows, totals under the columns, document panel beside the list, bold icons.
+  Not yet: choose-your-four summary figures (pencil), "⋯" menu for month actions, company names in title case, restyling
+  of the other pages beyond the shared tokens (Pano, Raporlar, Mükellefler, Ayarlar keep their layout).
 
 - **Archive root is fixed** at `%USERPROFILE%\Aphos\Belgeler`. Waiting for the accountant: where his own documents folder is and how he
   names it; if it is outside Documents/Desktop the root could become a setting (needs a "move all files" step).

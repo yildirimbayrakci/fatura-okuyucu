@@ -178,13 +178,13 @@ export function ReportsPage({
   if (!clientId || !period) {
     return (
       <div className="page">
-        <ContextBar filters={filters} onChange={setContext} allowAllClients={false} />
+        <ContextBar filters={filters} onChange={setContext} allowAllClients={false} pickClient />
         <div className="empty-drop">
           <IconCalendar size={40} />
           <h2>{!clientId ? 'Rapor için bir mükellef seçin' : 'Rapor aylıktır: bir ay seçin'}</h2>
           <p>
             {!clientId
-              ? 'Yukarıdaki mükellef seçiciden, soldaki listeden ya da Ctrl+K ile mükellefi seçin.'
+              ? 'Başlıktaki mükellef seçiciden seçin ya da mükellefin sekmesinde "Dönem raporu"nu açın.'
               : `Şu an ${periodLabel(filters.period)} seçili. Dönem raporu (KDV özeti, Ba/Bs, numara boşlukları) tek bir ay için hazırlanır.`}
           </p>
           {clientId && (
@@ -247,6 +247,7 @@ export function ReportsPage({
         filters={filters}
         onChange={setContext}
         allowAllClients={false}
+        pickClient
         right={
           <>
             <Button size="sm" icon={<IconInvoices size={14} />} onClick={() => show({})}>

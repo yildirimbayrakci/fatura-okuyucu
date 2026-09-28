@@ -1,6 +1,6 @@
 // Mükellefler: ad, VKN/TCKN'ler (birden fazla olabilir), not; belge ve iş durumu özeti. Excel'den toplu yükleme.
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { ClientSheet } from '../../../shared/api'
 import { cleanRules, setKeywordRule, setPartyRule, withClientRules } from '../../../core/categorize'
 import { planClientImport, type ClientImportKind } from '../../../core/clientImport'
@@ -289,9 +289,21 @@ function ClientImportDialog({ sheet, onClose }: { sheet: ClientSheet; onClose: (
   )
 }
 
-export function ClientsPage({ onShowClient }: { onShowClient: (clientId: string) => void }) {
+export function ClientsPage({
+  onShowClient,
+  editRequest,
+}: {
+  onShowClient: (clientId: string) => void
+  /** Mükellef sekmesindeki "Portal ekle": bu mükellefin formu açılır (her istekte n değişir) */
+  editRequest?: { id: string; n: number } | null
+}) {
   const { db, rows, update, toast } = useStore()
   const [editing, setEditing] = useState<Draft | null>(null)
+  useEffect(() => {
+    const c = editRequest && db.settings.clients.find((x) => x.id === editRequest.id)
+    if (c) setEditing({ id: c.id, name: c.name, taxIds: c.taxIds, note: c.note ?? '', portals: c.portals, categoryRules: c.categoryRules })
+    // yalnız yeni istekte
+  }, [editRequest])
   const [sheet, setSheet] = useState<ClientSheet | null>(null)
   const suggestions = useMemo(() => suggestClients(db, 5), [db])
 

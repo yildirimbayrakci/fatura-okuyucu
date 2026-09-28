@@ -1,4 +1,4 @@
-// Kenar çubuğundaki mükellef listesi: seçilen dönemde her mükellefin durumu (açık iş, soru, kapalı ay).
+// Mükellef listesi (sekme çubuğundaki "+" açılır penceresi): seçilen dönemde her mükellefin durumu (açık iş, soru, kapalı ay).
 // Yıl / ay klasörü yok; dönem üstteki bağlam çubuğundan seçilir. Sabitlenenler, bu dönem işi olanlar, diğerleri (kapalı grup).
 
 import { useMemo, useState } from 'react'
@@ -69,6 +69,7 @@ export function ClientList({
   onTogglePin,
   batch,
   onPickBatch,
+  autoFocus,
 }: {
   rows: Row[]
   clients: Client[]
@@ -79,6 +80,8 @@ export function ClientList({
   /** Bu oturumdaki en son yükleme */
   batch?: { id: string; count: number }
   onPickBatch: (id: string) => void
+  /** Açılınca arama kutusuna odaklan */
+  autoFocus?: boolean
 }) {
   const overview = useMemo(() => periodOverview(rows, clients, filters.period), [rows, clients, filters.period])
   const sorted = useMemo(() => [...clients].sort((a, b) => a.name.localeCompare(b.name, 'tr')), [clients])
@@ -120,6 +123,7 @@ export function ClientList({
       <div className="client-search">
         <IconSearch size={13} />
         <input
+          autoFocus={autoFocus}
           value={query}
           placeholder="Ara: unvan, VKN/TCKN…"
           onChange={(e) => setQuery(e.target.value)}

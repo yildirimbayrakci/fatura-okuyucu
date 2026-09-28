@@ -82,6 +82,42 @@ export interface PortalOpenRequest {
   username?: string
 }
 
+/** Portal görünümünün yeri (arayüz pikseli, pencerenin sol üstüne göre). */
+export interface PortalBounds {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/** Portal görünümündeki sayfanın durumu (araç çubuğu için). */
+export interface PortalState {
+  accountId: string
+  url: string
+  title: string
+  loading: boolean
+  canGoBack: boolean
+  canGoForward: boolean
+}
+
+/** Portaldan indirme: başladı / ilerliyor / bitti. importable: XML / ZIP / PDF (bitince o mükellefe aktarılır). */
+export interface PortalDownload {
+  id: string
+  accountId: string
+  clientId: string
+  fileName: string
+  path: string
+  state: 'progress' | 'completed' | 'cancelled' | 'failed'
+  received: number
+  total: number
+  importable: boolean
+}
+
+export type PortalNavAction = 'back' | 'forward' | 'reload' | 'stop' | 'home'
+
+/** Ana süreçten gelen kısayollar (portal görünümünde ya da menünün yakaladığı tuşlarda). */
+export type AppShortcut = 'closeTab' | 'nextTab' | 'prevTab' | 'newTab' | 'palette'
+
 export type UpdateState = 'idle' | 'checking' | 'none' | 'available' | 'downloading' | 'ready' | 'error' | 'unsupported'
 
 /** Güncelleme durumu (ana süreç bildirir). */
@@ -169,8 +205,8 @@ export interface AppApi {
   exportExcel(payload: ExportPayload, suggestedName: string, targetPath?: string): Promise<string | null>
   /** Dönem raporunu (KDV özeti, Ba/Bs, numara boşlukları) Excel'e yazar. */
   exportReport(payload: ReportPayload, suggestedName: string, targetPath?: string): Promise<string | null>
-  /** Pencere çerçevesi ve yerel denetimler için tema (Electron nativeTheme). */
-  setTheme(theme: 'light' | 'dark' | 'system'): Promise<void>
+  /** Seçilen renk teması (themes.ts ThemeId); ana süreç açılıştaki pencere zeminini buna göre seçer. */
+  setTheme(theme: string): Promise<void>
   /** Mükellef listesi Excel'i seçtirir ve okur; iptal edilirse null. */
   pickClientSheet(): Promise<ClientSheet | null>
   /** Excel dönüştürücü: path verilmezse dosya seçtirir (iptal: null), verilirse (sürükle-bırak) o dosyayı okur. */
@@ -179,15 +215,23 @@ export interface AppApi {
   saveSheet(spec: SheetSpec, suggestedName: string, targetPath?: string): Promise<string | null>
   exportBackup(db: Db): Promise<string | null>
   importBackup(): Promise<unknown | null>
-  /** Entegratör portalını Aphos içinde ayrı pencerede açar (hesap başına kalıcı oturum). */
+  /** Entegratör portalını hazırlar (hesap başına kalıcı oturum); görünüm portalShow ile mükellef sekmesinde gösterilir. */
   portalOpen(req: PortalOpenRequest): Promise<{ ok: boolean; error?: string }>
+  /** Portal görünümünü verilen yere yerleştirir, diğerlerini gizler; focus: klavye portala geçer. */
+  portalShow(accountId: string, bounds: PortalBounds, focus?: boolean): Promise<boolean>
+  /** Portal görünümünü gizler (kapatmaz: sayfa ve oturum korunur); hesap verilmezse hepsi. */
+  portalHide(accountId?: string): Promise<void>
+  portalNav(accountId: string, action: PortalNavAction): Promise<void>
+  onPortalState(cb: (s: PortalState) => void): void
   /** Şifreyi şifreli dosyaya yazar (null: siler); şifreleme yoksa false. Şifre arayüze hiç geri verilmez. */
   portalSetPassword(accountId: string, password: string | null): Promise<boolean>
   portalPasswordStatus(accountIds: string[]): Promise<Record<string, boolean>>
   /** Hesap silinince: şifre, pencere ve oturum verileri silinir. */
   portalForget(accountId: string): Promise<void>
-  /** Portaldan dosya indirildi (importable: XML / ZIP / PDF). */
-  onPortalFile(cb: (path: string, clientId: string, importable: boolean) => void): void
+  /** Portaldan indirme olayları (indirme şeridi, bildirim; biten belge o mükellefe aktarılır). */
+  onPortalDownload(cb: (d: PortalDownload) => void): void
+  /** Ana süreçten gelen sekme kısayolları */
+  onShortcut(cb: (s: AppShortcut) => void): void
   /** GitHub'da yeni sürüm var mı bakar; varsa (kurulu sürümde) arka planda indirir. */
   updateCheck(): Promise<UpdateStatus>
   updateStatus(): Promise<UpdateStatus>
@@ -203,7 +247,7 @@ export interface AppApi {
   selfTestConfig(): Promise<SelfTestConfig | null>
   selfTestShot(name: string): Promise<void>
   selfTestDone(summary: unknown): Promise<void>
-  /** Otomatik test: portal penceresindeki doldurulmuş değerleri okur ve "XML indir"e tıklar. */
+  /** Otomatik test: portal görünümündeki doldurulmuş değerleri okur ve "XML indir"e tıklar. */
   selfTestPortalProbe(accountId: string): Promise<unknown>
   /** Otomatik test: gelen kutusuna (mükellef klasörüne) bir dosya kopyalar */
   selfTestInboxDrop(source: string, folder: string): Promise<string>
@@ -260,7 +304,12 @@ export const IPC = {
   portalSetPassword: 'portal:setPassword',
   portalPasswordStatus: 'portal:passwordStatus',
   portalForget: 'portal:forget',
-  portalFile: 'portal:file',
+  portalShow: 'portal:show',
+  portalHide: 'portal:hide',
+  portalNav: 'portal:nav',
+  portalState: 'portal:state',
+  portalDownload: 'portal:download',
+  shortcut: 'app:shortcut',
   selfTestPortalProbe: 'selftest:portalProbe',
   updateCheck: 'update:check',
   updateStatus: 'update:status',

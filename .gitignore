@@ -9,3 +9,6 @@ examples/
 .env
 .env.*
 commands.txt
+# Yerel çalışma klasörleri (Claude ayarları, tasarım taslakları)
+.claude/
+design/

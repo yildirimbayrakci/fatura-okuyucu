@@ -11,7 +11,7 @@ function Svg({ size = 16, children, ...rest }: P) {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={1.8}
+      strokeWidth={2.2}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
@@ -242,5 +242,40 @@ export const IconInbox = (p: P) => (
 export const IconTool = (p: P) => (
   <Svg {...p}>
     <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94z" />
+  </Svg>
+)
+
+/** Alış (gelen belge) */
+export const IconArrowIn = (p: P) => (
+  <Svg {...p}>
+    <path d="M17 7 7 17M17 17H7V7" />
+  </Svg>
+)
+
+/** Satış (kesilen belge) */
+export const IconArrowOut = (p: P) => (
+  <Svg {...p}>
+    <path d="M7 17 17 7M7 7h10v10" />
+  </Svg>
+)
+
+/** Entegratör portalı */
+export const IconGlobe = (p: P) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+  </Svg>
+)
+
+export const IconHome = (p: P) => (
+  <Svg {...p}>
+    <path d="M3 11 12 4l9 7" />
+    <path d="M5 10v10h14V10" />
+  </Svg>
+)
+
+export const IconDownload = (p: P) => (
+  <Svg {...p}>
+    <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />
   </Svg>
 )

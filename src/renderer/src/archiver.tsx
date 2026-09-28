@@ -4,7 +4,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { applyArchiveResults, planArchive, releasedFiles, relinkGroup } from '../../core/archive'
-import { buildRows } from '../../core/report'
+import { buildRows, type Row } from '../../core/report'
 import type { Invoice } from '../../core/types'
 import type { ArchiveInfo } from '../../shared/api'
 import { api } from './api'
@@ -173,4 +173,36 @@ export function useArchiver(): ArchiverValue {
   const v = useContext(ArchiverContext)
   if (!v) throw new Error('ArchiverProvider eksik')
   return v
+}
+
+/**
+ * Belgeleri listeden siler (onay sorar; çekmecedeki çöp kutusu, toplu işlem çubuğu, Delete tuşu). Kapatılmış dönemdeki belgeler
+ * atlanır; Belgeler klasöründeki dosyalar _Silinenler'e taşınır (hiçbir şey kalıcı silinmez). Silme yapıldıysa true.
+ */
+export function useDeleteDocuments(): (rows: Row[]) => boolean {
+  const { removeInvoices } = useArchiver()
+  const { toast } = useStore()
+  return useCallback(
+    (rows: Row[]) => {
+      // İki mükellef arasındaki belge iki satırdır; satırlardan biri kilitliyse belge silinmez
+      const lockedKeys = new Set(rows.filter((r) => r.locked).map((r) => r.inv.key))
+      const docs = [...new Map(rows.filter((r) => !lockedKeys.has(r.inv.key)).map((r) => [r.inv.key, r.inv])).values()]
+      if (!docs.length) {
+        toast(rows.length > 1 ? 'Seçili belgelerin hepsi kapatılmış dönemde; silinemez' : 'Kapatılmış dönemdeki belge silinemez', 'error')
+        return false
+      }
+      const one = docs.length === 1
+      const what = one ? `${docs[0].no || 'Numarasız'} numaralı belge` : `${docs.length} belge`
+      const skipped = lockedKeys.size ? ` ${lockedKeys.size} belge kapatılmış dönemde olduğu için silinmez.` : ''
+      const files = docs.some((i) => i.source.stored)
+        ? ` Belgeler klasöründeki ${one ? 'dosyası' : 'dosyaları'} _Silinenler klasörüne taşınır.`
+        : ` ${one ? 'Dosyanın' : 'Dosyaların'} kendisi silinmez.`
+      if (!confirm(`${what} listeden silinsin mi?${skipped}${files}`)) return false
+      const keys = new Set(docs.map((i) => i.key))
+      removeInvoices((i) => !keys.has(i.key))
+      if (!one) toast(`${docs.length} belge silindi`, 'success')
+      return true
+    },
+    [removeInvoices, toast],
+  )
 }

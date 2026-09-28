@@ -59,8 +59,17 @@ const api: AppApi = {
   portalSetPassword: (accountId, password) => ipcRenderer.invoke(IPC.portalSetPassword, accountId, password),
   portalPasswordStatus: (accountIds) => ipcRenderer.invoke(IPC.portalPasswordStatus, accountIds),
   portalForget: (accountId) => ipcRenderer.invoke(IPC.portalForget, accountId),
-  onPortalFile: (cb) => {
-    ipcRenderer.on(IPC.portalFile, (_e, path: string, clientId: string, importable: boolean) => cb(path, clientId, importable))
+  portalShow: (accountId, bounds, focus) => ipcRenderer.invoke(IPC.portalShow, accountId, bounds, focus),
+  portalHide: (accountId) => ipcRenderer.invoke(IPC.portalHide, accountId),
+  portalNav: (accountId, action) => ipcRenderer.invoke(IPC.portalNav, accountId, action),
+  onPortalState: (cb) => {
+    ipcRenderer.on(IPC.portalState, (_e, s) => cb(s))
+  },
+  onPortalDownload: (cb) => {
+    ipcRenderer.on(IPC.portalDownload, (_e, d) => cb(d))
+  },
+  onShortcut: (cb) => {
+    ipcRenderer.on(IPC.shortcut, (_e, s) => cb(s))
   },
   updateCheck: () => ipcRenderer.invoke(IPC.updateCheck),
   updateStatus: () => ipcRenderer.invoke(IPC.updateStatus),

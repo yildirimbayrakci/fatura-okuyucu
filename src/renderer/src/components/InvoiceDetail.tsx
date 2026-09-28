@@ -3,10 +3,9 @@ import { isSmm, isVehicle } from '../../../core/docTypes'
 import { formatRate } from '../../../core/money'
 import type { Row } from '../../../core/report'
 import { api } from '../api'
-import { useArchiver } from '../archiver'
 import { renderPage } from '../engine/client'
 import { monthLabel, money, plainAmount, scenarioLabel, SOURCE_SHORT, trDate, typeLabel } from '../format'
-import { IconExternal, IconFolder, IconInfo, IconLock, IconTrash, IconWarn, IconX } from '../icons'
+import { IconExternal, IconFolder, IconInfo, IconLock, IconWarn, IconX } from '../icons'
 import { useStore } from '../store'
 import { DocViewer, useElementWidth } from './DocViewer'
 import { PhotoCrop, ReceiptEditor } from './ReceiptPanel'
@@ -14,11 +13,23 @@ import { VehicleEditor } from './VehiclePanel'
 import { Badge, Button, ClientAvatar, CopyBtn, Segmented, StatusPill } from './ui'
 import { WorkPanel } from './WorkPanel'
 
-/** Çekmece bu genişliğin üstündeyse belge ve bilgiler yan yana gösterilir. */
+/** Çekmece bu genişliğin üstündeyse belge ve bilgiler birlikte gösterilir: belge üstte, bilgiler altında. */
 export const SPLIT_MIN_WIDTH = 760
 
 type DrawerTab = 'belge' | 'bilgiler'
 const TAB_KEY = 'aphos.drawerTab'
+/** Birlikte gösterimde belgenin yüksekliği (çekmece gövdesinin oranı); aradaki çizgi sürüklenerek değişir */
+const DOC_HEIGHT_KEY = 'aphos.drawerDocHeight'
+const DOC_HEIGHT_DEFAULT = 0.6
+
+function loadDocHeight(): number {
+  try {
+    const v = Number(localStorage.getItem(DOC_HEIGHT_KEY))
+    return v >= 0.2 && v <= 0.85 ? v : DOC_HEIGHT_DEFAULT
+  } catch {
+    return DOC_HEIGHT_DEFAULT
+  }
+}
 
 function loadTab(): DrawerTab {
   try {
@@ -74,7 +85,6 @@ export function InvoiceDetail({
   onResetWidth: () => void
 }) {
   const { db, update, toast } = useStore()
-  const { removeInvoices } = useArchiver()
   const inv = row.inv
   const rowClient = row.clientId ? db.settings.clients.find((c) => c.id === row.clientId) : undefined
   const [tab, setTabState] = useState<DrawerTab>(loadTab)
@@ -91,6 +101,38 @@ export function InvoiceDetail({
   const split = width >= SPLIT_MIN_WIDTH
   const showDoc = split || tab === 'belge'
   const showDetails = split || tab === 'bilgiler'
+  const mainRef = useRef<HTMLDivElement>(null)
+  const [docHeight, setDocHeight] = useState(loadDocHeight)
+  const saveDocHeight = (v: number) => {
+    setDocHeight(v)
+    try {
+      localStorage.setItem(DOC_HEIGHT_KEY, String(v))
+    } catch {
+      // depolama yok: yalnız bu oturum
+    }
+  }
+  /** Belge ile bilgiler arasındaki çizgi: sürükleyerek belgenin yüksekliği değişir */
+  const startDocResize = (e: ReactPointerEvent) => {
+    const box = mainRef.current?.getBoundingClientRect()
+    if (!box) return
+    e.preventDefault()
+    const el = e.currentTarget as HTMLElement
+    el.setPointerCapture(e.pointerId)
+    document.body.classList.add('resizing-v')
+    let last = docHeight
+    const move = (ev: PointerEvent) => {
+      last = Math.min(0.85, Math.max(0.2, (ev.clientY - box.top) / box.height))
+      setDocHeight(last)
+    }
+    const up = () => {
+      el.removeEventListener('pointermove', move)
+      el.removeEventListener('pointerup', up)
+      document.body.classList.remove('resizing-v')
+      saveDocHeight(last)
+    }
+    el.addEventListener('pointermove', move)
+    el.addEventListener('pointerup', up)
+  }
   const [editingName, setEditingName] = useState(false)
   const [nameDraft, setNameDraft] = useState(row.counterparty.name ?? '')
   const [showRaw, setShowRaw] = useState(false)
@@ -113,14 +155,6 @@ export function InvoiceDetail({
     }))
     setEditingName(false)
     toast('Unvan bu VKN/TCKN\'li tüm faturalarda güncellendi', 'success')
-  }
-
-  const remove = () => {
-    if (row.locked) return toast('Kapatılmış dönemdeki belge silinemez', 'error')
-    const note = inv.source.stored ? ' Belgeler klasöründeki dosyası _Silinenler klasörüne taşınır.' : ' Dosyanın kendisi silinmez.'
-    if (!confirm(`${inv.no} numaralı belge listeden silinsin mi?${note}`)) return
-    removeInvoices((i) => i.key !== inv.key)
-    onClose()
   }
 
   const warns = inv.issues.filter((i) => i.level === 'warn')
@@ -189,11 +223,21 @@ export function InvoiceDetail({
         </div>
       </div>
 
-      <div className="drawer-main">
+      <div className="drawer-main" ref={mainRef}>
       {showDoc && (
-        <div className="drawer-doc">
+        <div className="drawer-doc" style={split ? { flexBasis: `${docHeight * 100}%` } : undefined}>
           <DocViewer inv={inv} />
         </div>
+      )}
+      {split && (
+        <div
+          className="drawer-hsplit"
+          onPointerDown={startDocResize}
+          onDoubleClick={() => saveDocHeight(DOC_HEIGHT_DEFAULT)}
+          title="Belgenin yüksekliğini değiştirmek için sürükleyin (çift tık: varsayılan)"
+          role="separator"
+          aria-orientation="horizontal"
+        />
       )}
       {showDetails && (
       <div className="drawer-body">
@@ -466,12 +510,6 @@ export function InvoiceDetail({
           </div>
           {showRaw && <pre className="raw">{inv.qrRaw}</pre>}
         </section>
-
-        <div className="drawer-danger">
-          <Button size="sm" variant="danger" icon={<IconTrash size={14} />} onClick={remove}>
-            Belgeyi listeden sil
-          </Button>
-        </div>
       </div>
       )}
       </div>

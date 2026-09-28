@@ -10,7 +10,18 @@ import type { ReportPayload } from '../core/reports'
 import type { ArchiveAction } from '../core/archive'
 import type { DbChanges } from '../core/dbDiff'
 import type { Db } from '../core/types'
-import { IPC, type AppInfo, type ClientSheet, type PhoneClient, type PortalOpenRequest, type SelfTestConfig, type SheetFile, type StorageInfo } from '../shared/api'
+import {
+  IPC,
+  type AppInfo,
+  type ClientSheet,
+  type PhoneClient,
+  type PortalBounds,
+  type PortalNavAction,
+  type PortalOpenRequest,
+  type SelfTestConfig,
+  type SheetFile,
+  type StorageInfo,
+} from '../shared/api'
 import type { SheetSpec } from '../core/convert'
 import { applyArchiveActions, copyFilesTo, hashFile, isInside, listArchive, locateFile, probeFiles, trashStored } from './archive'
 import { backupNow, hasBackupToday, listBackups, restoreBackup } from './backups'
@@ -20,9 +31,12 @@ import { runOcr, runOcrRegions, runOcrStamp, stopOcr } from './ocrHost'
 import { phoneInfo, startPhoneServer, stopPhoneServer } from './phoneServer'
 import { migrateLegacyData, Storage } from './store'
 import { checkForUpdates, initUpdater, installUpdate, openReleasesPage, updateStatus } from './updater'
-import { closeAllPortals, forgetPortal, initPortals, openPortal, portalWindowFor } from './portal'
+import { closeAllPortals, forgetPortal, hidePortal, initPortals, openPortal, portalContentsFor, portalNav, showPortal } from './portal'
 import { portalPasswordStatus, setPortalPassword } from './secrets'
 import { startFakePortal } from './selfTestPortal'
+
+// Chromium dili: tarih / ay seçicileri Windows dili ne olursa olsun Türkçe ("Temmuz 2026", "07.05.2026")
+app.commandLine.appendSwitch('lang', 'tr')
 
 const SUPPORTED = new Set(['.pdf', '.xml', '.zip', '.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tif', '.tiff', '.heic', '.heif'])
 
@@ -224,13 +238,17 @@ async function writeGuarded(path: string, write: () => Promise<unknown>): Promis
   }
 }
 
+// Pencere ilk çizilmeden görünen zemin (tema renkleri renderer'daki themes.ts'te; burada yalnız zemin)
+const THEME_BG: Record<string, string> = { antrasit: '#f5f5f4', kobalt: '#f6f7f9' }
+let windowBg = THEME_BG.antrasit
+
+/** Koyu tema yok: yerel denetimler hep açık; eski "dark / system" tercihleri Antrasit'e döner. */
 function applySavedTheme() {
+  nativeTheme.themeSource = 'light'
   try {
-    const t = JSON.parse(readFileSync(uiPrefsPath(), 'utf8')).theme
-    if (t === 'light' || t === 'dark' || t === 'system') nativeTheme.themeSource = t
+    windowBg = THEME_BG[JSON.parse(readFileSync(uiPrefsPath(), 'utf8')).theme] ?? THEME_BG.antrasit
   } catch {
-    // tercih yok: varsayılan (açık)
-    nativeTheme.themeSource = 'light'
+    // tercih yok: varsayılan
   }
 }
 
@@ -242,7 +260,7 @@ function createWindow() {
     minHeight: 680,
     show: false,
     title: 'Aphos',
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0f141b' : '#f4f5f7',
+    backgroundColor: windowBg,
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -266,8 +284,15 @@ function createWindow() {
       if (!win.isDestroyed()) win.close()
     })
   })
-  // Ana pencere kapanınca açık portal pencereleri de kapanır (uygulama arkada açık kalmasın)
+  // Ana pencere kapanınca portal görünümleri ve açtıkları pencereler de kapanır (uygulama arkada açık kalmasın)
   win.on('closed', () => closeAllPortals())
+  // Ctrl+W varsayılan menüde pencereyi kapatır; Aphos'ta sekmeyi kapatır
+  win.webContents.on('before-input-event', (e, input) => {
+    if (input.type === 'keyDown' && (input.control || input.meta) && !input.shift && !input.alt && input.key.toLowerCase() === 'w') {
+      e.preventDefault()
+      win.webContents.send(IPC.shortcut, 'closeTab')
+    }
+  })
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (e, url) => {
     if (!url.startsWith('app://') && !url.startsWith(process.env.ELECTRON_RENDERER_URL ?? '\u0000')) e.preventDefault()
@@ -458,8 +483,9 @@ function registerIpc() {
     return path
   })
   ipcMain.handle(IPC.setTheme, async (_e, theme: string) => {
-    const t = theme === 'dark' || theme === 'light' ? theme : 'system'
-    nativeTheme.themeSource = t
+    const t = theme in THEME_BG ? theme : 'antrasit'
+    windowBg = THEME_BG[t]
+    mainWindow?.setBackgroundColor(windowBg)
     await writeFile(uiPrefsPath(), JSON.stringify({ theme: t }), 'utf8').catch(() => undefined)
   })
   ipcMain.handle(IPC.exportBackup, async (_e, db: unknown) => {
@@ -485,10 +511,18 @@ function registerIpc() {
   })
   initPortals({
     folder: portalRoot(),
-    onFile: (path, clientId, importable) => mainWindow?.webContents.send(IPC.portalFile, path, clientId, importable),
+    host: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined),
+    send: (channel, ...args) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, ...args)
+    },
     hidden: !!selfTestOut,
   })
   ipcMain.handle(IPC.portalOpen, (_e, req: PortalOpenRequest) => openPortal(req))
+  ipcMain.handle(IPC.portalShow, (_e, accountId: string, b: PortalBounds, focus?: boolean) =>
+    typeof accountId === 'string' && b && [b.x, b.y, b.width, b.height].every(Number.isFinite) ? showPortal(accountId, b, !!focus) : false,
+  )
+  ipcMain.handle(IPC.portalHide, (_e, accountId?: string) => hidePortal(typeof accountId === 'string' ? accountId : undefined))
+  ipcMain.handle(IPC.portalNav, (_e, accountId: string, action: PortalNavAction) => portalNav(String(accountId), action))
   ipcMain.handle(IPC.portalSetPassword, (_e, accountId: string, password: string | null) =>
     typeof accountId === 'string' && accountId ? setPortalPassword(accountId, typeof password === 'string' ? password : null) : false,
   )
@@ -523,10 +557,10 @@ function registerIpc() {
     }
   })
   ipcMain.handle(IPC.selfTestPortalProbe, async (_e, accountId: string) => {
-    const win = selfTestOut ? portalWindowFor(accountId) : undefined
-    if (!win) return { open: false }
+    const wc = selfTestOut ? portalContentsFor(accountId) : undefined
+    if (!wc) return { open: false }
     // Sayfa (gizli pencerede) geç çizilebilir: bağlantı ve doldurulmuş alanlar görünene kadar ~10 sn bekler
-    const values = await win.webContents.executeJavaScript(`(async () => {
+    const values = await wc.executeJavaScript(`(async () => {
       const pw = () => document.querySelector('input[type=password]')
       for (let i = 0; i < 40 && !(document.querySelector('#indir') && pw() && pw().value); i++) await new Promise((r) => setTimeout(r, 250))
       const link = document.querySelector('#indir')
@@ -534,7 +568,7 @@ function registerIpc() {
       if (link) link.click()
       return res
     })()`)
-    return { open: true, title: win.getTitle(), ...values }
+    return { open: true, title: wc.getTitle(), ...values }
   })
   ipcMain.handle(IPC.selfTestInboxDrop, async (_e, source: string, folder: string) => {
     if (!selfTestOut) return ''

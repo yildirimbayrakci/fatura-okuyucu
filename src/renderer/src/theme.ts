@@ -1,54 +1,45 @@
-// Görünüm teması: açık / koyu / sistem (Windows ayarını izler). Tercih bu bilgisayarda saklanır.
+// Renk teması: Antrasit (varsayılan) ya da Kobalt. Tercih bu bilgisayarda saklanır.
+// Eski "açık / koyu / sistem" tercihleri Antrasit'e döner (koyu tema şimdilik yok).
 
 import { useSyncExternalStore } from 'react'
 import { api } from './api'
-
-export type ThemePref = 'light' | 'dark' | 'system'
+import { DEFAULT_THEME, isThemeId, THEMES, themeVars, type ThemeId } from './themes'
 
 const KEY = 'aphos.theme'
-const media = () => window.matchMedia('(prefers-color-scheme: dark)')
 
-let pref: ThemePref = load()
+let current: ThemeId = load()
 const listeners = new Set<() => void>()
 
-function load(): ThemePref {
+function load(): ThemeId {
   try {
     const v = localStorage.getItem(KEY)
-    return v === 'dark' || v === 'system' ? v : 'light'
+    return isThemeId(v) ? v : DEFAULT_THEME
   } catch {
-    return 'light'
+    return DEFAULT_THEME
   }
 }
 
-export function resolvedTheme(p: ThemePref = pref): 'light' | 'dark' {
-  return p === 'system' ? (media().matches ? 'dark' : 'light') : p
-}
-
 function apply() {
-  document.documentElement.dataset.theme = resolvedTheme()
+  const root = document.documentElement
+  root.dataset.theme = current
+  for (const [name, value] of Object.entries(themeVars(THEMES[current].seeds))) root.style.setProperty(name, value)
 }
 
 /** Uygulama açılırken (ilk çizimden önce) çağrılır. */
 export function initTheme() {
   apply()
-  media().addEventListener('change', () => {
-    if (pref === 'system') {
-      apply()
-      listeners.forEach((l) => l())
-    }
-  })
-  void api.setTheme(pref).catch(() => undefined)
+  void api.setTheme(current).catch(() => undefined)
 }
 
-export function setThemePref(p: ThemePref) {
-  pref = p
+export function setTheme(id: ThemeId) {
+  current = id
   try {
-    localStorage.setItem(KEY, p)
+    localStorage.setItem(KEY, id)
   } catch {
     // depolama yoksa yalnız bu oturum için
   }
   apply()
-  void api.setTheme(p).catch(() => undefined)
+  void api.setTheme(id).catch(() => undefined)
   listeners.forEach((l) => l())
 }
 
@@ -57,9 +48,6 @@ function subscribe(l: () => void) {
   return () => listeners.delete(l)
 }
 
-/** [tercih, uygulanan tema] */
-export function useTheme(): { pref: ThemePref; resolved: 'light' | 'dark' } {
-  const p = useSyncExternalStore(subscribe, () => pref)
-  const resolved = useSyncExternalStore(subscribe, () => resolvedTheme())
-  return { pref: p, resolved }
+export function useTheme(): ThemeId {
+  return useSyncExternalStore(subscribe, () => current)
 }

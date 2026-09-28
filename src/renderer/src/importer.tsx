@@ -43,6 +43,8 @@ export interface ImportState {
   clientId?: string
   /** Bu içe aktarmanın düştüğü "Son yükleme" partisi */
   batchId?: string
+  /** Arka plandaki işin kaynağı (bekleme yazısı için) */
+  origin?: RunOptions['origin']
 }
 
 export interface RunOptions {
@@ -87,9 +89,9 @@ export function ImporterProvider({ children }: { children: ReactNode }) {
   const showBatch = useCallback((id: string) => setFocus({ id, n: Date.now() }), [])
 
   const runOnce = useCallback(
-    async (paths: string[], quiet: boolean, clientId?: string): Promise<{ state: ImportState; keys: string[]; newKeys: string[] }> => {
+    async (paths: string[], quiet: boolean, clientId?: string, origin?: RunOptions['origin']): Promise<{ state: ImportState; keys: string[]; newKeys: string[] }> => {
       const files = await api.expandPaths(paths)
-      let s: ImportState = { running: true, quiet, clientId, total: files.length, done: 0, outcomes: [], startedAt: Date.now() }
+      let s: ImportState = { running: true, quiet, clientId, origin, total: files.length, done: 0, outcomes: [], startedAt: Date.now() }
       setState(s)
       const collected: Invoice[] = []
       for (const path of files) {
@@ -206,7 +208,7 @@ export function ImporterProvider({ children }: { children: ReactNode }) {
       try {
         let job: Job | undefined = next
         while (job) {
-          const { state: s, keys, newKeys } = await runOnce(job.paths, job.quiet, job.clientId)
+          const { state: s, keys, newKeys } = await runOnce(job.paths, job.quiet, job.clientId, job.origin)
           const batchId = s.total ? record(job, s, keys, newKeys) : undefined
           last = { ...s, batchId }
           try {

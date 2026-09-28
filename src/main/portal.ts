@@ -1,14 +1,16 @@
-// Entegratör portalı penceresi: mükellefin portalı Aphos içinde açılır. Her portal hesabının ayrı, kalıcı oturumu vardır
-// ("Oturum açık kalsın" hatırlanır). Kayıtlı kullanıcı adı / şifre giriş formuna doldurulur ama gönderilmez: yanlış şifreyle
-// tekrar tekrar denenip hesap kilitlenmesin, doğrulama kodu ya da güvenlik sorusu çıkarsa kullanıcı görsün.
-// Portaldan indirilen her dosya Belgeler\Aphos\Portaldan Gelenler\<mükellef>\<tarih>\ altına kaydedilir; XML / ZIP / PDF o
-// mükellefe içe aktarılır. Giriş ve indirme kullanıcının kendisi tarafından yapılır; Aphos portalın iç isteklerini kullanmaz.
+// Entegratör portalı: mükellef sekmesinin "Portal" bölümünde, Aphos penceresinin içinde (WebContentsView) açılır. Her portal
+// hesabının ayrı, kalıcı oturumu vardır ("Oturum açık kalsın" hatırlanır). Sekme değişince görünüm gizlenir ama kapanmaz: portalda
+// açık sayfa ve oturum korunur. Kayıtlı kullanıcı adı / şifre giriş formuna doldurulur ama gönderilmez: yanlış şifreyle tekrar
+// tekrar denenip hesap kilitlenmesin, doğrulama kodu ya da güvenlik sorusu çıkarsa kullanıcı görsün.
+// Portaldan indirilen her dosya Aphos\Portaldan Gelenler\<mükellef>\<tarih>\ altına kaydedilir; indirme olayları arayüze gider
+// (indirme şeridi + bildirim), biten XML / ZIP / PDF o mükellefe içe aktarılır. Giriş ve indirme kullanıcının kendisi tarafından
+// yapılır; Aphos portalın iç isteklerini kullanmaz.
 
-import { BrowserWindow, session } from 'electron'
+import { BrowserWindow, WebContentsView, session, type Event, type Input, type WebContents } from 'electron'
 import { mkdirSync } from 'node:fs'
-import { extname, join } from 'node:path'
+import { basename, extname, join } from 'node:path'
 import { portalUrl } from '../core/portals'
-import type { PortalOpenRequest } from '../shared/api'
+import { IPC, type AppShortcut, type PortalBounds, type PortalDownload, type PortalNavAction, type PortalOpenRequest, type PortalState } from '../shared/api'
 import { localDay, safeDir, uniqueFileName } from './fileNames'
 import { getPortalPassword } from './secrets'
 
@@ -16,55 +18,166 @@ const IMPORTABLE = new Set(['.xml', '.zip', '.pdf'])
 
 interface Ctx {
   req: PortalOpenRequest
-  win?: BrowserWindow
+  view: WebContentsView
 }
 
 const accounts = new Map<string, Ctx>()
 const wiredSessions = new Set<string>()
+/** Portalın açtığı ayrı pencereler (PDF görüntüleme vb.); ana pencere kapanınca kapanır */
+const popups = new Set<BrowserWindow>()
 let folder = ''
-let onFile: (path: string, clientId: string, importable: boolean) => void = () => undefined
+let host: () => BrowserWindow | undefined = () => undefined
+let send: (channel: string, ...args: unknown[]) => void = () => undefined
 let hidden = false
+let lastBounds = { x: 0, y: 0, width: 1200, height: 800 }
+let seq = 0
 
-export function initPortals(opts: { folder: string; onFile: typeof onFile; hidden?: boolean }) {
+export function initPortals(opts: {
+  folder: string
+  host: () => BrowserWindow | undefined
+  send: (channel: string, ...args: unknown[]) => void
+  hidden?: boolean
+}) {
   folder = opts.folder
-  onFile = opts.onFile
+  host = opts.host
+  send = opts.send
   hidden = !!opts.hidden
 }
 
 const partitionOf = (accountId: string) => `persist:portal-${accountId.replace(/[^a-zA-Z0-9_-]/g, '')}`
 
+const alive = (ctx: Ctx | undefined): ctx is Ctx => !!ctx && !ctx.view.webContents.isDestroyed()
+
+function report(accountId: string) {
+  const ctx = accounts.get(accountId)
+  if (!alive(ctx)) return
+  const wc = ctx.view.webContents
+  const state: PortalState = {
+    accountId,
+    url: wc.getURL(),
+    title: wc.getTitle(),
+    loading: wc.isLoading(),
+    canGoBack: wc.navigationHistory.canGoBack(),
+    canGoForward: wc.navigationHistory.canGoForward(),
+  }
+  send(IPC.portalState, state)
+}
+
+/** Portal görünümünü hazırlar (yoksa oluşturup giriş sayfasını yükler). Görünüm showPortal ile gösterilir. */
 export function openPortal(req: PortalOpenRequest): { ok: boolean; error?: string } {
   const url = portalUrl(req.url)
   if (!url) return { ok: false, error: 'Portal adresi geçersiz' }
   const open = accounts.get(req.accountId)
-  if (open?.win && !open.win.isDestroyed()) {
+  if (alive(open)) {
     open.req = req
-    if (open.win.isMinimized()) open.win.restore()
-    open.win.focus()
+    report(req.accountId)
     return { ok: true }
   }
+  const win = host()
+  if (!win) return { ok: false, error: 'Aphos penceresi yok' }
   const partition = partitionOf(req.accountId)
   wireSession(req.accountId, partition)
   const webPreferences = { partition, sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false }
-  const win = new BrowserWindow({ width: 1280, height: 860, show: !hidden, autoHideMenuBar: true, title: `${req.clientName} · portal`, webPreferences })
-  const ctx: Ctx = { req, win }
+  const view = new WebContentsView({ webPreferences })
+  view.setBackgroundColor('#ffffff')
+  view.setVisible(false)
+  view.setBounds(lastBounds)
+  win.contentView.addChildView(view)
+  const ctx: Ctx = { req, view }
   accounts.set(req.accountId, ctx)
-  // Başlıkta hangi mükellefin portalı olduğu hep görünsün
-  win.on('page-title-updated', (e, title) => {
-    e.preventDefault()
-    win.setTitle(`${ctx.req.clientName} · ${title}`)
-  })
+  const wc = view.webContents
   // Portalın açtığı yeni sekmeler (PDF görüntüleme vb.) aynı oturumla ayrı pencerede
-  win.webContents.setWindowOpenHandler(({ url: u }) =>
-    /^https?:/i.test(u) ? { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, webPreferences } } : { action: 'deny' },
+  wc.setWindowOpenHandler(({ url: u }) =>
+    /^https?:/i.test(u)
+      ? { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, show: !hidden, title: `${ctx.req.clientName} · portal`, webPreferences } }
+      : { action: 'deny' },
   )
-  win.webContents.on('did-finish-load', () => void fill(req.accountId))
-  win.webContents.on('did-navigate-in-page', () => void fill(req.accountId))
-  win.on('closed', () => {
-    ctx.win = undefined
+  wc.on('did-create-window', (w) => {
+    popups.add(w)
+    w.on('closed', () => popups.delete(w))
   })
-  void win.loadURL(url)
+  wc.on('did-finish-load', () => void fill(req.accountId))
+  wc.on('did-navigate-in-page', () => void fill(req.accountId))
+  for (const ev of ['did-start-loading', 'did-stop-loading', 'did-navigate', 'did-navigate-in-page', 'page-title-updated', 'did-fail-load'] as const)
+    wc.on(ev as 'did-start-loading', () => report(req.accountId))
+  wc.on('before-input-event', (e, input) => onKey(e, input, req.accountId))
+  void wc.loadURL(url)
   return { ok: true }
+}
+
+/** Görünümü arayüzdeki yerine koyar ve gösterir; diğer portal görünümleri gizlenir. */
+export function showPortal(accountId: string, b: PortalBounds, focus = false): boolean {
+  const ctx = accounts.get(accountId)
+  const win = host()
+  if (!alive(ctx) || !win) return false
+  for (const [id, other] of accounts) if (id !== accountId && alive(other)) other.view.setVisible(false)
+  // Arayüz yakınlaştırılmışsa CSS pikseli pencere pikselinden farklıdır
+  const z = win.webContents.getZoomFactor()
+  lastBounds = { x: Math.round(b.x * z), y: Math.round(b.y * z), width: Math.max(0, Math.round(b.width * z)), height: Math.max(0, Math.round(b.height * z)) }
+  if (!win.contentView.children.includes(ctx.view)) win.contentView.addChildView(ctx.view)
+  ctx.view.setBounds(lastBounds)
+  ctx.view.setVisible(true)
+  if (focus) ctx.view.webContents.focus()
+  report(accountId)
+  return true
+}
+
+export function hidePortal(accountId?: string) {
+  for (const [id, ctx] of accounts) if ((!accountId || id === accountId) && alive(ctx)) ctx.view.setVisible(false)
+  // Klavye portalda kalmasın
+  const win = host()
+  if (win && !win.isDestroyed()) win.webContents.focus()
+}
+
+export function portalNav(accountId: string, action: PortalNavAction) {
+  const ctx = accounts.get(accountId)
+  if (!alive(ctx)) return
+  const wc = ctx.view.webContents
+  if (action === 'back' && wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack()
+  else if (action === 'forward' && wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward()
+  else if (action === 'reload') wc.reload()
+  else if (action === 'stop') wc.stop()
+  else if (action === 'home') {
+    const url = portalUrl(ctx.req.url)
+    if (url) void wc.loadURL(url)
+  }
+}
+
+/** Portaldayken: Alt+←/→ geri / ileri, F5 yenile; sekme kısayolları (Ctrl+Tab, Ctrl+W, Ctrl+T, Ctrl+K) Aphos'a gider. */
+function onKey(e: Event, input: Input, accountId: string) {
+  if (input.type !== 'keyDown') return
+  const k = input.key.toLowerCase()
+  const ctrl = input.control || input.meta
+  let nav: PortalNavAction | undefined
+  if (input.alt && k === 'arrowleft') nav = 'back'
+  else if (input.alt && k === 'arrowright') nav = 'forward'
+  else if (k === 'f5' || (ctrl && k === 'r')) nav = 'reload'
+  if (nav) {
+    e.preventDefault()
+    portalNav(accountId, nav)
+    return
+  }
+  if (!ctrl) return
+  const shortcut: AppShortcut | undefined =
+    k === 'tab'
+      ? input.shift
+        ? 'prevTab'
+        : 'nextTab'
+      : k === 'pageup'
+        ? 'prevTab'
+        : k === 'pagedown'
+          ? 'nextTab'
+          : k === 'w'
+            ? 'closeTab'
+            : k === 't'
+              ? 'newTab'
+              : k === 'k'
+                ? 'palette'
+                : undefined
+  if (!shortcut) return
+  e.preventDefault()
+  host()?.webContents.focus()
+  send(IPC.shortcut, shortcut)
 }
 
 function wireSession(accountId: string, partition: string) {
@@ -79,9 +192,24 @@ function wireSession(accountId: string, partition: string) {
     mkdirSync(dir, { recursive: true })
     const path = join(dir, uniqueFileName(dir, item.getFilename()))
     item.setSavePath(path)
-    item.once('done', (_ev, state) => {
-      if (state === 'completed') onFile(path, req.clientId, IMPORTABLE.has(extname(path).toLowerCase()))
+    const base = {
+      id: `d${Date.now()}-${++seq}`,
+      accountId,
+      clientId: req.clientId,
+      fileName: basename(path),
+      path,
+      importable: IMPORTABLE.has(extname(path).toLowerCase()),
+    }
+    const post = (state: PortalDownload['state']) =>
+      send(IPC.portalDownload, { ...base, state, received: item.getReceivedBytes(), total: item.getTotalBytes() } satisfies PortalDownload)
+    post('progress')
+    let last = 0
+    item.on('updated', () => {
+      if (Date.now() - last < 300) return
+      last = Date.now()
+      post('progress')
     })
+    item.once('done', (_ev, state) => post(state === 'completed' ? 'completed' : state === 'cancelled' ? 'cancelled' : 'failed'))
   })
 }
 
@@ -113,12 +241,12 @@ const FILL_SCRIPT = `(async (user, pass) => {
 
 async function fill(accountId: string) {
   const ctx = accounts.get(accountId)
-  const win = ctx?.win
-  if (!ctx || !win || win.isDestroyed()) return
+  if (!alive(ctx)) return
+  const wc = ctx.view.webContents
   // Şifre yalnız hesabın kendi alan adında doldurulur (başka bir siteye yönlendirilse asla)
   let here = ''
   try {
-    here = new URL(win.webContents.getURL()).hostname
+    here = new URL(wc.getURL()).hostname
   } catch {
     return
   }
@@ -126,21 +254,32 @@ async function fill(accountId: string) {
   const password = getPortalPassword(accountId)
   if (!ctx.req.username && !password) return
   const script = `${FILL_SCRIPT}(${JSON.stringify(ctx.req.username ?? '')}, ${JSON.stringify(password ?? '')})`
-  await win.webContents.executeJavaScript(script, true).catch(() => undefined)
+  await wc.executeJavaScript(script, true).catch(() => undefined)
 }
 
-export function portalWindowFor(accountId: string): BrowserWindow | undefined {
-  const w = accounts.get(accountId)?.win
-  return w && !w.isDestroyed() ? w : undefined
+/** Otomatik test: portal görünümünün sayfası. */
+export function portalContentsFor(accountId: string): WebContents | undefined {
+  const ctx = accounts.get(accountId)
+  return alive(ctx) ? ctx.view.webContents : undefined
 }
 
-/** Hesap silinince: pencereyi kapatır, oturum verilerini (çerezler vb.) siler. */
+function destroy(ctx: Ctx) {
+  const win = host()
+  if (win && !win.isDestroyed() && win.contentView.children.includes(ctx.view)) win.contentView.removeChildView(ctx.view)
+  if (!ctx.view.webContents.isDestroyed()) ctx.view.webContents.close()
+}
+
+/** Hesap silinince: görünümü kapatır, oturum verilerini (çerezler vb.) siler. */
 export async function forgetPortal(accountId: string) {
-  portalWindowFor(accountId)?.close()
+  const ctx = accounts.get(accountId)
+  if (ctx) destroy(ctx)
   accounts.delete(accountId)
   await session.fromPartition(partitionOf(accountId)).clearStorageData()
 }
 
+/** Ana pencere kapanınca: portal görünümleri ve açtıkları pencereler kapanır (uygulama arkada açık kalmasın). */
 export function closeAllPortals() {
-  for (const { win } of accounts.values()) if (win && !win.isDestroyed()) win.close()
+  for (const ctx of accounts.values()) if (!ctx.view.webContents.isDestroyed()) ctx.view.webContents.close()
+  accounts.clear()
+  for (const w of popups) if (!w.isDestroyed()) w.close()
 }

@@ -7,7 +7,8 @@ import { ArchivePanel } from '../components/ArchivePanel'
 import { Button, PageHeader, Segmented } from '../components/ui'
 import { IconFolder, IconRefresh, IconTrash, IconUpload } from '../icons'
 import { useStore } from '../store'
-import { setThemePref, useTheme, type ThemePref } from '../theme'
+import { setTheme, useTheme } from '../theme'
+import { THEMES, type ThemeId } from '../themes'
 import { updateText, useUpdateStatus } from '../update'
 
 /** 12,3 MB */
@@ -105,18 +106,12 @@ export function SettingsPage() {
       <div className="panel">
         <h3 className="panel-title">Görünüm</h3>
         <div className="theme-row">
-          <Segmented<ThemePref>
-            value={theme.pref}
-            onChange={setThemePref}
-            options={[
-              { value: 'light', label: 'Açık' },
-              { value: 'dark', label: 'Koyu' },
-              { value: 'system', label: 'Sistem' },
-            ]}
+          <Segmented<ThemeId>
+            value={theme}
+            onChange={setTheme}
+            options={Object.values(THEMES).map((t) => ({ value: t.id, label: t.name }))}
           />
-          <span className="muted">
-            {theme.pref === 'system' ? `Windows ayarını izler (şu an ${theme.resolved === 'dark' ? 'koyu' : 'açık'}).` : 'Kenar çubuğundaki ay / güneş düğmesiyle de değiştirilebilir.'}
-          </span>
+          <span className="muted">{THEMES[theme].note}. Komut paletinden (Ctrl+K) de değiştirilebilir.</span>
         </div>
       </div>
 

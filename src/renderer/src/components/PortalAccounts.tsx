@@ -6,18 +6,13 @@ import { newId } from '../../../core/db'
 import { PORTAL_KINDS, portalName, portalUrl } from '../../../core/portals'
 import type { Client, PortalAccount, PortalKind } from '../../../core/types'
 import { api } from '../api'
-import { IconExternal, IconPlus, IconX } from '../icons'
-import { useStore } from '../store'
+import { IconGlobe, IconPlus, IconX } from '../icons'
+import { useNav } from '../nav'
 import { Button } from './ui'
 
-export async function openPortal(client: Client, acc: PortalAccount, toast: (text: string, kind?: 'error') => void) {
-  const r = await api.portalOpen({ accountId: acc.id, clientId: client.id, clientName: client.name, kind: acc.kind, url: acc.url, username: acc.username })
-  if (!r.ok) toast(r.error ?? 'Portal açılamadı', 'error')
-}
-
-/** Mükellefin portal hesapları için "Portalı aç" düğmeleri (birden çok hesap varsa portal adıyla). */
+/** Mükellefin portal hesapları için "Portalı aç" düğmeleri (birden çok hesap varsa portal adıyla): mükellef sekmesinde açar. */
 export function PortalButtons({ client, size = 'sm' }: { client: Client; size?: 'sm' | 'md' }) {
-  const { toast } = useStore()
+  const nav = useNav()
   const accounts = client.portals ?? []
   return (
     <>
@@ -25,9 +20,9 @@ export function PortalButtons({ client, size = 'sm' }: { client: Client; size?: 
         <Button
           key={a.id}
           size={size}
-          icon={<IconExternal size={14} />}
-          onClick={() => void openPortal(client, a, toast)}
-          title={`${portalName(a)}: Aphos içinde açılır; indirdiğiniz XML / ZIP / PDF bu mükellefe aktarılır`}
+          icon={<IconGlobe size={14} />}
+          onClick={() => nav.openClient(client.id, { section: `portal:${a.id}` })}
+          title={`${portalName(a)}: mükellefin sekmesinde açılır; indirdiğiniz XML / ZIP / PDF bu mükellefe aktarılır`}
         >
           {accounts.length > 1 ? portalName(a) : 'Portalı aç'}
         </Button>

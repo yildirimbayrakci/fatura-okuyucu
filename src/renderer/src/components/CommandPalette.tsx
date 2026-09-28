@@ -116,10 +116,15 @@ export function CommandPalette({ commands, onPickClient, onClose }: { commands: 
 
 const SHORTCUTS: [string, string][] = [
   ['Ctrl + K', 'Komut paleti: mükellefe git, sayfa, işlem'],
+  ['Ctrl + T', 'Mükellef aç (yeni sekme)'],
+  ['Ctrl + W', 'Sekmeyi kapat (orta tık da kapatır)'],
+  ['Ctrl + Tab', 'Sonraki sekme (Ctrl + Shift + Tab: önceki)'],
+  ['Ctrl + 1…9', 'O sıradaki sekmeye geç (9: son sekme)'],
   ['/', 'Belge listesinde aramaya geç'],
   ['↑ / ↓', 'Listede önceki / sonraki belge (ayrıntı açılır)'],
   ['Esc', 'Ayrıntıyı kapat'],
-  ['Alt + ← / →', 'Önceki / sonraki dönem'],
+  ['Delete', 'Seçili (işaretli) belgeleri ya da açık belgeyi listeden sil (onay sorulur)'],
+  ['Alt + ← / →', 'Önceki / sonraki dönem (portalda: geri / ileri)'],
   ['?', 'Bu liste'],
   ['İşleme modunda 1–9', 'Değeri kopyala'],
   ['İşleme modunda Enter', 'İşlendi, sonraki belge'],

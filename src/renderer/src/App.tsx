@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { AppShortcut } from '../../shared/api'
 import { clientFolder } from '../../core/archive'
 import { inPeriod, previousMonth, shiftPeriod } from '../../core/dashboard'
 import { CONVERTERS, listKind } from '../../core/convert'
@@ -8,11 +9,13 @@ import { docKind } from '../../core/docTypes'
 import { buildTemplateExport, templateExportFileName } from '../../core/templateExport'
 import { findRow, suggestClients } from '../../core/report'
 import { api } from './api'
-import { ClientList } from './components/ClientList'
+import { ClientSections } from './components/ClientSections'
 import { CommandPalette, ShortcutSheet, type Command } from './components/CommandPalette'
 import { ImportDialog } from './components/ImportDialog'
 import { PhoneDialog } from './components/PhoneDialog'
+import { PortalPane } from './components/PortalPane'
 import { ProcessMode } from './components/ProcessMode'
+import { TabBar } from './components/TabBar'
 import { Toasts } from './components/ui'
 import { dragOut } from './dragOut'
 import { DEFAULT_FILTERS, type InvoiceFilters } from './filters'
@@ -24,19 +27,21 @@ import {
   IconFolder,
   IconGrid,
   IconInvoices,
+  IconDown,
   IconKeyboard,
-  IconMoon,
+  IconRight,
   IconPhone,
   IconRefresh,
   IconSearch,
   IconSettings,
-  IconSun,
   IconTag,
   IconTool,
   IconUpload,
   IconUsers,
+  IconX,
 } from './icons'
 import { useImporter } from './importer'
+import { ClientSectionsContext, NavContext, type Nav } from './nav'
 import { CategoriesPage } from './pages/CategoriesPage'
 import { ClientsPage } from './pages/ClientsPage'
 import { DashboardPage } from './pages/DashboardPage'
@@ -45,11 +50,27 @@ import { PartiesPage } from './pages/PartiesPage'
 import { ReportsPage } from './pages/ReportsPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { TOOL_DROP_EVENT, ToolsPage } from './pages/ToolsPage'
+import { setPortalState, upsertDownload } from './portalStore'
 import { useStore } from './store'
-import { setThemePref, useTheme } from './theme'
+import {
+  clientTabId,
+  closeGroup,
+  closeTab,
+  cycleTab,
+  loadTabs,
+  moveTab,
+  openTab,
+  pageTabId,
+  saveTabs,
+  tabClient,
+  tabPage,
+  type ClientSection,
+  type PageId,
+  type TabsState,
+} from './tabs'
+import { setTheme, useTheme } from './theme'
+import { THEMES } from './themes'
 import { updateText, useUpdateStatus } from './update'
-
-type Page = 'dashboard' | 'invoices' | 'clients' | 'reports' | 'tools' | 'categories' | 'parties' | 'settings'
 
 const PERIOD_KEY = 'aphos.period'
 
@@ -121,53 +142,185 @@ function dragResizer(toX: number) {
 let selfTestRegistered = false
 let phoneRegistered = false
 let inboxRegistered = false
+let portalRegistered = false
+let shortcutRegistered = false
 let updateChecked = false
 
 function installUpdate() {
   if (confirm('Aphos kapanıp yeni sürüm kurulacak ve yeniden açılacak. Verileriniz korunur. Devam edilsin mi?')) void api.updateInstall()
 }
 
-/** Sol şerit: sayfalar; "Tanımlar" grubu ayrı; Ayarlar en altta. */
-const NAV: { id: Page; label: string; icon: ReactNode; group?: 'defs' }[] = [
-  { id: 'dashboard', label: 'Pano', icon: <IconGrid size={20} /> },
-  { id: 'invoices', label: 'Belgeler', icon: <IconInvoices size={20} /> },
-  { id: 'clients', label: 'Mükellefler', icon: <IconBriefcase size={20} /> },
-  { id: 'reports', label: 'Raporlar', icon: <IconChart size={20} /> },
-  { id: 'tools', label: 'Araçlar', icon: <IconTool size={20} /> },
-  { id: 'categories', label: 'Kategoriler', icon: <IconTag size={20} />, group: 'defs' },
-  { id: 'parties', label: 'Cariler', icon: <IconUsers size={20} />, group: 'defs' },
+/**
+ * Kenar çubuğu: üstte gruplanmamış ana sayfalar, altında adlı gruplar (katlanabilir). Her öğe sayfayı sekmede açar (açıksa ona
+ * geçer). Yeni sayfalar gruplara eklenir; ana küme dört sayfada kalır. Ayarlar en altta.
+ */
+const NAV: { id: PageId; label: string; icon: ReactNode; group?: string }[] = [
+  { id: 'dashboard', label: 'Pano', icon: <IconGrid size={18} /> },
+  { id: 'invoices', label: 'Belgeler', icon: <IconInvoices size={18} /> },
+  { id: 'clients', label: 'Mükellefler', icon: <IconBriefcase size={18} /> },
+  { id: 'reports', label: 'Raporlar', icon: <IconChart size={18} /> },
+  { id: 'categories', label: 'Kategoriler', icon: <IconTag size={18} />, group: 'Tanımlar' },
+  { id: 'parties', label: 'Cariler', icon: <IconUsers size={18} />, group: 'Tanımlar' },
+  { id: 'tools', label: 'Excel dönüştürücü', icon: <IconTool size={18} />, group: 'Araçlar' },
 ]
+const NAV_GROUPS = [...new Set(NAV.flatMap((n) => (n.group ? [n.group] : [])))]
+/** Sekme çubuğundaki sayfa sekmelerinin adı ve simgesi */
+const PAGE_META = Object.fromEntries([
+  ...NAV.map((n) => [n.id, { label: n.label, icon: <span className="ctab-icon">{n.icon}</span> }]),
+  [
+    'settings',
+    {
+      label: 'Ayarlar',
+      icon: (
+        <span className="ctab-icon">
+          <IconSettings size={18} />
+        </span>
+      ),
+    },
+  ],
+]) as Record<PageId, { label: string; icon: ReactNode }>
+const NAV_KEY = 'aphos.navClosed'
+
+function loadNavClosed(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(NAV_KEY) ?? '[]')
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
 
 export function App() {
   const store = useStore()
   const { db, rows, ready, loadError } = store
+  const storeRef = useRef(store)
+  storeRef.current = store
   const { run, state: importState, close: closeImport, batches, focus, showBatch } = useImporter()
-  const [page, setPage] = useState<Page>('dashboard')
-  const [filters, setFilters] = useState<InvoiceFilters>(() => ({ ...DEFAULT_FILTERS, period: initialPeriod() }))
-  const [selectedKey, setSelectedKey] = useState<string | null>(null)
+  const [tabsState, setTabsState] = useState<TabsState>(loadTabs)
+  const [period, setPeriod] = useState(initialPeriod)
   const [dragging, setDragging] = useState(false)
   const [phoneOpen, setPhoneOpen] = useState(false)
   const [processing, setProcessing] = useState<{ queue: string[]; start: number; title: string } | null>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  const [editRequest, setEditRequest] = useState<{ id: string; n: number } | null>(null)
   const theme = useTheme()
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [navClosed, setNavClosed] = useState<string[]>(loadNavClosed)
   const dragDepth = useRef(0)
-  // Araçlar sayfasında bırakılan dosya içe aktarılmaz, dönüştürücüye gider
-  const pageRef = useRef(page)
-  pageRef.current = page
-  // Sürükle-bırak dinleyicisi bir kez kurulur; seçili mükellefi ref'ten okur.
+
+  // Etkin sekme: sayfa ya da mükellef; her sekme kendi süzgecini ve açık belgesini tutar, dönem ortaktır
+  const activeTab = tabsState.tabs.find((t) => t.id === tabsState.active) ?? tabsState.tabs[0]
+  const activeClientId = tabClient(activeTab.id)
+  const page: PageId | 'client' = activeClientId ? 'client' : (tabPage(activeTab.id) ?? 'dashboard')
+  const activeFilters = useMemo(() => ({ ...activeTab.filters, period }), [activeTab.filters, period])
+  const activeRef = useRef(activeTab)
+  activeRef.current = activeTab
+  // Kategoriler / Cariler kural kapsamı en son bakılan mükellefle açılır
+  const lastClient = useRef('all')
+  if (activeClientId) lastClient.current = activeClientId
+  // Sürükle-bırak dinleyicisi bir kez kurulur; mükellef sekmesindeyken yüklenenler o mükellefe atanır.
   const importClient = useRef<string | undefined>(undefined)
-  importClient.current = db.settings.clients.some((c) => c.id === filters.client) ? filters.client : undefined
+  importClient.current = activeClientId && db.settings.clients.some((c) => c.id === activeClientId) ? activeClientId : undefined
+
+  // Sekme açma: sayfa, mükellef, süzgeçli liste (sayfalar useNav ile de çağırır). Yalnız işlevsel güncelleme ve ref kullanır.
+  const nav = useMemo<Nav>(() => {
+    const openClient: Nav['openClient'] = (clientId, opts = {}) =>
+      setTabsState((s) =>
+        openTab(s, clientTabId(clientId), () =>
+          opts.filters
+            ? { section: opts.section ?? 'docs', filters: { ...DEFAULT_FILTERS, ...opts.filters, client: clientId }, selectedKey: null }
+            : opts.section
+              ? { section: opts.section }
+              : {},
+        ),
+      )
+    return {
+      openPage: (p) => setTabsState((s) => openTab(s, pageTabId(p))),
+      openClient,
+      openList: (patch) => {
+        if (patch.period) setPeriod(patch.period)
+        const client = patch.client
+        if (client && storeRef.current.getDb().settings.clients.some((c) => c.id === client)) return openClient(client, { filters: patch })
+        setTabsState((s) =>
+          openTab(s, pageTabId('invoices'), () => ({
+            filters: { ...DEFAULT_FILTERS, ...patch, client: client === 'none' ? 'none' : 'all' },
+            selectedKey: null,
+          })),
+        )
+      },
+    }
+  }, [])
+
+  /** Etkin sekmenin süzgeci: dönem geneldir; mükellef değişirse o mükellefin sekmesine gidilir. */
+  const setActiveFilters = useCallback(
+    (f: InvoiceFilters) => {
+      setPeriod(f.period)
+      const t = activeRef.current
+      const cid = tabClient(t.id)
+      const leaves = cid ? f.client !== cid : tabPage(t.id) === 'invoices' && f.client !== 'all' && f.client !== 'none'
+      if (leaves) return nav.openList(f)
+      setTabsState((s) => ({ ...s, tabs: s.tabs.map((x) => (x.id === t.id ? { ...x, filters: f } : x)) }))
+    },
+    [nav],
+  )
+  const setSelectedKey = useCallback(
+    (k: string | null) =>
+      setTabsState((s) => {
+        const t = s.tabs.find((x) => x.id === s.active)
+        if (!t || t.selectedKey === k) return s
+        return { ...s, tabs: s.tabs.map((x) => (x === t ? { ...x, selectedKey: k } : x)) }
+      }),
+    [],
+  )
+  const setSection = (section: ClientSection) =>
+    setTabsState((s) => ({ ...s, tabs: s.tabs.map((x) => (x.id === s.active ? { ...x, section, selectedKey: null } : x)) }))
+  const editClient = (id: string) => {
+    setEditRequest({ id, n: Date.now() })
+    nav.openPage('clients')
+  }
 
   // Telefondan gelen her fotoğraf arka planda (pencere açmadan) okunur; mükellef telefonda seçilir.
   useEffect(() => {
     if (phoneRegistered) return
     phoneRegistered = true
     api.onPhoneFile((path, clientId) => void run([path], { quiet: true, clientId, origin: 'phone' }))
-    // Portal penceresinden indirilenler: belge ise o mükellefe aktarılır, değilse (Excel vb.) yalnız kaydedilir
-    api.onPortalFile((path, clientId, importable) => {
-      if (importable) void run([path], { quiet: true, clientId, origin: 'portal' })
-      else storeRef.current.toast('Portaldan indirilen dosya kaydedildi (belge değil, içe aktarılmadı)', 'info', { label: 'Klasörü aç', run: () => void api.showInFolder(path) })
+  }, [run])
+
+  // Portal: sayfa durumu (araç çubuğu) ve indirmeler. Biten belge (XML / ZIP / PDF) o mükellefe aktarılır; indirme şeridi her adımı
+  // gösterir, sonuç ayrıca bildirilir. Belge olmayan dosya (Excel vb.) yalnız kaydedilir.
+  useEffect(() => {
+    if (portalRegistered) return
+    portalRegistered = true
+    api.onPortalState(setPortalState)
+    api.onPortalDownload((d) => {
+      if (d.state === 'progress') return upsertDownload(d.id, { ...d, status: 'downloading' })
+      if (d.state !== 'completed') return upsertDownload(d.id, { ...d, status: d.state })
+      if (!d.importable) {
+        upsertDownload(d.id, { ...d, status: 'saved' })
+        storeRef.current.toast(`Portaldan indirilen ${d.fileName} kaydedildi (belge değil, içe aktarılmadı)`, 'info', {
+          label: 'Klasörü aç',
+          run: () => void api.showInFolder(d.path),
+        })
+        return
+      }
+      upsertDownload(d.id, { ...d, status: 'reading' })
+      void run([d.path], {
+        quiet: true,
+        clientId: d.clientId,
+        origin: 'portal',
+        onDone: (s, newKeys) => {
+          const docs = s.outcomes.reduce((n, o) => n + o.invoices, 0)
+          const o = s.outcomes.find((x) => x.error || !x.invoices)
+          upsertDownload(d.id, {
+            status: !docs ? 'problem' : newKeys.length ? 'imported' : 'existing',
+            docs,
+            added: newKeys.length,
+            message: o ? (o.error ?? o.problems[0] ?? 'Belge bulunamadı') : undefined,
+            batchId: s.batchId,
+          })
+        },
+      })
     })
   }, [run])
 
@@ -216,33 +369,41 @@ export function App() {
   }, [upd.state])
 
   // Dönem uygulama genelindedir ve hatırlanır
-  useEffect(() => savePeriod(filters.period), [filters.period])
+  useEffect(() => savePeriod(period), [period])
 
-  /** Mükellef seçimi (kenar çubuğu, komut paleti): dönem değişmez; Raporlar'daysa orada kalınır. */
-  const pickClient = (client: string) => {
-    setFilters((f) => ({ ...f, client, status: f.client === client ? f.status : 'all', batch: null }))
-    setSelectedKey(null)
-    if (page !== 'reports') setPage('invoices')
-  }
+  // Sekmeler hatırlanır (açık sekmeler ve etkin olan); silinen mükellefin sekmesi kapanır
+  const tabsKey = `${tabsState.tabs.map((t) => t.id).join('|')}#${tabsState.active}`
+  useEffect(() => saveTabs(tabsState), [tabsKey])
+  useEffect(() => {
+    if (!ready) return
+    const ids = new Set(db.settings.clients.map((c) => c.id))
+    setTabsState((s) => s.tabs.filter((t) => tabClient(t.id) && !ids.has(tabClient(t.id)!)).reduce((acc, t) => closeTab(acc, t.id), s))
+  }, [ready, db.settings.clients])
+  // "Portal ekle" isteği Mükellefler sekmesi açılınca bir kez karşılanır
+  useEffect(() => {
+    if (page !== 'clients') setEditRequest(null)
+  }, [page])
+  useEffect(() => {
+    try {
+      localStorage.setItem(NAV_KEY, JSON.stringify(navClosed))
+    } catch {
+      // depolama yok
+    }
+  }, [navClosed])
 
-  /** Belgeler listesini bu süzgeçle açar (pano, raporlar, kategoriler); dönem verilmezse seçili dönem kalır. */
-  const openList = (patch: Partial<InvoiceFilters>) => {
-    setFilters((f) => ({ ...DEFAULT_FILTERS, period: f.period, ...patch }))
-    setSelectedKey(null)
-    setPage('invoices')
-  }
+  /** Tüm mükellefler / atanmamış: Belgeler sekmesinde */
+  const pickView = (client: 'all' | 'none') => nav.openList({ client })
 
   /** Panodaki "Sıradaki": mükellefin bu dönemde işlenmemiş belgeleri işleme modunda. */
   const processClient = (clientId: string) => {
     const client = db.settings.clients.find((c) => c.id === clientId)
     const queue = rows
-      .filter((r) => r.clientId === clientId && inPeriod(r.period, filters.period) && r.status !== 'done' && r.status !== 'excluded')
+      .filter((r) => r.clientId === clientId && inPeriod(r.period, period) && r.status !== 'done' && r.status !== 'excluded')
       .sort((a, b) => b.inv.date.localeCompare(a.inv.date))
       .map((r) => r.key)
     if (!queue.length) return store.toast('İşlenecek belge yok', 'info')
-    setFilters((f) => ({ ...DEFAULT_FILTERS, period: f.period, client: clientId }))
-    setPage('invoices')
-    setProcessing({ queue, start: 0, title: `${client?.name ?? ''} · ${filters.period === 'all' ? 'Tüm dönemler' : periodLabel(filters.period)}` })
+    nav.openClient(clientId, { filters: {} })
+    setProcessing({ queue, start: 0, title: `${client?.name ?? ''} · ${period === 'all' ? 'Tüm dönemler' : periodLabel(period)}` })
   }
 
   const togglePin = (id: string) =>
@@ -265,44 +426,81 @@ export function App() {
   }
 
   const commands: Command[] = [
-    { id: 'dashboard', label: 'Dönem panosu', keywords: 'pano özet ilerleme', icon: <IconGrid size={16} />, run: () => setPage('dashboard') },
-    { id: 'invoices', label: 'Belgeler', keywords: 'fatura fiş liste', icon: <IconInvoices size={16} />, run: () => setPage('invoices') },
-    { id: 'reports', label: 'Raporlar', keywords: 'dönem raporu kdv ba bs numara', icon: <IconChart size={16} />, run: () => setPage('reports') },
-    { id: 'clients', label: 'Mükellefler', keywords: 'mükellef ekle excel', icon: <IconBriefcase size={16} />, run: () => setPage('clients') },
+    { id: 'dashboard', label: 'Dönem panosu', keywords: 'pano özet ilerleme', icon: <IconGrid size={16} />, run: () => nav.openPage('dashboard') },
+    { id: 'invoices', label: 'Belgeler', keywords: 'fatura fiş liste', icon: <IconInvoices size={16} />, run: () => nav.openPage('invoices') },
+    { id: 'reports', label: 'Raporlar', keywords: 'dönem raporu kdv ba bs numara', icon: <IconChart size={16} />, run: () => nav.openPage('reports') },
+    { id: 'clients', label: 'Mükellefler', keywords: 'mükellef ekle excel', icon: <IconBriefcase size={16} />, run: () => nav.openPage('clients') },
     {
       id: 'tools',
       label: 'Excel dönüştürücü',
       keywords: 'araçlar şablon mal alış gider gelen fatura listesi dbs',
       icon: <IconTool size={16} />,
-      run: () => setPage('tools'),
+      run: () => nav.openPage('tools'),
     },
-    { id: 'categories', label: 'Kategoriler', keywords: 'anahtar kelime', icon: <IconTag size={16} />, run: () => setPage('categories') },
-    { id: 'parties', label: 'Cariler', keywords: 'unvan karşı taraf', icon: <IconUsers size={16} />, run: () => setPage('parties') },
-    { id: 'settings', label: 'Ayarlar', keywords: 'yedek güncelleme tema fiş okuma', icon: <IconSettings size={16} />, run: () => setPage('settings') },
+    { id: 'categories', label: 'Kategoriler', keywords: 'anahtar kelime', icon: <IconTag size={16} />, run: () => nav.openPage('categories') },
+    { id: 'parties', label: 'Cariler', keywords: 'unvan karşı taraf', icon: <IconUsers size={16} />, run: () => nav.openPage('parties') },
+    { id: 'settings', label: 'Ayarlar', keywords: 'yedek güncelleme tema fiş okuma', icon: <IconSettings size={16} />, run: () => nav.openPage('settings') },
     { id: 'files', label: 'Dosya ekle', keywords: 'yükle pdf xml zip fotoğraf', icon: <IconFilePlus size={16} />, run: () => void pickAndImport(api.pickFiles) },
     { id: 'folder', label: 'Klasör ekle', keywords: 'yükle', icon: <IconFolder size={16} />, run: () => void pickAndImport(api.pickFolder) },
     { id: 'phone', label: 'Telefondan gönder', keywords: 'fiş fotoğraf karekod', icon: <IconPhone size={16} />, run: () => setPhoneOpen(true) },
-    { id: 'prev', label: 'Önceki dönem', hint: 'Alt+←', run: () => setFilters((f) => ({ ...f, period: shiftPeriod(f.period, -1) })) },
-    { id: 'next', label: 'Sonraki dönem', hint: 'Alt+→', run: () => setFilters((f) => ({ ...f, period: shiftPeriod(f.period, 1) })) },
-    { id: 'this', label: 'Geçen ay', keywords: 'dönem', run: () => setFilters((f) => ({ ...f, period: previousMonth() })) },
-    { id: 'all', label: 'Tüm dönemler', keywords: 'dönem', run: () => setFilters((f) => ({ ...f, period: 'all' })) },
-    {
-      id: 'theme',
-      label: theme.resolved === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç',
-      keywords: 'tema karanlık',
-      icon: theme.resolved === 'dark' ? <IconSun size={16} /> : <IconMoon size={16} />,
-      run: () => setThemePref(theme.resolved === 'dark' ? 'light' : 'dark'),
-    },
+    { id: 'prev', label: 'Önceki dönem', hint: 'Alt+←', run: () => setPeriod((p) => shiftPeriod(p, -1)) },
+    { id: 'next', label: 'Sonraki dönem', hint: 'Alt+→', run: () => setPeriod((p) => shiftPeriod(p, 1)) },
+    { id: 'this', label: 'Geçen ay', keywords: 'dönem', run: () => setPeriod(previousMonth()) },
+    { id: 'all', label: 'Tüm dönemler', keywords: 'dönem', run: () => setPeriod('all') },
+    ...Object.values(THEMES)
+      .filter((t) => t.id !== theme)
+      .map((t) => ({ id: `theme-${t.id}`, label: `Tema: ${t.name}`, keywords: `tema renk ${t.note}`, run: () => setTheme(t.id) })),
+    { id: 'client-tab', label: 'Mükellef aç (yeni sekme)', hint: 'Ctrl+T', icon: <IconBriefcase size={16} />, run: () => setPickerOpen(true) },
+    { id: 'close-tab', label: 'Sekmeyi kapat', hint: 'Ctrl+W', icon: <IconX size={16} />, run: () => setTabsState((s) => closeTab(s, s.active)) },
+    { id: 'close-others', label: 'Diğer sekmeleri kapat', keywords: 'sekme', run: () => setTabsState((s) => closeGroup(s, 'others', s.active)) },
+    { id: 'close-clients', label: 'Mükellef sekmelerini kapat', keywords: 'sekme', run: () => setTabsState((s) => closeGroup(s, 'clients', s.active)) },
+    { id: 'close-all', label: 'Tüm sekmeleri kapat', keywords: 'sekme', run: () => setTabsState((s) => closeGroup(s, 'all', s.active)) },
     { id: 'keys', label: 'Klavye kısayolları', hint: '?', icon: <IconKeyboard size={16} />, run: () => setShortcutsOpen(true) },
   ]
 
-  // Genel kısayollar: Ctrl+K komut paleti, ? kısayol listesi, Alt+←/→ dönem
+  // Sekme kısayolları: Ctrl+T mükellef aç, Ctrl+W kapat, Ctrl+Tab / Ctrl+Shift+Tab sıradaki / önceki, Ctrl+1…9 sekmeye git.
+  // Ctrl+W ve portal görünümündeyken basılanlar ana süreçten gelir (onShortcut).
+  const shortcut = (s: AppShortcut) => {
+    if (processing) return
+    if (s === 'palette') return setPaletteOpen(true)
+    if (s === 'newTab') return setPickerOpen(true)
+    if (document.querySelector('.modal-backdrop')) return
+    if (s === 'closeTab') setTabsState((st) => closeTab(st, st.active))
+    else setTabsState((st) => cycleTab(st, s === 'nextTab' ? 1 : -1))
+  }
+  const shortcutRef = useRef(shortcut)
+  shortcutRef.current = shortcut
+  useEffect(() => {
+    if (shortcutRegistered) return
+    shortcutRegistered = true
+    api.onShortcut((s) => shortcutRef.current(s))
+  }, [])
+
+  // Genel kısayollar: Ctrl+K komut paleti, sekmeler, ? kısayol listesi, Alt+←/→ dönem
   useEffect(() => {
     if (processing) return
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      const ctrl = e.ctrlKey || e.metaKey
+      const k = e.key.toLowerCase()
+      if (ctrl && k === 'k') {
         e.preventDefault()
         setPaletteOpen(true)
+        return
+      }
+      if (ctrl && k === 't' && !document.querySelector('.modal-backdrop')) {
+        e.preventDefault()
+        setPickerOpen(true)
+        return
+      }
+      if (ctrl && (k === 'tab' || k === 'pageup' || k === 'pagedown')) {
+        e.preventDefault()
+        shortcutRef.current(k === 'pageup' || (k === 'tab' && e.shiftKey) ? 'prevTab' : 'nextTab')
+        return
+      }
+      if (ctrl && !e.altKey && /^[1-9]$/.test(e.key) && !document.querySelector('.modal-backdrop')) {
+        e.preventDefault()
+        const n = Number(e.key)
+        setTabsState((s) => ({ ...s, active: (n === 9 ? s.tabs[s.tabs.length - 1] : (s.tabs[n - 1] ?? s.tabs[s.tabs.length - 1])).id }))
         return
       }
       const typing = (e.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable="true"]')
@@ -312,23 +510,21 @@ export function App() {
         setShortcutsOpen(true)
       } else if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
         e.preventDefault()
-        setFilters((f) => ({ ...f, period: shiftPeriod(f.period, e.key === 'ArrowLeft' ? -1 : 1) }))
+        setPeriod((p) => shiftPeriod(p, e.key === 'ArrowLeft' ? -1 : 1))
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [processing])
 
-  // "Son yükleme": içe aktarma bitince (ya da bildirimdeki "Göster" ile) liste o yüklemenin belgelerine geçer (dönem korunur)
+  // "Son yükleme": içe aktarma bitince (ya da bildirimdeki "Göster" ile) Belgeler sekmesi o yüklemenin belgelerini gösterir (dönem korunur)
   useEffect(() => {
     if (!focus) return
-    setFilters((f) => ({ ...DEFAULT_FILTERS, period: f.period, batch: focus.id }))
-    setSelectedKey(null)
-    setPage('invoices')
+    setTabsState((s) => openTab(s, pageTabId('invoices'), () => ({ filters: { ...DEFAULT_FILTERS, batch: focus.id }, selectedKey: null })))
   }, [focus])
   const latestBatch = batches[0]
 
-  // Dosya/klasör sürükle-bırak (her sayfada).
+  // Dosya/klasör sürükle-bırak (her sekmede). Excel dönüştürücü sekmesinde bırakılan dosya dönüştürücüye gider.
   useEffect(() => {
     const onDragEnter = (e: DragEvent) => {
       if (!e.dataTransfer?.types.includes('Files') || dragOut.active) return
@@ -347,14 +543,11 @@ export function App() {
       // Listeden dışarı sürüklenen dosyalar pencereye geri bırakıldı: içe aktarma yok
       if (dragOut.active) return dragOut.end()
       const paths = [...(e.dataTransfer?.files ?? [])].map((f) => api.getPathForFile(f)).filter(Boolean)
-      if (paths.length && pageRef.current === 'tools') {
+      if (paths.length && activeRef.current.id === pageTabId('tools')) {
         window.dispatchEvent(new CustomEvent(TOOL_DROP_EVENT, { detail: paths }))
         return
       }
-      if (paths.length) {
-        setPage('invoices')
-        void run(paths, { clientId: importClient.current })
-      }
+      if (paths.length) void run(paths, { clientId: importClient.current })
     }
     const onMouseDown = () => dragOut.end()
     window.addEventListener('mousedown', onMouseDown)
@@ -372,8 +565,6 @@ export function App() {
   }, [run])
 
   // Otomatik test modu: örnek klasörü içe aktarır, ekran görüntüleri alır, Excel yazar.
-  const storeRef = useRef(store)
-  storeRef.current = store
   useEffect(() => {
     if (selfTestRegistered) return
     selfTestRegistered = true
@@ -436,7 +627,7 @@ export function App() {
         }
         const fis = storeRef.current.rows.find((r) => r.inv.source.kind === 'photo' && r.inv.receipt?.rows?.length)
         if (fis) {
-          setFilters({ ...DEFAULT_FILTERS, docType: 'fis' })
+          nav.openList({ ...DEFAULT_FILTERS, docType: 'fis' })
           setSelectedKey(fis.key)
           await sleep(2000)
           await api.selfTestShot('04b-fis-detay')
@@ -449,13 +640,13 @@ export function App() {
             summary.reread = { variants: variants?.length, lines: variants?.map((v) => v.lines.length), ms: Math.round(performance.now() - t) }
           }
           setSelectedKey(null)
-          setFilters(DEFAULT_FILTERS)
+          nav.openList(DEFAULT_FILTERS)
         }
         // e-SMM: stopajlı + KDV tevkifatlı bir makbuzun ayrıntısı
         const smmRows = storeRef.current.rows.filter((r) => docKind(r.inv) === 'smm')
         const smm = smmRows.find((r) => r.inv.incomeTaxWithholding && r.inv.withholding) ?? smmRows[0]
         if (smm) {
-          setFilters({ ...DEFAULT_FILTERS, docType: 'smm' })
+          nav.openList({ ...DEFAULT_FILTERS, docType: 'smm' })
           setSelectedKey(smm.key)
           await sleep(1500)
           await api.selfTestShot('04d-esmm-detay')
@@ -466,12 +657,12 @@ export function App() {
             warns: smmRows.filter((r) => r.inv.issues.some((i) => i.level === 'warn')).length,
           }
           setSelectedKey(null)
-          setFilters(DEFAULT_FILTERS)
+          nav.openList(DEFAULT_FILTERS)
         }
         // Araç satış sözleşmesi: fotoğraftan okunan alanlar (damga belge no dahil) ve düzenleme formu
         const vehicleRows = storeRef.current.rows.filter((r) => docKind(r.inv) === 'arac')
         if (vehicleRows.length) {
-          setFilters({ ...DEFAULT_FILTERS, docType: 'arac' })
+          nav.openList({ ...DEFAULT_FILTERS, docType: 'arac' })
           setSelectedKey(vehicleRows[0].key)
           await sleep(2000)
           await api.selfTestShot('04e-arac-sozlesmesi')
@@ -492,7 +683,7 @@ export function App() {
             })),
           }
           setSelectedKey(null)
-          setFilters(DEFAULT_FILTERS)
+          nav.openList(DEFAULT_FILTERS)
         }
         if (first) {
           setSelectedKey(first.key)
@@ -512,8 +703,7 @@ export function App() {
         const busiest = [...byMonth.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
         if (busiest) {
           const [cid, period] = busiest.split('|')
-          setFilters({ ...DEFAULT_FILTERS, client: cid, period })
-          setPage('invoices')
+          nav.openList({ ...DEFAULT_FILTERS, client: cid, period })
           await sleep(800)
           await api.selfTestShot('03b-mukellef-donem')
           summary.at03b = { title: document.querySelector('.context-title')?.textContent, drawer: !!document.querySelector('.drawer') }
@@ -532,42 +722,44 @@ export function App() {
           setProcessing(null)
           await sleep(300)
           // Dönem panosu (aynı dönem, tüm mükellefler)
-          setPage('dashboard')
+          nav.openPage('dashboard')
           await sleep(600)
           await api.selfTestShot('03e-pano')
           summary.dashboard = {
             rows: document.querySelectorAll('.dash-table tbody tr').length,
             tiles: [...document.querySelectorAll('.dash-tile strong')].map((e) => e.textContent),
-            sidebarRows: document.querySelectorAll('.client-row').length,
+            tabs: [...document.querySelectorAll('.ctab')].map((e) => e.textContent),
           }
-          // Raporlar (bağlam çubuğundaki mükellef + dönem)
-          setPage('reports')
+          // Dönem raporu (mükellef sekmesinin Rapor bölümü)
+          nav.openClient(cid, { section: 'report' })
           await sleep(800)
           await api.selfTestShot('09-raporlar')
           summary.report = document.querySelectorAll('.report-card').length
-          // Koyu tema
-          setThemePref('dark')
-          setPage('invoices')
+          // İkinci tema (Kobalt)
+          setTheme('kobalt')
+          nav.openClient(cid, { section: 'docs' })
           await sleep(600)
-          await api.selfTestShot('10-koyu-liste')
+          await api.selfTestShot('10-kobalt-liste')
           const fisRow = storeRef.current.rows.find((r) => r.clientId === cid && r.period === period && r.inv.source.kind === 'photo')
           setSelectedKey((fisRow ?? storeRef.current.rows.find((r) => r.clientId === cid && r.period === period))?.key ?? null)
           await sleep(1800)
-          await api.selfTestShot('10b-koyu-detay')
+          await api.selfTestShot('10b-kobalt-detay')
           setSelectedKey(null)
           setProcessing({ queue, start: 2, title: 'Otomatik test' })
           await sleep(2000)
-          await api.selfTestShot('10c-koyu-isleme')
+          await api.selfTestShot('10c-kobalt-isleme')
           setProcessing(null)
-          setPage('reports')
+          nav.openClient(cid, { section: 'report' })
           await sleep(800)
-          await api.selfTestShot('10d-koyu-raporlar')
-          summary.darkBg = getComputedStyle(document.body).backgroundColor
-          setThemePref('light')
-          setPage('invoices')
-          setFilters(DEFAULT_FILTERS)
+          await api.selfTestShot('10d-kobalt-raporlar')
+          summary.kobalt = {
+            bg: getComputedStyle(document.body).backgroundColor,
+            chrome: getComputedStyle(document.querySelector('.sidebar')!).backgroundColor,
+          }
+          setTheme('antrasit')
+          nav.openList(DEFAULT_FILTERS)
         }
-        setPage('clients')
+        nav.openPage('clients')
         await sleep(500)
         await api.selfTestShot('05a-mukellefler')
         // Excel'den mükellef yükleme: ana süreç örnek bir liste yazıp okur; önizleme + uygula
@@ -599,21 +791,32 @@ export function App() {
           first: added.slice(0, 3).map((c) => ({ name: c.name, taxIds: c.taxIds })),
           pageRows: document.querySelectorAll('.page .table-wrap tbody tr').length,
           pager: document.querySelector('.page .pager')?.textContent,
-          sidebarRows: document.querySelectorAll('.client-row').length,
-          sidebarMore: document.querySelector('.client-more, .client-group-toggle')?.textContent,
         }
         await api.selfTestShot('05c-mukellefler-cok')
-        // Arama: sayfada ve kenar çubuğunda
+        // Arama: Mükellefler sayfasında
         typeInto('.page .search input', 'mükellef 0042')
-        typeInto('.client-search input', '0042')
         await sleep(400)
-        summary.clientSearch = {
-          pageRows: [...document.querySelectorAll('.page .table-wrap tbody tr')].map((r) => r.querySelector('.strong')?.textContent),
-          sidebar: [...document.querySelectorAll('.client-row .client-name')].map((b) => b.textContent),
-        }
+        const pageFound = [...document.querySelectorAll('.page .table-wrap tbody tr')].map((r) => r.querySelector('.strong')?.textContent)
         await api.selfTestShot('05d-mukellef-arama')
         typeInto('.page .search input', '')
-        typeInto('.client-search input', '')
+        // Sekme çubuğundaki mükellef seçici ("+", Ctrl+T): binlerce mükellefte kısa liste + arama
+        setPickerOpen(true)
+        await sleep(500)
+        const picker = {
+          rows: document.querySelectorAll('.ctab-panel .client-row').length,
+          more: document.querySelector('.ctab-panel .client-more, .ctab-panel .client-group-toggle')?.textContent,
+        }
+        typeInto('.ctab-panel .client-search input', '0042')
+        await sleep(400)
+        summary.clientSearch = {
+          pageRows: pageFound,
+          picker,
+          pickerFound: [...document.querySelectorAll('.ctab-panel .client-row .client-name')].map((b) => b.textContent),
+        }
+        await api.selfTestShot('05d2-mukellef-secici')
+        setPickerOpen(false)
+        nav.openPage('clients')
+        await sleep(300)
         // Entegratör portalı: hesap + şifre kaydı, pencere, form doldurma, indirilen XML'in o mükellefe aktarılması
         const ayse = storeRef.current.getDb().settings.clients.find((c) => c.taxIds.includes('10000000146'))
         if (cfg.portalUrl && ayse) {
@@ -625,8 +828,10 @@ export function App() {
           const saved = await api.portalSetPassword(acc.id, 'deneme-sifre')
           await sleep(300)
           await api.selfTestShot('05e-portal-dugmesi')
-          const opened = await api.portalOpen({ accountId: acc.id, clientId: ayse.id, clientName: ayse.name, kind: acc.kind, url: acc.url, username: acc.username })
+          // Portal mükellefin sekmesinde, Aphos penceresinin içinde açılır
+          nav.openClient(ayse.id, { section: `portal:${acc.id}` })
           await sleep(2500)
+          const opened = { pane: !!document.querySelector('.portal-view'), tab: document.querySelector('.ctab.active')?.textContent }
           const probe = await api.selfTestPortalProbe(acc.id)
           const t = performance.now()
           let row = storeRef.current.rows.find((r) => r.inv.no === 'PRT2026000000001')
@@ -643,6 +848,12 @@ export function App() {
             toClient: row?.clientId === ayse.id,
             dbHasPassword: JSON.stringify(storeRef.current.getDb()).includes('deneme-sifre'),
           }
+          // İndirme şeridi: indirilen dosya ve aktarılan belge sayısı (portal sayfasının kendisi ekran görüntüsünde çıkmaz)
+          await sleep(600)
+          ;(summary.portal as Record<string, unknown>).shelf = document.querySelector('.portal-shelf')?.textContent
+          await api.selfTestShot('05e2-portal-sekmesi')
+          nav.openPage('clients')
+          await sleep(400)
           // Mükellef formundaki portal hesabı (şifre alanı "kayıtlı" göstermeli, şifrenin kendisini değil)
           const ayseRow = [...document.querySelectorAll<HTMLTableRowElement>('.page .table-wrap tbody tr')].find((tr) => tr.textContent?.includes(ayse.name))
           ;[...(ayseRow?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find((b) => b.textContent === 'Düzenle')?.click()
@@ -655,8 +866,7 @@ export function App() {
         }
         // Yükleme akışı: mükellef seçilmeden dosya eklenince sorulur; bitince liste "Son yükleme"ye geçer
         if (cfg.paths.length && ayse) {
-          setFilters(DEFAULT_FILTERS)
-          setPage('invoices')
+          nav.openList(DEFAULT_FILTERS)
           await sleep(300)
           const pending = run(cfg.paths.slice(0, 3))
           await sleep(1200)
@@ -673,7 +883,7 @@ export function App() {
             title: document.querySelector('.context-title')?.textContent,
             banner: document.querySelector('.batch-banner')?.textContent,
             rows: document.querySelectorAll('.table-wrap tbody tr').length,
-            sidebar: document.querySelector('.client-batch')?.textContent,
+            tab: document.querySelector('.ctab-batch')?.textContent,
           }
           await api.selfTestShot('05h-son-yukleme')
         }
@@ -717,8 +927,7 @@ export function App() {
           const row = s.rows.find((r) => r.clientId && r.counterparty.id && !r.locked && r.direction === 'in' && r.categorySource !== 'manual')
           const target = row && s.getDb().categories.find((c) => c.id !== row.categoryId && c.direction !== 'out')
           if (row?.clientId && target) {
-            setFilters({ ...DEFAULT_FILTERS, client: row.clientId })
-            setPage('invoices')
+            nav.openList({ ...DEFAULT_FILTERS, client: row.clientId })
             setSelectedKey(row.key)
             await sleep(1200)
             clickTab('Bilgiler')
@@ -747,13 +956,13 @@ export function App() {
             setSelectedKey(null)
           }
         }
-        setPage('categories')
+        nav.openPage('categories')
         await sleep(500)
         await api.selfTestShot('05-kategoriler')
-        setPage('parties')
+        nav.openPage('parties')
         await sleep(400)
         await api.selfTestShot('06-cariler')
-        setPage('settings')
+        nav.openPage('settings')
         await sleep(400)
         if (cfg.updateTest) {
           // Yerel sahte güncelleme sunucusu: denetle, indir, doğrula (kurmadan)
@@ -776,7 +985,7 @@ export function App() {
         // Araçlar › Excel dönüştürücü: son örnek (satış listesi) gider dönüşümü seçiliyken sayfaya bırakılır (tür tanınıp satış
         // dönüşümüne geçilmeli); sonra her örnek türüne göre çevrilip yazılır
         if (cfg.convertSamples.length) {
-          setPage('tools')
+          nav.openPage('tools')
           await sleep(300)
           window.dispatchEvent(new CustomEvent(TOOL_DROP_EVENT, { detail: [cfg.convertSamples[cfg.convertSamples.length - 1]] }))
           const ms = await waitFor('.convert-summary', performance.now())
@@ -810,7 +1019,7 @@ export function App() {
           }
         }
         // Komut paleti (Ctrl+K): mükellef araması
-        setPage('invoices')
+        nav.openList(DEFAULT_FILTERS)
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }))
         await sleep(300)
         typeInto('.palette input', 'örnek 004')
@@ -818,7 +1027,6 @@ export function App() {
         await api.selfTestShot('11-komut-paleti')
         summary.palette = { open: !!document.querySelector('.palette'), items: [...document.querySelectorAll('.palette-item')].slice(0, 5).map((b) => b.textContent) }
         setPaletteOpen(false)
-        setPage('invoices')
         // Belgeler › Excel menüsü: varsayılan rapor + dönüştürücünün iki hedef şablonu; İşletme Gider Şablonu önizlemesi, sonra iki
         // şablon tüm belgelerle yazılır
         await sleep(300)
@@ -888,148 +1096,194 @@ export function App() {
 
   const uncategorized = rows.filter((r) => r.categoryId === null).length
   const listKeys = !processing && !paletteOpen && !shortcutsOpen && !phoneOpen
+  const activeClient = activeClientId ? db.settings.clients.find((c) => c.id === activeClientId) : undefined
+  const portalAccount = activeTab.section.startsWith('portal:') ? activeClient?.portals?.find((a) => `portal:${a.id}` === activeTab.section) : undefined
+  // Portal hesabı silinmişse Belgeler bölümü açılır
+  const section: ClientSection = activeTab.section.startsWith('portal:') && !portalAccount ? 'docs' : activeTab.section
+  const invoicesPage = (
+    <InvoicesPage
+      filters={activeFilters}
+      setFilters={setActiveFilters}
+      selectedKey={activeTab.selectedKey}
+      setSelectedKey={setSelectedKey}
+      onOpenPhone={() => setPhoneOpen(true)}
+      onProcess={(queue, start, title) => setProcessing({ queue, start, title })}
+      onManageClients={() => nav.openPage('clients')}
+      keyboard={listKeys}
+    />
+  )
 
   return (
-    <div className="app">
-      <nav className="rail" aria-label="Sayfalar">
-        <div className="rail-logo" title={`Aphos v${__APP_VERSION__}`}>
-          A
-        </div>
-        {NAV.map((n, i) => (
-          <Fragment key={n.id}>
-            {n.group === 'defs' && NAV[i - 1]?.group !== 'defs' && <div className="rail-sep">Tanımlar</div>}
-            <button
-              type="button"
-              className={`rail-item ${page === n.id ? 'active' : ''}`}
-              onClick={() => {
-                setPage(n.id)
-                setSelectedKey(null)
-              }}
-              title={n.label}
-            >
-              {n.icon}
-              <span className="rail-label">{n.label}</span>
-              {n.id === 'categories' && uncategorized > 0 && (
-                <span className="rail-badge" title="Kategorisiz belge">
-                  {uncategorized > 999 ? '999+' : uncategorized}
-                </span>
-              )}
+    <NavContext.Provider value={nav}>
+      <div className="app">
+        <nav className="sidebar" aria-label="Sayfalar">
+          <div className="sidebar-brand">
+            <span className="brand-mark" title={`Aphos v${__APP_VERSION__}`}>
+              A
+            </span>
+            <span className="brand-name">Aphos</span>
+            <button type="button" className="brand-search" onClick={() => setPaletteOpen(true)} title="Mükellef, sayfa ya da işlem ara (Ctrl+K)">
+              <IconSearch size={13} />
+              <kbd>Ctrl K</kbd>
             </button>
-          </Fragment>
-        ))}
-        <div className="rail-foot">
-          {(upd.state === 'ready' || (upd.state === 'available' && upd.portable)) && (
-            <button
-              type="button"
-              className="rail-item rail-update"
-              title={updateText(upd, __APP_VERSION__)}
-              onClick={() => (upd.state === 'ready' ? installUpdate() : setPage('settings'))}
-            >
-              <IconRefresh size={18} />
-              <span className="rail-label">{upd.state === 'ready' ? 'Güncelle' : 'Yeni sürüm'}</span>
-            </button>
-          )}
-          <button type="button" className="rail-item" onClick={() => setPaletteOpen(true)} title="Mükellef, sayfa ya da işlem ara (Ctrl+K)">
-            <IconSearch size={18} />
-            <span className="rail-label">Ara</span>
-          </button>
-          <button
-            type="button"
-            className="rail-item"
-            onClick={() => setThemePref(theme.resolved === 'dark' ? 'light' : 'dark')}
-            title={theme.resolved === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç'}
-          >
-            {theme.resolved === 'dark' ? <IconSun size={18} /> : <IconMoon size={18} />}
-            <span className="rail-label">Tema</span>
-          </button>
-          <button type="button" className={`rail-item ${page === 'settings' ? 'active' : ''}`} onClick={() => setPage('settings')} title="Ayarlar">
-            <IconSettings size={20} />
-            <span className="rail-label">Ayarlar</span>
-          </button>
-          <div className="app-version">v{__APP_VERSION__}</div>
-        </div>
-      </nav>
-
-      <aside className="client-panel" aria-label="Mükellefler">
-        <ClientList
-          rows={rows}
-          clients={db.settings.clients}
-          filters={filters}
-          onPick={pickClient}
-          onManage={() => setPage('clients')}
-          onTogglePin={togglePin}
-          batch={latestBatch && { id: latestBatch.id, count: latestBatch.keys.length }}
-          onPickBatch={showBatch}
-        />
-      </aside>
-
-      <main className="content">
-        {loadError && (
-          <div className="banner banner-error">
-            Veri dosyası okunamadı: {loadError}. Değişiklikler kaydedilmiyor; Ayarlar › Veri'den bir yedeği geri yükleyin.
           </div>
-        )}
-        {page === 'dashboard' && (
-          <DashboardPage
-            filters={filters}
-            setFilters={setFilters}
-            onOpenList={openList}
-            onProcessClient={processClient}
-            onManageClients={() => setPage('clients')}
-          />
-        )}
-        {page === 'invoices' && (
-          <InvoicesPage
-            filters={filters}
-            setFilters={setFilters}
-            selectedKey={selectedKey}
-            setSelectedKey={setSelectedKey}
-            onOpenPhone={() => setPhoneOpen(true)}
-            onProcess={(queue, start, title) => setProcessing({ queue, start, title })}
-            onManageClients={() => setPage('clients')}
-            onOpenReport={() => setPage('reports')}
-            keyboard={listKeys}
-          />
-        )}
-        {page === 'reports' && <ReportsPage filters={filters} setFilters={setFilters} onShowList={openList} />}
-        {page === 'tools' && <ToolsPage />}
-        {page === 'clients' && <ClientsPage onShowClient={(id) => pickClient(id)} />}
-        {page === 'categories' && (
-          <CategoriesPage
-            initialScope={filters.client}
-            onShowInvoices={(categoryId, client) => openList({ category: categoryId, period: 'all', ...(client ? { client } : {}) })}
-          />
-        )}
-        {page === 'parties' && (
-          <PartiesPage initialScope={filters.client} onShowParty={(id, client) => openList({ search: id, period: 'all', ...(client ? { client } : {}) })} />
-        )}
-        {page === 'settings' && <SettingsPage />}
-      </main>
-
-      {dragging && !importState && (
-        <div className="drop-overlay">
-          <div className="drop-box">
-            <IconUpload size={44} />
-            <div>{page === 'tools' ? 'Bırakın — dönüştürülecek Excel (.xlsx)' : 'Bırakın — PDF, XML, ZIP, fotoğraf veya klasör'}</div>
-            {importClient.current && page !== 'tools' && (
-              <div className="drop-client">Mükellef: {db.settings.clients.find((c) => c.id === importClient.current)?.name}</div>
+          <div className="sidebar-nav">
+            {[undefined, ...NAV_GROUPS].map((group) => {
+              const items = NAV.filter((n) => n.group === group)
+              const closed = !!group && navClosed.includes(group)
+              const badge = items.reduce((sum, n) => sum + (n.id === 'categories' ? uncategorized : 0), 0)
+              return (
+                <Fragment key={group ?? '_'}>
+                  {group && (
+                    <button
+                      type="button"
+                      className="nav-group"
+                      onClick={() => setNavClosed((c) => (closed ? c.filter((g) => g !== group) : [...c, group]))}
+                      aria-expanded={!closed}
+                    >
+                      <span>{group}</span>
+                      {closed && badge > 0 && <span className="nav-badge">{badge > 999 ? '999+' : badge}</span>}
+                      {closed ? <IconRight size={12} /> : <IconDown size={12} />}
+                    </button>
+                  )}
+                  {!closed &&
+                    items.map((n) => (
+                      <button
+                        key={n.id}
+                        type="button"
+                        className={`nav-item ${page === n.id ? 'active' : ''}`}
+                        onClick={() => nav.openPage(n.id)}
+                        title={`${n.label} (sekmede açılır)`}
+                      >
+                        {n.icon}
+                        <span className="nav-label">{n.label}</span>
+                        {n.id === 'categories' && uncategorized > 0 && (
+                          <span className="nav-badge" title="Kategorisiz belge">
+                            {uncategorized > 999 ? '999+' : uncategorized}
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                </Fragment>
+              )
+            })}
+          </div>
+          <div className="sidebar-foot">
+            {(upd.state === 'ready' || (upd.state === 'available' && upd.portable)) && (
+              <button
+                type="button"
+                className="nav-item nav-update"
+                title={updateText(upd, __APP_VERSION__)}
+                onClick={() => (upd.state === 'ready' ? installUpdate() : nav.openPage('settings'))}
+              >
+                <IconRefresh size={18} />
+                <span className="nav-label">{upd.state === 'ready' ? 'Güncellemeyi kur' : 'Yeni sürüm var'}</span>
+              </button>
             )}
+            <button type="button" className={`nav-item ${page === 'settings' ? 'active' : ''}`} onClick={() => nav.openPage('settings')}>
+              <IconSettings size={18} />
+              <span className="nav-label">Ayarlar</span>
+              <span className="app-version">v{__APP_VERSION__}</span>
+            </button>
           </div>
+        </nav>
+
+        <div className="workspace">
+          <TabBar
+            state={tabsState}
+            pages={PAGE_META}
+            rows={rows}
+            clients={db.settings.clients}
+            filters={activeFilters}
+            onActivate={(id) => setTabsState((s) => ({ ...s, active: id }))}
+            onClose={(id) => setTabsState((s) => closeTab(s, id))}
+            onCloseGroup={(kind, id) => setTabsState((s) => closeGroup(s, kind, id))}
+            onMove={(id, target) => setTabsState((s) => moveTab(s, id, target))}
+            onPickClient={(id) => nav.openClient(id)}
+            onPickView={pickView}
+            onManage={() => nav.openPage('clients')}
+            onTogglePin={togglePin}
+            batch={latestBatch && { id: latestBatch.id, count: latestBatch.keys.length }}
+            onPickBatch={showBatch}
+            pickerOpen={pickerOpen}
+            setPickerOpen={setPickerOpen}
+          />
+          {/* Sekme değişince sayfa yeniden kurulur; süzgeç ve açık belge sekmede saklıdır */}
+          <main className="content" key={activeTab.id}>
+            {loadError && (
+              <div className="banner banner-error">
+                Veri dosyası okunamadı: {loadError}. Değişiklikler kaydedilmiyor; Ayarlar › Veri'den bir yedeği geri yükleyin.
+              </div>
+            )}
+            {page === 'dashboard' && (
+              <DashboardPage
+                filters={activeFilters}
+                setFilters={setActiveFilters}
+                onOpenList={nav.openList}
+                onProcessClient={processClient}
+                onManageClients={() => nav.openPage('clients')}
+              />
+            )}
+            {page === 'invoices' && invoicesPage}
+            {page === 'client' && activeClient && (
+              <ClientSectionsContext.Provider
+                value={<ClientSections client={activeClient} section={section} onChange={setSection} onAddPortal={() => editClient(activeClient.id)} />}
+              >
+                {section === 'docs' && invoicesPage}
+                {section === 'report' && <ReportsPage filters={activeFilters} setFilters={setActiveFilters} onShowList={nav.openList} />}
+                {portalAccount && section !== 'docs' && section !== 'report' && (
+                  <PortalPane client={activeClient} account={portalAccount} filters={activeFilters} setFilters={setActiveFilters} />
+                )}
+              </ClientSectionsContext.Provider>
+            )}
+            {page === 'reports' && <ReportsPage filters={activeFilters} setFilters={setActiveFilters} onShowList={nav.openList} />}
+            {page === 'tools' && <ToolsPage />}
+            {page === 'clients' && <ClientsPage onShowClient={(id) => nav.openClient(id)} editRequest={editRequest} />}
+            {page === 'categories' && (
+              <CategoriesPage
+                initialScope={lastClient.current}
+                onShowInvoices={(categoryId, client) => nav.openList({ category: categoryId, period: 'all', ...(client ? { client } : {}) })}
+              />
+            )}
+            {page === 'parties' && (
+              <PartiesPage
+                initialScope={lastClient.current}
+                onShowParty={(id, client) => nav.openList({ search: id, period: 'all', ...(client ? { client } : {}) })}
+              />
+            )}
+            {page === 'settings' && <SettingsPage />}
+          </main>
         </div>
-      )}
-      <ImportDialog />
-      {phoneOpen && <PhoneDialog onClose={() => setPhoneOpen(false)} defaultClientId={importClient.current} />}
-      {processing && (
-        <ProcessMode queue={processing.queue} start={processing.start} title={processing.title} onClose={() => setProcessing(null)} />
-      )}
-      {paletteOpen && <CommandPalette commands={commands} onPickClient={pickClient} onClose={() => setPaletteOpen(false)} />}
-      {shortcutsOpen && <ShortcutSheet onClose={() => setShortcutsOpen(false)} />}
-      {importState?.running && importState.quiet && (
-        <div className="bg-task">
-          <span className="spinner" /> Telefondan gelen fotoğraf okunuyor… ({importState.done + 1}/{importState.total})
-        </div>
-      )}
-      <Toasts />
-    </div>
+
+        {dragging && !importState && (
+          <div className="drop-overlay">
+            <div className="drop-box">
+              <IconUpload size={44} />
+              <div>{page === 'tools' ? 'Bırakın — dönüştürülecek Excel (.xlsx)' : 'Bırakın — PDF, XML, ZIP, fotoğraf veya klasör'}</div>
+              {importClient.current && page !== 'tools' && (
+                <div className="drop-client">Mükellef: {db.settings.clients.find((c) => c.id === importClient.current)?.name}</div>
+              )}
+            </div>
+          </div>
+        )}
+        <ImportDialog />
+        {phoneOpen && <PhoneDialog onClose={() => setPhoneOpen(false)} defaultClientId={importClient.current} />}
+        {processing && <ProcessMode queue={processing.queue} start={processing.start} title={processing.title} onClose={() => setProcessing(null)} />}
+        {paletteOpen && <CommandPalette commands={commands} onPickClient={(id) => nav.openClient(id)} onClose={() => setPaletteOpen(false)} />}
+        {shortcutsOpen && <ShortcutSheet onClose={() => setShortcutsOpen(false)} />}
+        {importState?.running && importState.quiet && (
+          <div className="bg-task">
+            <span className="spinner" />{' '}
+            {importState.origin === 'portal'
+              ? 'Portaldan inen dosya okunuyor…'
+              : importState.origin === 'inbox'
+                ? 'Gelen kutusundaki dosya okunuyor…'
+                : 'Telefondan gelen fotoğraf okunuyor…'}{' '}
+            ({importState.done + 1}/{importState.total})
+          </div>
+        )}
+        <Toasts />
+      </div>
+    </NavContext.Provider>
   )
 }

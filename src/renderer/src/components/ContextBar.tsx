@@ -1,11 +1,12 @@
-// Bağlam çubuğu: hangi mükellefin hangi dönemine bakıldığı tek yerde (Pano, Belgeler, Raporlar).
-// Dönem uygulama genelindedir; ay okları ve ay/yıl seçici. Mükellef değiştirici aranabilir.
+// Bağlam çubuğu: hangi mükellefin hangi dönemine bakıldığı tek yerde (Pano, Belgeler, Raporlar, mükellef sekmesi).
+// Dönem uygulama genelindedir; ay okları ve ay/yıl seçici. Mükellef sekmesinde adın yanında bölüm seçici (Belgeler · Rapor · Portal).
 
-import { useMemo, useState, type ReactNode } from 'react'
+import { useContext, useMemo, useState, type ReactNode } from 'react'
 import { isMonthPeriod, shiftPeriod } from '../../../core/dashboard'
 import { clientMatches, type InvoiceFilters } from '../filters'
 import { periodLabel } from '../format'
 import { IconCalendar, IconDown, IconGrid, IconLeft, IconLock, IconRight, IconSearch, IconWarn } from '../icons'
+import { ClientSectionsContext } from '../nav'
 import { useStore } from '../store'
 import { ClientAvatar, Dropdown, MenuItem, Segmented } from './ui'
 
@@ -187,8 +188,8 @@ export function ClientSwitcher({
 }
 
 /**
- * Sayfanın üstü: mükellef (ya da başlık) · dönem · kapalı dönem işareti · Alış/Satış, sağda sayfaya özgü düğmeler,
- * altında kısa özet.
+ * Sayfanın üstü (kompakt başlık): solda mükellef adı + VKN/TCKN (ya da başlık) ve kapalı dönem işareti, mükellef sekmesinde bölüm
+ * seçici; sağda sayfaya özgü düğmeler, Alış/Satış ve dönem. Altında kısa özet.
  */
 export function ContextBar({
   filters,
@@ -196,36 +197,53 @@ export function ContextBar({
   title,
   showDirection,
   allowAllClients = true,
+  pickClient,
+  noPeriod,
   right,
   children,
 }: {
   filters: InvoiceFilters
   onChange: (patch: Partial<InvoiceFilters>) => void
-  /** Verilirse mükellef değiştirici yerine başlık (ör. "Dönem panosu") */
+  /** Verilirse mükellef adı yerine başlık (ör. "Dönem panosu") */
   title?: ReactNode
   showDirection?: boolean
   allowAllClients?: boolean
+  /** Başlık yerine mükellef değiştirici (Raporlar sekmesi; mükellef sekmesinde gösterilmez) */
+  pickClient?: boolean
+  /** Dönem seçici yok (portal) */
+  noPeriod?: boolean
   right?: ReactNode
   children?: ReactNode
 }) {
   const { db } = useStore()
+  const sections = useContext(ClientSectionsContext)
   const client = db.settings.clients.find((c) => c.id === filters.client)
-  const closedAt = client && isMonthPeriod(filters.period) ? client.closed?.[filters.period] : undefined
+  const closedAt = client && isMonthPeriod(filters.period) && !noPeriod ? client.closed?.[filters.period] : undefined
+  const heading =
+    title ?? client?.name ?? (filters.client === 'none' ? 'Atanmamış belgeler' : allowAllClients ? 'Tüm mükellefler' : 'Mükellef seçin')
   return (
     <header className="context-bar">
       <div className="context-row">
         <div className="context-main">
-          {title ? (
-            <span className="context-title context-title-plain">{title}</span>
-          ) : (
+          {pickClient && !sections && !title ? (
             <ClientSwitcher client={filters.client} onChange={(id) => onChange({ client: id })} allowAll={allowAllClients} />
+          ) : (
+            <h1 className="context-title">{heading}</h1>
           )}
-          <PeriodStepper period={filters.period} onChange={(period) => onChange({ period })} />
+          {!title && client && (
+            <span className="context-id" title="Vergi / T.C. kimlik numarası">
+              {client.taxIds.map((id) => `${id.length === 11 ? 'TCKN' : 'VKN'} ${id}`).join(' · ')}
+            </span>
+          )}
           {closedAt && (
             <span className="badge badge-good context-closed" title="Dönem kapatıldı (beyan edildi); belgeler kilitli">
               <IconLock size={12} /> Kapalı
             </span>
           )}
+          {sections}
+        </div>
+        <div className="context-actions">
+          {right}
           {showDirection && (
             <Segmented
               value={filters.direction}
@@ -237,8 +255,8 @@ export function ContextBar({
               ]}
             />
           )}
+          {!noPeriod && <PeriodStepper period={filters.period} onChange={(period) => onChange({ period })} />}
         </div>
-        {right && <div className="context-actions">{right}</div>}
       </div>
       {children && <div className="context-sub">{children}</div>}
     </header>
