@@ -4,12 +4,20 @@
 // aşağı, sonra sağ sütun. Satırdaki büyük boşluk ayrı parça demektir; yalnız etiketten oluşan parça ("VKN", "Fatura No:")
 // sağındaki değerle birleştirilir.
 
-import { groupRows, median, toBoxes, type Box, type OcrLineIn } from './layout'
+import { A4_MARK, foldReceipt, groupRows, median, toBoxes, type Box, type OcrLineIn } from './layout'
 
 /** Fotoğrafta e-Arşiv / e-Fatura var mı: belge başlığı ve fatura no / ETTN. */
 export function looksLikeEInvoice(lines: { text: string }[]): boolean {
   const text = lines.map((l) => l.text).join('\n')
   return /e-?\s*Ar[şs]iv\s*Fatura|e-?\s*Fatura\b/i.test(text) && /ETTN|Fatura\s*No/i.test(text)
+}
+
+/**
+ * Fotoğraftaki belge A4 e-Arşiv / e-Fatura sayfası mı ("Senaryo", "Özelleştirme No" yazar). Fiş gibi basılmış e-Arşiv
+ * (BİM, Pavo) değildir: o fişler fotoğrafta yazar kasa fişleriyle birlikte ayrı ayrı okunur.
+ */
+export function isA4EInvoice(lines: { text: string }[]): boolean {
+  return looksLikeEInvoice(lines) && lines.some((l) => A4_MARK.test(foldReceipt(l.text)))
 }
 
 const LABEL_ONLY =

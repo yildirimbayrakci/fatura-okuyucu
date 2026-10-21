@@ -195,8 +195,9 @@ describe('Excel dönüştürücü: İşletme Satışlar Dönüşümü', () => {
     expect(c('TARİH')).toEqual(['31-08-2026', '05-08-2026', '03-08-2026', '03-08-2026'])
     expect(c('BELGE TARİHİ')).toEqual(c('TARİH'))
     expect(c('AÇIKLAMA')).toEqual(['Zeynep Ak', 'Aygün Şirinova', 'Muharrem Oğuz Sancı', 'Muharrem Oğuz Sancı'])
-    expect(c('ADI')).toEqual(['Zeynep', 'Aygün', 'Muharrem Oğuz', 'Muharrem Oğuz'])
-    expect(c('SOYADI')).toEqual(['Ak', 'Şirinova', 'Sancı', 'Sancı'])
+    // Gerçek VKN/TCKN'li alıcıda (S4) Adı / Soyadı boş
+    expect(c('ADI')).toEqual(['Zeynep', 'Aygün', null, null])
+    expect(c('SOYADI')).toEqual(['Ak', 'Şirinova', null, null])
     expect(c('KDV ORANI')).toEqual([20, 0, 10, 20])
     expect(c('SATILAN MAL BEDELİ')).toEqual([100, 559, 10, 20])
     expect(c('HESAPLANAN KDV')).toEqual([20, 0, 1, 4])
@@ -280,7 +281,7 @@ describe.skipIf(!existsSync(RAW_S) || !existsSync(TEMPLATE_S))('Excel dönüşt�
         null,
       ])
       const vkn = byNo('BIA2026000000034')
-      expect([vkn[h('TCK/VKN')], vkn[h('NİHAİ TÜK.\nSATIŞ')], vkn[h('ADI')], vkn[h('SOYADI')]]).toEqual(['7430609314', 'HAYIR', 'Muharrem Oğuz', 'Sancı'])
+      expect([vkn[h('TCK/VKN')], vkn[h('NİHAİ TÜK.\nSATIŞ')], vkn[h('ADI')] ?? null, vkn[h('SOYADI')] ?? null]).toEqual(['7430609314', 'HAYIR', null, null])
       expect(written.some((r) => r[h('BELGE NO')] === 'TYA2026000000990')).toBe(false)
     } finally {
       rmSync(dir, { recursive: true, force: true })

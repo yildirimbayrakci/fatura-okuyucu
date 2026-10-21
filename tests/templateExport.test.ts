@@ -105,6 +105,39 @@ describe('Belgeler › Excel: dönüştürücü şablonları', () => {
     expect(r.sheet.columns.map((c) => c.header)).toEqual(GIDER.build([]).sheet.columns.map((c) => c.header))
   })
 
+  it('DBS gider kayıt türü kalemlerden: kargo / komisyon / reklam / platform hizmet bedeli, birden çok çeşit "Diğer"', () => {
+    const line = (name: string) => ({ name, amount: 100 })
+    const rows = buildRows(
+      db([
+        inv({ no: 'K1', lines: [line('KARGO BEDELİ')] }),
+        inv({ no: 'K2', lines: [line('Komisyon Faturası'), line('Komisyon (iade düzeltme)')] }),
+        inv({ no: 'K3', lines: [line('Reklam Hizmet Bedeli')] }),
+        inv({ no: 'K4', lines: [line('Platform Hizmet Bedeli')] }),
+        inv({ no: 'K5', lines: [line('Kargo Bedeli'), line('KOMİSYON'), line('Platform Hizmet Bedeli')] }),
+        // PDF'ten okunan kalem metni; belge notundaki "Kargo Çıkış Kodu" sayılmaz
+        inv({ no: 'K6', itemsText: 'Bluetooth Kulaklık | Kargo Hizmeti', note: 'x' }),
+        inv({ no: 'K7', lines: [line('Bluetooth Kulaklık')], note: 'Kargo Çıkış Kodu: 408-0249500' }),
+      ]),
+    )
+    const r = buildTemplateExport(GIDER, rows)
+    const at = (no: string, h: string) => col(r.sheet, h)[col(r.sheet, 'BELGE NO').indexOf(no)]
+    const sub = (no: string) => at(no, 'DBS GİDER\nKAYIT ALT TÜRÜ')
+    expect(sub('K1')).toBe('Kargo ve Posta Giderleri ( GVK 40/1)')
+    expect(sub('K2')).toBe('Komisyon Giderleri ( GVK 40/1)')
+    expect(sub('K3')).toBe('İnternet Reklam Hizmet Alım Giderleri (GVK 40/1)')
+    expect(sub('K4')).toBe('Diğer Hizmet Giderleri ( GVK 40/1 )')
+    expect(sub('K5')).toBe('Diğer Hizmet Giderleri ( GVK 40/1 )')
+    expect(sub('K6')).toBe('Kargo ve Posta Giderleri ( GVK 40/1)')
+    expect(sub('K7')).toBeNull()
+    for (const no of ['K1', 'K2', 'K3', 'K4', 'K5', 'K6']) expect(at(no, 'DBS GİDER\nKAYIT TÜRÜ')).toBe('İndirilecek Giderler (GVK Md. 40)')
+    expect(at('K7', 'DBS GİDER\nKAYIT TÜRÜ')).toBeNull()
+    // Kurala uymayan kalem de olan fatura uyarılır
+    expect(r.issues.map((i) => i.no)).toEqual(['K6'])
+    expect(r.issues[0].text).toContain('Bluetooth Kulaklık')
+    // Dönüştürücünün kaynağında (entegratör listesi) kalem yok: boş
+    expect(col(GIDER.build([{ row: 1, no: 'X', type: 'Satış', party: { taxId: S1, name: 'Kargo A.Ş.' }, lines: [{ rate: 20, base: 1, vat: 0.2 }] }]).sheet, 'DBS GİDER\nKAYIT TÜRÜ')).toEqual([null])
+  })
+
   it('uyarılar: fiş (kod yok, kontrol edilmemiş), tevkifat, döviz, tarihsiz, iade; tutarsız belge yazılmaz', () => {
     const rows = buildRows(
       db([
@@ -147,7 +180,9 @@ describe('Belgeler › Excel: dönüştürücü şablonları', () => {
     expect(col(r.sheet, 'BELGE TÜRÜ')).toEqual(['EFAT', 'EAFAT', 'EFAT'])
     expect(col(r.sheet, 'TCK/VKN')).toEqual([C1, null, '4840847211'])
     expect(col(r.sheet, 'NİHAİ TÜK.\nSATIŞ')).toEqual(['HAYIR', 'EVET', 'HAYIR'])
-    expect(col(r.sheet, 'ADI')).toEqual(['MÜŞTERİ', 'AHMET CAN', 'FOREIGN'])
+    // Adı / Soyadı yalnız nihai tüketicide (gerçek VKN/TCKN'li alıcıda boş)
+    expect(col(r.sheet, 'ADI')).toEqual([null, 'AHMET CAN', null])
+    expect(col(r.sheet, 'SOYADI')).toEqual([null, 'DEMİR', null])
     expect(col(r.sheet, 'HESAP KODU')).toEqual([null, null, null])
     expect(col(r.sheet, 'HESAP ADI')).toEqual([null, null, null])
     expect(col(r.sheet, 'İST./İAD. KODU')).toEqual([null, null, '301'])

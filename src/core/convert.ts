@@ -216,6 +216,11 @@ export interface TemplateDoc {
   lines: TemplateLine[]
   /** BELGE TÜRÜ kodu; verilmezse şablonun kodu (gider EFAT, satış EAFAT), null: bilinmiyor, boş bırakılır */
   code?: string | null
+  /**
+   * Fatura kalemlerinin adları (Belgeler çıktısında). Gider şablonunda DBS gider kayıt türü bunlardan önerilir (dbsExpense).
+   * Entegratör listesinde kalem yok: dönüştürücüde verilmez.
+   */
+  items?: string[]
 }
 
 /** Doldurulmuş şablon: sayfa, KDV oranı toplamları ve şablona özgü uyarılar (fatura tipi, ihracat…). */
@@ -497,16 +502,67 @@ const GIDER: Template = {
   ],
 }
 
+/** DBS gider kayıt türü / alt türü kuralları (mali müşavirin isteği): fatura kaleminde geçen sözcük -> alt tür. Metinler birebir. */
+export const DBS_EXPENSE_TYPE = 'İndirilecek Giderler (GVK Md. 40)'
+export const DBS_EXPENSE_OTHER = 'Diğer Hizmet Giderleri ( GVK 40/1 )'
+const DBS_EXPENSE_RULES: { word: string; re: RegExp; sub: string }[] = [
+  { word: 'kargo', re: /\bkargo/, sub: 'Kargo ve Posta Giderleri ( GVK 40/1)' },
+  { word: 'komisyon', re: /\bkomisyon/, sub: 'Komisyon Giderleri ( GVK 40/1)' },
+  { word: 'reklam', re: /\breklam/, sub: 'İnternet Reklam Hizmet Alım Giderleri (GVK 40/1)' },
+  { word: 'platform hizmet bedeli', re: /\bplatform hizmet bedel/, sub: DBS_EXPENSE_OTHER },
+]
+
+export interface DbsExpense {
+  type: string
+  sub: string
+  /** Eşleşen sözcükler ("kargo", "komisyon"…) */
+  words: string[]
+  /** Hiçbir kurala uymayan kalemler */
+  others: string[]
+}
+
+/**
+ * Kalemlerden DBS gider kayıt türü: kargo / komisyon / reklam / platform hizmet bedeli kendi alt türüne; birden çok çeşit varsa
+ * "Diğer Hizmet Giderleri". Hiçbir kalem uymazsa undefined (sütunlar boş).
+ */
+export function dbsExpense(items: string[]): DbsExpense | undefined {
+  const words = new Set<string>()
+  const others: string[] = []
+  for (const item of items) {
+    const f = foldTr(item)
+    if (!f) continue
+    const hit = DBS_EXPENSE_RULES.filter((r) => r.re.test(f))
+    for (const r of hit) words.add(r.word)
+    if (!hit.length) others.push(item.trim())
+  }
+  if (!words.size) return undefined
+  const rules = DBS_EXPENSE_RULES.filter((r) => words.has(r.word))
+  return { type: DBS_EXPENSE_TYPE, sub: rules.length === 1 ? rules[0].sub : DBS_EXPENSE_OTHER, words: rules.map((r) => r.word), others }
+}
+
 /**
  * Alış belgeleri -> "Mal Alış - Gider": KDV oranı başına bir satır, açıklamaya (satıcı unvanı) göre sıralı. Hesap kodu / adı
- * ve DBS gider kayıt türü / alt türü boş (muhasebeci doldurur); tutar "Alınan mal bedeli" sütununa yazılır.
+ * boş (muhasebeci doldurur); DBS gider kayıt türü / alt türü kalemler biliniyorsa kalemlerden (dbsExpense), yoksa boş; tutar
+ * "Alınan mal bedeli" sütununa yazılır.
  */
 export function giderSheet(docs: TemplateDoc[]): TemplateSheet {
   const issues: ConvertIssue[] = []
+  const dbs = new Map<TemplateDoc, DbsExpense>()
   for (const inv of docs) {
     const typeKey = headerKey(inv.type)
     if (typeKey && typeKey !== 'satis')
       issues.push({ row: inv.row, no: inv.no, level: 'warn', text: `Fatura tipi "${inv.type}"${typeKey.includes('iade') ? ': iade faturası, alış olarak yazıldı' : ''}` })
+    const d = inv.items && dbsExpense(inv.items)
+    if (!d) continue
+    dbs.set(inv, d)
+    // Kuralın tutmadığı kalemler de varsa (ör. mal + kargo bedeli) tüm fatura o türe yazılır: kontrol edilsin
+    if (d.others.length)
+      issues.push({
+        row: inv.row,
+        no: inv.no,
+        level: 'warn',
+        text: `DBS gider türü "${d.words.join('", "')}" kalemine göre yazıldı; faturada başka kalemler de var (${d.others.slice(0, 3).join(' | ')}${d.others.length > 3 ? ' …' : ''})`,
+      })
   }
   // Açıklamaya (satıcı unvanı) göre; eşitlikte tarih, belge no, oran
   const lines = explode(docs).sort(
@@ -528,6 +584,9 @@ export function giderSheet(docs: TemplateDoc[]): TemplateSheet {
     set('ALINAN MAL BEDELİ', l.base)
     set('İNDİRİLECEK KDV', l.vat)
     set('DBS ALIŞ TÜRÜ', 'Normal Alım')
+    const d = dbs.get(l.inv)
+    set('DBS GİDER\nKAYIT TÜRÜ', d?.type ?? null)
+    set('DBS GİDER\nKAYIT ALT TÜRÜ', d?.sub ?? null)
   })
 }
 
@@ -570,7 +629,7 @@ function isExport(l: OutLine): boolean {
 /**
  * Satış belgeleri -> "SATIŞLAR EARŞİV": KDV oranı başına bir satır, verilen sırayla. Hesap kodu / adı boş (mükellefe göre değişir,
  * muhasebeci doldurur). Alıcı unvanı Açıklama'ya ve Adı / Soyadı'na (ilk iki sözcük Adı) yazılır. Alıcının gerçek VKN/TCKN'si varsa
- * TCK/VKN dolu, nihai tüketici değil. İstisna (%0) faturası ihracat sayılır: İST./İAD. KODU 301, DBS satış türü "Tam İstisna…",
+ * TCK/VKN dolu, Adı / Soyadı boş, nihai tüketici değil. İstisna (%0) faturası ihracat sayılır: İST./İAD. KODU 301, DBS satış türü "Tam İstisna…",
  * işlem türü boş.
  */
 export function satisSheet(docs: TemplateDoc[]): TemplateSheet {
@@ -584,7 +643,8 @@ export function satisSheet(docs: TemplateDoc[]): TemplateSheet {
       if (inv.lines.some((l) => l.rate !== 0)) issue('İstisna faturasında KDV\'li satır var: o satırlar normal satış olarak yazıldı')
     } else if (typeKey && typeKey !== 'satis') issue(`Fatura tipi "${inv.type}": normal satış olarak yazıldı`)
     // e-Faturada alıcının VKN'si her zaman var: bilgi yalnız e-Arşivde
-    if (!isPlaceholderId(inv.party.taxId) && inv.code !== 'EFAT') issue(`Alıcının VKN/TCKN'si var (${inv.party.taxId}): TCK/VKN yazıldı, nihai tüketici satışı HAYIR`, 'info')
+    if (!isPlaceholderId(inv.party.taxId) && inv.code !== 'EFAT')
+      issue(`Alıcının VKN/TCKN'si var (${inv.party.taxId}): TCK/VKN yazıldı, Adı / Soyadı boş, nihai tüketici satışı HAYIR`, 'info')
   }
   return buildSheet(SATIS, explode(docs), issues, (set, l) => {
     const date = l.inv.date ? dmy(l.inv.date) : null
@@ -601,8 +661,9 @@ export function satisSheet(docs: TemplateDoc[]): TemplateSheet {
     set('SATILAN MAL BEDELİ', l.base)
     set('HESAPLANAN KDV', l.vat)
     set('İST./İAD. KODU', exp ? '301' : null)
-    set('ADI', name.first)
-    set('SOYADI', name.last)
+    // Gerçek VKN/TCKN'li alıcıda Adı / Soyadı boş (mali müşavirin isteği); yalnız nihai tüketicide doldurulur
+    set('ADI', known ? null : name.first)
+    set('SOYADI', known ? null : name.last)
     set('NİHAİ TÜK.\nSATIŞ', known ? 'HAYIR' : 'EVET')
     set('DBS SATIŞ TÜRÜ', exp ? 'Tam İstisna Kapsamına Giren İşlemler' : 'Normal Satışlar')
     set('DBS GELİR KAYIT TÜRÜ', 'Mal Satışı')
@@ -631,7 +692,8 @@ export const CONVERTERS: Converter[] = [
     exportFile: 'İşletme Gider Raporu',
     notes:
       'KDV oranı başına bir satır, Açıklama\'ya (satıcı unvanı) göre sıralı; tarihler saatsiz. Hesap kodu, hesap adı ve DBS gider kayıt ' +
-      'türü / alt türü boş bırakılır; tutarlar Alınan mal bedeli sütununa yazılır.',
+      'türü / alt türü boş bırakılır (listede fatura kalemleri yok; Belgeler\'den alınan şablonda kalemlerdeki kargo / komisyon / ' +
+      'reklam / platform hizmet bedeline göre doldurulur); tutarlar Alınan mal bedeli sütununa yazılır.',
     fileName: (period) => `${mmyy(period)}Mal Alış - Gider`,
     convert: convertIsletmeGider,
     build: giderSheet,
@@ -647,7 +709,7 @@ export const CONVERTERS: Converter[] = [
     notes:
       'KDV oranı başına bir satır, kaynak sırasıyla; tarihler saatsiz; iptal edilen faturalar alınmaz. Hesap kodu ve hesap adı boş ' +
       'bırakılır (mükellefe göre değişir). Alıcı unvanı Açıklama\'ya ve Adı / Soyadı\'na yazılır (üç ve daha çok sözcükte ilk ikisi ' +
-      'Adı). İstisna (%0) faturası ihracat sayılır (istisna kodu 301).',
+      'Adı); alıcının gerçek VKN/TCKN\'si varsa Adı / Soyadı boş kalır. İstisna (%0) faturası ihracat sayılır (istisna kodu 301).',
     fileName: (period) => `${mmyy(period)}SATIŞLAR EARŞİV`,
     convert: convertIsletmeSatis,
     build: satisSheet,

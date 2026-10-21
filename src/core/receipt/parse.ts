@@ -4,7 +4,7 @@
 
 import { isValidTckn, isValidVkn } from '../ids'
 import { round2 } from '../money'
-import { AMOUNT_RE, foldReceipt, groupRows, median, TOTAL_LABEL, type Box, type ReceiptRegion } from './layout'
+import { AMOUNT_RE, FIS_LABEL, foldReceipt, groupRows, median, TOTAL_LABEL, type Box, type ReceiptRegion } from './layout'
 
 export interface ReceiptItem {
   name: string
@@ -45,7 +45,7 @@ export interface ParsedReceipt {
   confidence: number
 }
 
-const VALID_RATES = [0, 1, 8, 10, 18, 20]
+export const VALID_RATES = [0, 1, 8, 10, 18, 20]
 
 interface Row {
   text: string
@@ -76,20 +76,30 @@ function lastAmount(s: string): number | undefined {
 }
 
 const DATE_RE = /(\d{1,2})\s*[./-]\s*(\d{1,2})\s*[./-]\s*(20\d{2})/
+/** Ayırıcısı boşluğa dönmüş tarih: "19 07 2026" */
+const DATE_SPACED = /(?<![\d.,])(\d{1,2})\s+(\d{1,2})\s+(20\d{2})(?!\d)/
+/** İki haneli yıl: "TARİH: 22/07/26" (yalnız TARİH etiketli ya da saat yazan satırda) */
+const DATE_SHORT = /(?<![\d.,])(\d{1,2})\s*[./-]\s*(\d{1,2})\s*[./-]\s*(\d{2})(?![\d.,])/
 
 function parseDate(s: string): string | undefined {
-  const m = DATE_RE.exec(s)
-  if (!m) return undefined
+  let m = DATE_RE.exec(s) ?? DATE_SPACED.exec(s)
+  let year = m?.[3]
+  if (!m && /TAR[I1]H|\b([01]?\d|2[0-3])\s*:\s*[0-5]\d/.test(s)) {
+    m = DATE_SHORT.exec(s)
+    if (m && Number(m[3]) >= 15 && Number(m[3]) <= 60) year = '20' + m[3]
+    else m = null
+  }
+  if (!m || !year) return undefined
   const d = Number(m[1])
   const mo = Number(m[2])
   if (d < 1 || d > 31 || mo < 1 || mo > 12) return undefined
-  return `${m[3]}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+  return `${year}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`
 }
 
-const OCR_DIGIT: Record<string, string> = { O: '0', o: '0', D: '0', I: '1', l: '1', i: '1', '|': '1', S: '5', s: '5', B: '8', Z: '2', G: '6' }
+export const OCR_DIGIT: Record<string, string> = { O: '0', o: '0', D: '0', I: '1', l: '1', i: '1', '|': '1', S: '5', s: '5', B: '8', Z: '2', G: '6' }
 
 /** Satırdaki 10-11 haneli kimlik adayları; tek bir karakter hatası varsa kontrol hanesiyle düzeltilir. */
-function idCandidates(text: string): string[] {
+export function idCandidates(text: string): string[] {
   const out = new Set<string>()
   // Rakamla başlayan, harfe yapışık olmayan diziler ("VD 9050306791" içindeki "D" alınmasın)
   const tokens = text.match(/(?<![A-Za-z0-9])\d[\dOoIlSBZ|/ ]{8,15}[\dOoIl|](?![A-Za-z0-9])/g) ?? []
@@ -121,10 +131,15 @@ const ADDRESS = /\b(MAH|MH|MAHALLES\w*|CAD|CD|CADDES\w*|SOK|SK|SOKAK\w*|BULV\w*|
 /** İl adıyla biten satır adres satırıdır ("SINCAN ANKARA", "KONAK/ IZMIR"). */
 const CITY_END =
   /\b(ADANA|ADIYAMAN|AFYON\w*|AGRI|AMASYA|ANKARA|ANTALYA|ARTVIN|AYDIN|BALIKESIR|BILECIK|BINGOL|BITLIS|BOLU|BURDUR|BURSA|CANAKKALE|CANKIRI|CORUM|DENIZLI|DIYARBAKIR|EDIRNE|ELAZIG|ERZINCAN|ERZURUM|ESKISEHIR|GAZIANTEP|GIRESUN|GUMUSHANE|HAKKARI|HATAY|ISPARTA|MERSIN|ISTANBUL|IZMIR|KARS|KASTAMONU|KAYSERI|KIRKLARELI|KIRSEHIR|KOCAELI|KONYA|KUTAHYA|MALATYA|MANISA|KAHRAMANMARAS|MARDIN|MUGLA|MUS|NEVSEHIR|NIGDE|ORDU|RIZE|SAKARYA|SAMSUN|SIIRT|SINOP|SIVAS|TEKIRDAG|TOKAT|TRABZON|TUNCELI|SANLIURFA|USAK|VAN|YOZGAT|ZONGULDAK|AKSARAY|BAYBURT|KARAMAN|KIRIKKALE|BATMAN|SIRNAK|BARTIN|ARDAHAN|IGDIR|YALOVA|KARABUK|KILIS|OSMANIYE|DUZCE)\s*\.?$/
-const isAddress = (fold: string) => ADDRESS.test(fold) || CITY_END.test(fold)
+export const isAddress = (fold: string) => ADDRESS.test(fold) || CITY_END.test(fold)
 const FOOTERISH =/\bZ\s*N[O0U]\b|\bEK[U]\s*N[O0U]\b|\b[A-Z0-9]{2}\s?\d{8,10}\b|NUSHAS|SAKLAYINIZ|TEMASSIZ|ACQUIRER|BELGEY|YOKTUR|ISLEM|TUTAR KARS/
 const PAYMENT = /NAKIT|KRED[I1]|KART|EFT|POS\b|HAVALE|KAREKOD|YEMEK|MULTINET|SODEXO|TICKET|SETCARD|PLUXEE|METROPOL|EDENRED|MOBIL ODEME|ONLINE ODEME/
-const FIS_NO = /\bF[I1]S?\s*N[O0U]\b\s*[:;.]?\s*(\d{1,6})/
+/** Fiş no: etiket (bkz. FIS_LABEL) + numara; numaradaki "0" OCR'da "O" / "C" / "D" okunabiliyor ("FI$ NO: C008"). */
+const FIS_NO = new RegExp(`(?:${FIS_LABEL.source})\\s*[:;.]?\\s*([0-9OCD]{1,6})(?![0-9A-Z])`)
+const fisNumber = (s: string) => {
+  const raw = FIS_NO.exec(s)?.[1]
+  return raw && /\d/.test(raw) ? String(Number(raw.replace(/[OCD]/g, '0'))) : undefined
+}
 const Z_NO = /\bZ\s*N[O0U]\b\s*[:;.]?\s*(\d{1,5})/
 const EKU_NO = /\bEK[U]\s*N[O0U]\b\s*[:;.]?\s*(\d{1,5})/
 const SERIAL = /\b([A-Z]{2})\s?(\d{8,10})\b/
@@ -133,12 +148,13 @@ function readRate(fold: string): { rate: number; index: number } | undefined {
   const m = /[%#&]\s*0?(\d{1,2})(?!\d)/.exec(fold)
   if (m && VALID_RATES.includes(Number(m[1]))) return { rate: Number(m[1]), index: m.index }
   // "%" okunamamışsa: tutarın solunda tek başına 1/8/10/18/20
-  const m2 = /\s0?(1|8|10|18|20)\s+[*+'"]?\s*\d[\d.,]*[.,]\d{2}\s*$/.exec(' ' + fold)
+  // ("/" da "%" okunmuş olabilir: "/10 2.000,00")
+  const m2 = /[\s/]0?(1|8|10|18|20)\s+[*+'"]?\s*\d[\d.,]*[.,]\d{2}\s*$/.exec(' ' + fold)
   if (m2) return { rate: Number(m2[1]), index: Math.max(0, m2.index - 1) }
   return undefined
 }
 
-function cleanName(s: string): string {
+export function cleanName(s: string): string {
   return s
     .replace(/[*+%#&]+/g, ' ')
     .replace(/\s+/g, ' ')
@@ -171,8 +187,11 @@ export function parseReceipt(region: ReceiptRegion): ParsedReceipt {
   }
 
   const totalIdx = rows.findIndex((x) => TOTAL_LABEL.test(x.fold) && !/ARA\s*TOP/.test(x.fold))
-  const dateIdx = rows.findIndex((x) => parseDate(x.fold))
-  const fisIdx = rows.findIndex((x) => FIS_NO.test(x.fold))
+  // Tarih / fiş no satırı TOPLAM'ın üstünde aranır (alttaki banka slibinin tarihi kalemleri atlatmasın); bulunmazsa tarih
+  // alttaki satırlardan alınır
+  const above = (i: number) => totalIdx < 0 || i < totalIdx
+  const dateIdx = rows.findIndex((x, i) => above(i) && parseDate(x.fold))
+  const fisIdx = rows.findIndex((x, i) => above(i) && fisNumber(x.fold))
   const bodyStart = Math.max(dateIdx, fisIdx)
   const headerEnd = [dateIdx, fisIdx].filter((i) => i >= 0).reduce((a, b) => Math.min(a, b), totalIdx >= 0 ? totalIdx : rows.length)
 
@@ -220,13 +239,14 @@ export function parseReceipt(region: ReceiptRegion): ParsedReceipt {
   if (nameRows.length) r.businessName = nameRows.join(' ')
 
   // Tarih, saat, fiş no
-  if (dateIdx >= 0) r.date = parseDate(rows[dateIdx].fold)
+  const anyDate = dateIdx >= 0 ? dateIdx : rows.findIndex((x) => parseDate(x.fold))
+  if (anyDate >= 0) r.date = parseDate(rows[anyDate].fold)
   const timeRow = rows.find((x, i) => (/SAAT/.test(x.fold) || i === dateIdx) && /\b([01]?\d|2[0-3])\s*[:.]\s*[0-5]\d/.test(stripDateDigits(x.fold)))
   if (timeRow) {
     const m = /\b([01]?\d|2[0-3])\s*[:.]\s*([0-5]\d)(?:\s*[:.]\s*([0-5]\d))?/.exec(stripDateDigits(timeRow.fold))
     if (m) r.time = `${m[1].padStart(2, '0')}:${m[2]}${m[3] ? ':' + m[3] : ''}`
   }
-  if (fisIdx >= 0) r.fisNo = String(Number(FIS_NO.exec(rows[fisIdx].fold)![1]))
+  if (fisIdx >= 0) r.fisNo = fisNumber(rows[fisIdx].fold)
 
   // Kalemler ve toplamlar
   let pendingName: string[] = []
@@ -252,7 +272,8 @@ export function parseReceipt(region: ReceiptRegion): ParsedReceipt {
     }
     const amount = lastAmount(f)
     const rate = readRate(f)
-    if (amount !== undefined && rate) {
+    // 0,00: "5 000,00" gibi boşlukla ayrılmış binlik yanlış okunmuş; kalem sayılmaz (KDV toplamlardan hesaplanır)
+    if (amount !== undefined && amount > 0 && rate) {
       let name = cleanName(row.text.slice(0, Math.max(0, textIndexOfFold(row.text, f, rate.index))))
       if (!/[A-ZÇĞİÖŞÜ]{2}/i.test(name)) name = pendingName.join(' ')
       r.items.push({ name: name || 'Kalem', rate: rate.rate, amount, ...(pendingQty ?? {}) })

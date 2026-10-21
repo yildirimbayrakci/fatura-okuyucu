@@ -25,12 +25,19 @@ Everything runs offline on this PC; no server, no paid service, no data leaves t
 - **Categories** — ordered rules. Priority: manual choice on the invoice → default category of the counterparty → keywords.
   Keywords are matched against item descriptions/notes first, then the counterparty name; case- and Turkish-character-insensitive (`nakliye` = `NAKLİYE`), with consonant softening (`toprak` matches `TOPRAĞI`).
 - **Excel export** of the filtered list (*Excel ▾* on the Belgeler page), three layouts:
-  - *Fatura raporu* (default): *Faturalar* (one row per invoice, a base/VAT column pair per rate, SUBTOTAL totals that follow Excel filters), *Kategori Özeti*, *KDV Özeti*, *Kalemler* (when XML lines exist). Return (İADE) invoices are summed on their own row, not mixed into categories.
+  - *Fatura raporu* (default): *Faturalar* (one row per invoice, a base/VAT column pair per rate — *KDV Matrahı / KDV* for 20 %, 10 %,
+    1 % and 0 % are always there, empty when no document uses the rate, other rates are added when they occur — SUBTOTAL totals that
+    follow Excel filters), *Kategori Özeti*, *KDV Özeti*, *Kalemler* (when XML lines exist). Return (İADE) invoices are summed on their own row, not mixed into categories.
   - *İşletme Gider Şablonu* / *İşletme Satışlar Şablonu*: the two target templates of the Excel converter (*Mal Alış - Gider* /
     *SATIŞLAR EARŞİV*, see *Tools*), filled from the listed purchases / sales with the same rules (one row per KDV rate, same headers
     and constants). Suggested file name: `İşletme Gider Raporu 27_09_2026.xlsx` / `İşletme Satışlar Raporu 27_09_2026.xlsx` (the day of
     the export, prefixed with the client's name when one is selected). *Belge türü* is EFAT for e-Fatura and EAFAT
-    for e-Arşiv; for receipts, notary receipts, e-SMM and vehicle contracts it is left empty and listed. A preview shows the document and
+    for e-Arşiv; for receipts, notary receipts, e-SMM and vehicle contracts it is left empty and listed. In the expense template the
+    *DBS gider kayıt türü / alt türü* come from the invoice's item lines (the accountant's rules): *kargo* → "Kargo ve Posta Giderleri
+    ( GVK 40/1)", *komisyon* → "Komisyon Giderleri ( GVK 40/1)", *reklam* → "İnternet Reklam Hizmet Alım Giderleri (GVK 40/1)",
+    *platform hizmet bedeli* → "Diğer Hizmet Giderleri ( GVK 40/1 )", two or more of these kinds → "Diğer Hizmet Giderleri ( GVK 40/1 )",
+    always with türü "İndirilecek Giderler (GVK Md. 40)"; only item lines count (not the invoice note, which often says "Kargo Çıkış
+    Kodu"), and an invoice that also has other items (goods + shipping) is listed for checking. A preview shows the document and
     row counts, totals per rate and what to check (documents of the other side or without a client are not written; photos not yet
     checked, undated, foreign currency, tevkifat, G.V. stopajı, other taxes, İade / İstisna types, several clients in one file).
 
@@ -84,8 +91,16 @@ right apart from dotted capitals: OCR often reads *İ* as *I* (*ÇETIN*); correc
   photo can first be tapped to crop / rotate it in the same editor (**Tamam** returns to the tray; the thumbnail shows *Kırpıldı*).
 - **OCR** is PaddleOCR PP-OCRv6 (multilingual, Apache-2.0) run locally with ONNX Runtime in a separate Electron utility process —
   no internet, no paid service. About 10–15 s per photo on a normal office PC.
-- **Several receipts per photo**: each receipt's `TOPLAM` line is an anchor; its column and its header block (tax-office / VKN line and the
-  dense lines above it) give the receipt's boundaries. Bank-slip "TOPLAM … TL" lines and folded receipts are handled.
+- **Several receipts per photo**: each receipt's `TOPLAM` line is an anchor (OCR variants such as "T0PLAM", "10PLAN", "OPLAM" on a cut-off
+  edge; `TOPKDV` or `FİŞ NO` when TOPLAM is unreadable); its column and its header block (tax-office / VKN line and the dense lines above
+  it, stopping at the previous receipt's EKÜ / Z NO / MF lines) give the receipt's boundaries. An anchor's width only takes the nearest
+  amount on its row, so a neighbouring receipt's line can't widen it; bank-slip "TOPLAM … TL" lines (also when the slip's numbers look
+  like a VKN) and folded receipts are handled.
+- **e-Arşiv invoices printed like a receipt** (BİM, File, Pavo POS devices: "E-ARŞİV FATURA", *Fatura No / Belge No*, 11111111111 nihai
+  tüketici) are recognized on the same photo as separate documents (*e-Arşiv*, purchase), not as receipts. Their GİB QR is used when it
+  can be decoded (the slip is cut out and retried with noise removal / 2–2.5× enlargement — thermal-printed QRs are often damaged);
+  otherwise seller name and VKN, belge no, date, ETTN, buyer and the KDV table (rates calculated from the amounts) are read from the text
+  and the document is flagged for checking.
 - **Fields**: business name, VKN/TCKN (validated by check digit; a single misread digit is repaired when exactly one digit fits), date,
   fiş no, EKÜ no, device serial, items with VAT rate, discount, KDV, TOPLAM, payment type. The receipt's time and Z no are not shown
   or stored (the Z no is still read to separate receipts on one photo and stays inside the duplicate-check key).
@@ -106,8 +121,12 @@ right apart from dotted capitals: OCR often reads *İ* as *I* (*ÇETIN*); correc
   The gain is larger with full-resolution photos than with WhatsApp-compressed ones.
 
 Accuracy on the 22 sample receipts (4 photos, incl. photocopies and a tilted/folded receipt): 22/22 found, VKN, date, fiş no, total and KDV
-all correct (`tests/receipts.e2e.test.ts`, truth in `tests/receipts.truth.ts`). The rules were tuned on these samples, so expect lower accuracy
-on new receipt layouts until more samples are added to the truth file.
+all correct (`tests/receipts.e2e.test.ts`, truth in `tests/receipts.truth.ts`). On the second sample set (`examples/new case`, 19 photos with
+86 receipts and 7 receipt-style e-Arşiv invoices, on a rug or glued on binder pages, `tests/receiptPhotos.e2e.test.ts`, truth in
+`tests/receipts.newcase.truth.ts`): the number of documents is right on every photo, 85/86 receipts and 7/7 e-Arşiv found (the miss is a
+faded receipt whose total OCR misreads); VKN 80, date 81, fiş no 83, total 84, KDV 82 of 86; e-Arşiv date / total / KDV 7/7. Dates with a
+two-digit year ("22/07/26") or spaces ("19 07 2026") and "FİŞ NO" misread as "IS NO" / "rt$ NO" are understood. The rules were tuned on
+these samples, so expect lower accuracy on new receipt layouts until more samples are added to the truth files.
 
 ## Clients and workflow (for the accountant)
 
@@ -187,14 +206,15 @@ a sales list while the expense conversion is selected (or the other way round), 
   "Mal Alış - Gider" import template (e.g. "07-26 Mal Alış - Gider", suggested name `08-26 Mal Alış - Gider.xlsx`, prefixed with the
   client's name when the buyer VKN is a known client). One row per KDV rate (an invoice with 1 %, 10 % and 20 % becomes three rows with
   the same date / VKN / number / seller), *Belge tarihi* without the time, *Açıklama* = seller name, rows sorted by *Açıklama*. *Hesap
-  kodu*, *Hesap adı* and the DBS gider kayıt türü / alt türü are left empty for the accountant; the amount goes to *Alınan mal bedeli*.
+  kodu*, *Hesap adı* and the DBS gider kayıt türü / alt türü are left empty for the accountant (the list has no item lines; the same
+  template exported from *Belgeler* fills the DBS columns from the items); the amount goes to *Alınan mal bedeli*.
 - **İşletme Satışlar Dönüşümü**: the e-Arşiv sales list (e.g. "08 SATIŞLAR HAM") becomes the "SATIŞLAR EARŞİV" template (e.g.
   "07-26 SATIŞLAR EARŞİV", suggested name `08-26 SATIŞLAR EARŞİV.xlsx`). One row per KDV rate, in the source order, *Belge tarihi*
   without the time. Cancelled invoices (*Statü* "İptal Edildi") are left out and listed. The buyer's name goes to *Açıklama*, *Adı* and
   *Soyadı* (two words: one each; three or more: the first two are *Adı*, the rest *Soyadı*). *Hesap kodu* and *Hesap adı* are left
   empty (each client has its own account codes; the accountant fills them). Every row gets EAFAT, Normal Satışlar, Mal Satışı /
-  Mal Satışı, işlem türü 1100 and *Nihai tük. satış* EVET; a buyer with a real VKN/TCKN (not 11111111111) gets it in *TCK/VKN* and
-  HAYIR. An *İstisna* invoice at 0 % is treated as an export: *İst./İad. kodu* 301, DBS satış türü "Tam İstisna Kapsamına Giren
+  Mal Satışı, işlem türü 1100 and *Nihai tük. satış* EVET; a buyer with a real 10/11-digit VKN/TCKN (not 11111111111) gets it in
+  *TCK/VKN*, HAYIR and empty *Adı* / *Soyadı*. An *İstisna* invoice at 0 % is treated as an export: *İst./İad. kodu* 301, DBS satış türü "Tam İstisna Kapsamına Giren
   İşlemler", işlem türü empty, and it is listed for checking.
 - The preview shows totals per rate, compared with the source's *Vergiler Hariç Tutar* / *KDV Toplamı*, and what to check: tevkifat
   (columns left empty), additional taxes such as ÖİV (not carried over), *KDV Diğer* (rate calculated), foreign currency (converted with

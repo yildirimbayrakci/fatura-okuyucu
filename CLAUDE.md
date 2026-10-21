@@ -46,18 +46,24 @@ OCR: PaddleOCR PP-OCRv6 small (det + multilingual rec) + ch_ppocr v2 cls, ONNX m
     Both read the integrator invoice list with `readInvoiceList` (one line per KDV rate, date without time; warnings for tevkifat,
     ek vergi, KDV Diğer, currency, totals, duplicates) and fill a `Template` (headers verbatim from the sample, KDV ORANI as a plain number):
     - *İşletme Gider Dönüşümü* (`convertIsletmeGider`): gelen e-Fatura list → "Mal Alış - Gider"; AÇIKLAMA = seller, sorted by AÇIKLAMA;
-      Hesap kodu/adı and DBS gider kayıt türü/alt türü left empty, amount in ALINAN MAL BEDELİ.
+      Hesap kodu/adı left empty, amount in ALINAN MAL BEDELİ. DBS gider kayıt türü/alt türü by `dbsExpense(TemplateDoc.items)`
+      (accountant's rules, 2026-10-02; texts verbatim incl. odd spacing): item line with kargo / komisyon / reklam / platform hizmet
+      bedeli → its alt türü, 2+ kinds → "Diğer Hizmet Giderleri ( GVK 40/1 )", türü "İndirilecek Giderler (GVK Md. 40)"; items with
+      other lines too are warned. The integrator list has no item lines (its *Açıklama* note says "Kargo Çıkış Kodu" on ordinary
+      purchases, so it is not used): empty in the converter, filled only in the Belgeler export.
     - *İşletme Satışlar Dönüşümü* (`convertIsletmeSatis`): e-Arşiv sales list → "SATIŞLAR EARŞİV"; source order; Statü "İptal Edildi"
       skipped (warned); HESAP KODU / HESAP ADI empty (codes differ per client; the accountant fills them); AÇIKLAMA = buyer, ADI/SOYADI
       by `splitPersonName` (3+ words: first two = ADI); constants EAFAT / EVET / Normal Satışlar / Mal Satışı / 1100; buyer with a real
-      VKN/TCKN (`isPlaceholderId` false) → TCK/VKN + NİHAİ TÜK. SATIŞ HAYIR; İstisna invoice at 0 % = export (owner's rule):
+      VKN/TCKN (`isPlaceholderId` false) → TCK/VKN + NİHAİ TÜK. SATIŞ HAYIR + ADI/SOYADI empty (accountant, 2026-10-02); İstisna invoice
+      at 0 % = export (owner's rule):
       İST./İAD. KODU 301, "Tam İstisna Kapsamına Giren İşlemler", İŞLEM TÜRÜ empty, warned.
     The templates are filled from `TemplateDoc`s (`giderSheet` / `satisSheet`, `Converter.build`; `TemplateDoc.code` = BELGE TÜRÜ,
     undefined = the template's EFAT / EAFAT, null = unknown → empty), so the Belgeler export can reuse them.
   - `templateExport.ts` Belgeler *Excel ▾* › *İşletme Gider Şablonu* / *İşletme Satışlar Şablonu* (`Converter.exportName`; file
     `templateExportFileName` = `Converter.exportFile` + export day, e.g. "İşletme Satışlar Raporu 27_09_2026"): `buildTemplateExport(converter, rows)` takes the
     listed rows of the template's direction (`in` / `out`; others and unassigned only counted), groups `inv.vat` per rate, BELGE TÜRÜ by
-    `templateDocCode` (e-Fatura EFAT, e-Arşiv EAFAT, fiş / noter / e-SMM / araç unknown → empty + warning) and warns per document
+    `templateDocCode` (e-Fatura EFAT, e-Arşiv EAFAT, fiş / noter / e-SMM / araç unknown → empty + warning), item names (`inv.lines`,
+    else `itemsText` split on " | "; never the note) for the DBS rule, and warns per document
     (unreviewed photo, undated, currency, tevkifat, stopaj, other taxes). UI: `TemplateExportDialog` (preview + save via `saveSheet`).
   - `clientImport.ts` client list from Excel (`planClientImport`: match by TCKN/VKN, rename + add numbers, create, skip)
   - `archive.ts` Belgeler folder planner (pure): `clientFolder`, `placementFolder`, file names, `planArchive` (store / move / path
@@ -72,10 +78,25 @@ OCR: PaddleOCR PP-OCRv6 small (det + multilingual rec) + ch_ppocr v2 cls, ONNX m
   - `importBatch.ts` "Son yükleme" batches (`addBatch` merges phone/portal uploads within 15 min, `summarizeBatch`)
 - Renderer extras: `ui.tsx` has `usePaged` + `Pager` (100 rows/page); `filters.ts` `clientMatches`; `update.ts` update-status hook;
   `summaryCards.ts` (which four Belgeler summary cards: Satışlar, Alışlar, KDV farkı, İlerleme, Tevkifat, Stopaj, Ba/Bs, Açık sorular).
-  - `receipt/` — `layout.ts` segmentation, `parse.ts` fields + checks (`validate`, `revalidate`), `photo.ts` photo → invoices
-    (`readPhotoCodes`: e-invoice photo without a decoded invoice QR → retry on `upscaleSmooth` 1.5x / 2.5x / 3x, ≤16 MP),
-    `docLines.ts` (`looksLikeEInvoice`, `photoDocLines`: OCR boxes → PDF-like lines, left column then right, label + value joined;
-    used for names on QR photos and as a text fallback via `parsePageText` when no QR; such photos skip receipt parsing / second read),
+  - `receipt/` — `layout.ts` segmentation (`segmentReceipts`): anchors = TOPLAM (`TOTAL_LABEL` incl. OCR variants "T0PLAM" / "10PLAN" /
+    cut-off "OPLAM"), else TOPKDV, else FİŞ NO (`FIS_LABEL`, tolerant: "IS NO", "rt$ NO", "HS-NO"; not POS / İŞLEM / SİPARİŞ / "S No");
+    an anchor's width takes only the nearest amount-only box on its row (a neighbour's "50,320 LT X 65,97" used to widen it and kill the
+    neighbour's anchor); a lower anchor without its own FİŞ NO / VKN line above is the upper one's continuation (bank slips; bank-row
+    numbers like "İŞYERİ NO 2600919662" don't count as VKN lines); header walk stops at the previous receipt's EKÜ / Z NO / MF-serial
+    lines (`RECEIPT_END`). Receipt-style e-Arşiv slips (BİM, File, Pavo; anchor = "E-ARŞİV FATURA" title + nearby Fatura/Belge No / ETTN,
+    or a belge-no line confirmed by ETTN / NİHAİ TÜKETİCİ / GMU; never on A4 pages, `A4_MARK` "Senaryo" / "Özelleştirme") are regions
+    with `kind: 'earsiv'` that own the TOPLAM lines below them until a FİŞ NO. `index.ts` `parsePhotoDocs` → `{ receipts, slips }`
+    (`parseReceiptsFromOcr` = receipts only). `slip.ts` `parseSlip` (belge no with OCR digit fixes, date — year from the belge no when
+    garbled, seller = first legal-suffix line + VKN/VDM/VDN line (a check-digit failure is kept and warned), buyer, ETTN, KDV table:
+    rates computed from amounts because "%" reads as "9"/"96"; BİM prints amounts half a line up, so the total comes from the table and
+    is cross-checked against nearby printed totals) + `slipToInvoice` (GİB QR inside the slip → `invoiceFromQr` with the slip's name;
+    else text, warned). `parse.ts` fields + checks (`validate`, `revalidate`; dates also "19 07 2026" and "TARİH: 22/07/26"; header
+    date / fiş no only above TOPLAM; 0,00 items ignored), `photo.ts` photo → invoices (slips first, QR outside slips = A4 path, A4 text
+    fallback only without slips; `readPhotoCodes`: A4 e-invoice without a decoded QR → `upscaleSmooth` 1.5x / 2.5x / 3x ≤16 MP; each
+    slip region (`slipRegions`) without a GİB QR → crop (+ a slip-width margin below) and retry 1x denoise / 2.5x / 2x denoise;
+    `PhotoCodeReader` takes `{ denoise }` = zxing `tryDenoise`),
+    `docLines.ts` (`looksLikeEInvoice`, `isA4EInvoice` (importer: no second read), `photoDocLines`: OCR boxes → PDF-like lines, left
+    column then right, label + value joined; used for names on QR photos and as a text fallback via `parsePageText` when no QR),
     `refine.ts` second-read selection, `toInvoice.ts` receipt → Invoice, edits, re-read merge
 - `src/ocr/` — `paddle.ts` (PaddleOcr, `loadImage` caps at 2000 px, `cropForOcr`, `recognizeCrop`), `enhance.ts` (shadow
   flattening + faded-ink darkening), `refineRegions.ts` (second read with early stop), `stamp.ts` (blue-ink-only read of a region,
@@ -134,7 +155,9 @@ OCR: PaddleOCR PP-OCRv6 small (det + multilingual rec) + ch_ppocr v2 cls, ONNX m
 
 Sample documents live in **`examples/`** inside the project (git-ignored: real client data): `e-fatura/`, `e-arşiv/` (incl. QR-less
 `1.pdf`–`3.pdf` and the images `Grundig.jpeg` / `HM.jpeg`, `tests/eInvoicePhoto.e2e.test.ts`), `receipt/`
-(the 4 truth-file photos), `notary receipt - makbuz/`, `e-smm/` (20 lawyer e-SMM PDFs with embedded XML), `Araç Satış Sözleşmeleri/`
+(the 4 truth-file photos), `new case/` (2026-10-21: 19 multi-receipt photos incl. 7 with receipt-style e-Arşiv slips, `e_arsiv_*.jpeg`;
+truth `tests/receipts.newcase.truth.ts`, test `tests/receiptPhotos.e2e.test.ts`, `APHOS_DRAW_DIR=<dir>` draws the found regions;
+OCR / QR results cached in `tests/.output/newcase-*`, bump `QR_CACHE` when QR reading changes), `notary receipt - makbuz/`, `e-smm/` (20 lawyer e-SMM PDFs with embedded XML), `Araç Satış Sözleşmeleri/`
 (7 contract photos + `dogru-degerler.json`, the truth for `tests/vehicle.e2e.test.ts`; kept there because it holds private persons'
 names and TCKNs). Tests read them via
 `tests/helpers/samples.ts`; without `examples/` they fall back to the old layout (project inside `yıldoş/`: `../Örnek YKF foto`, `../Örnek faturalar PDF`, `../Gelen E-Arşivler.pdf`).
@@ -206,6 +229,9 @@ APHOS_BENCH=1 npx vitest run tests/receipts.refine.bench.test.ts   # second-read
 It imports the samples into a separate userData, walks the screens (list, drawer, viewer, resize, client/month, processing
 mode keys, clients, client picker, reports, Kobalt theme, settings, phone dialog), writes PNGs + `summary.json` (DOM/canvas checks, re-read
 counts) + `rapor.xlsx`, then quits. Steps live in `App.tsx`. Always read `summary.json`, not only the PNGs.
+With all of `examples/` (~30 photos incl. `new case`) a run takes ~5 minutes; the safety quit is at 20 minutes (`index.ts`; one
+slow first run after a build exceeded the old 10). No `summary.json` + "OCR süreci kapandı (kod 0)" in the log = the safety quit hit
+while OCR was still running, not an OCR crash; rerun.
 The self-test also imports a generated 2500-client Excel list (paging/search timings in `summary.clientImport` etc.). With
 `APHOS_UPDATE_TEST_CONFIG=<app-update.yml pointing to a local generic feed>` it also checks, downloads and verifies an update
 (`summary.update`) without installing it; the updater cache then sits in `%LOCALAPPDATA%\<updaterCacheDirName>`.
@@ -245,8 +271,10 @@ the form fill, downloads a UBL and checks it was imported for the right client (
   as gg.aa.yyyy or picked from the calendar), confirmations use `await ask({ title, message, ok, danger })` (`components/dialogs.tsx`,
   rendered by `<DialogHost />` in `App.tsx`; Turkish buttons, Esc = Vazgeç, Enter = the focused confirm button). Never call
   `confirm()` / `alert()` or add `type="date"` / `type="month"` inputs. Dropdown panels open upward when there is no room below.
-- The receipt parser was tuned on only 4 photos / 22 receipts (22/22 there) — expect lower accuracy on new layouts; add new samples
-  to `tests/receipts.truth.ts` before tuning.
+- The receipt parser was tuned on 4 photos / 22 receipts (22/22) and the 19 `new case` photos (86 receipts + 7 e-Arşiv slips: counts
+  right on every photo, 85/86 + 7/7 found) — expect lower accuracy on new layouts; add new samples to the truth files before tuning and
+  check both e2e tests (a fix for one photo easily breaks another, e.g. the bank-row VKN rule first hid a neighbour's real VD line).
+- Thermal-printed e-Arşiv QRs (BİM) are often unreadable even when cropped (white streaks); the text fallback must stay good.
 - OCR first pass sees at most 2000 px; the phone page uploads 2600 px (4000 px when second read is on).
 - Git for Windows defaults to `core.autocrlf=true`: runtime-read text files arrive with CRLF on a fresh checkout. Split on `/\r?\n/`;
   `.gitattributes` keeps `resources/ocr/**` byte-exact.
@@ -283,7 +311,9 @@ fingerprint, auto move/relink, `_Silinenler`), collect old uploads + copy-out (1
 `Aphos\Gelen Kutusu` watched folder per client (1e) · *Araçlar › Excel dönüştürücü* (İşletme Gider Dönüşümü, İşletme Satışlar Dönüşümü) · Belgeler *Excel ▾*: default report or either
 converter template · per-client category rules (cari + keywords) · e-Arşiv as JPG/PNG (QR upscale retry, names/text fallback from OCR),
 QR-less marketplace e-Arşiv PDFs (n11 / hepsiburada templates) · browser-like tabs (pages + client pages), portal embedded in the
-client tab with a downloads shelf, wide document panel stacks viewer over details.
+client tab with a downloads shelf, wide document panel stacks viewer over details · multi-receipt photo segmentation fixes + receipt-style
+e-Arşiv slips in photos (BİM / File / Pavo; QR crop retry, text fallback) · Fatura raporu always has KDV 20/10/1/0 columns
+(`STANDARD_RATES` in `exportPayload.ts`) · Gider template DBS türü from item keywords · Satış template: real VKN/TCKN → ADI/SOYADI empty.
 
 ## Open items
 
@@ -312,7 +342,14 @@ client tab with a downloads shelf, wide document panel stacks viewer over detail
   EAFAT for e-Arşiv purchases is taken from the sales sample. Ask the accountant for the program's code list.
 - **Excel converter:** two fixed conversions so far (samples in `examples/excel template/<converter name>/`: raw August list + July
   target, so different data). Later: user-defined template-to-template mappings. Open: tevkifat columns (only warned, left empty), whether the
-  accountant wants 61/71 + DBS gider türü suggested per seller (he chose to leave them empty for now).
+  accountant wants 61/71 suggested per seller (he chose to leave them empty for now); whether the converter should also guess the DBS gider
+  türü (the integrator list has no item lines; only seller names / the *Açıklama* note).
+- **Customizable Pano (idea, parked 2026-09-28):** the owner wants Pano turned into a user-built dashboard later. Mockup
+  `design/mockups/pano.html` (fake data): 4-column grid, widgets S/M/L/Tam wide, *Düzenle* mode (drag, width, ⚙ settings, ✕, *Widget ekle*
+  gallery), several dashboards (Günlük / Ay sonu). Widgets: sayı kartı + Dönem durumu + Dikkat (today's Pano content, nothing lost),
+  Belgesi gelmeyenler, Açık sorular, Kapanış tablosu, Ba/Bs izleme, Son yüklemeler, Favori mükellefler, Kısayollar, Yükleme alanı,
+  Notlar, Yapılacaklar, Vergi takvimi (editable preset, caveat), KDV/tevkifat hesaplayıcı, Sistem durumu. Layout, notes and to-dos go in
+  the DB (backups), not localStorage. Undecided: which widgets first, one or several dashboards, client-linked notes shown in client tabs.
 - Ideas not started: e-Fatura registered-user list check, TCMB exchange rates for foreign-currency invoices, text selection in the
   PDF viewer, per-field confidence highlighting in the receipt editor, blur/glare check on the phone page, POS slip as fallback for
   receipt total/date, remembering shop name/rate by VKN, configurable copy format (now `1234,56` / `10.07.2026`).

@@ -1,7 +1,7 @@
 // Belgeler sayfasının Excel çıktısında dönüştürücü şablonları (Araçlar › Excel dönüştürücü'nün hedef şablonları): listedeki
 // alışlar İşletme Gider Şablonu'na ("Mal Alış - Gider"), satışlar İşletme Satışlar Şablonu'na ("SATIŞLAR EARŞİV") yazılır. Satır
 // kuralları convert.ts'te (giderSheet / satisSheet); burada Aphos belgesi -> TemplateDoc (BELGE TÜRÜ kodu, KDV oranı başına
-// satırlar) ve belgeye özgü uyarılar.
+// satırlar, DBS gider türü için kalem adları) ve belgeye özgü uyarılar.
 
 import type { Converter, ConvertIssue, RateTotal, SheetSpec, TemplateDoc, TemplateLine } from './convert'
 import { awaitsReview, DOC_KIND_LABEL, docKind } from './docTypes'
@@ -67,6 +67,12 @@ function rateLines(inv: Invoice): TemplateLine[] {
     .map((x) => ({ rate: x.rate, base: round2(x.base), vat: round2(x.vat) }))
     .filter((x) => x.base || x.vat)
     .sort((a, b) => a.rate - b.rate)
+}
+
+/** Kalem adları: XML / fiş kalemleri, yoksa PDF'ten okunan kalem metni (" | " ile ayrılmış). Belge notu alınmaz. */
+function itemNames(inv: Invoice): string[] {
+  if (inv.lines?.length) return inv.lines.map((l) => l.name)
+  return inv.itemsText?.split('|').map((s) => s.trim()).filter(Boolean) ?? []
 }
 
 function mostCommon(values: string[]): string | undefined {
@@ -138,6 +144,7 @@ export function buildTemplateExport(conv: Converter, rows: Row[]): TemplateExpor
       party: { taxId: r.counterparty.id, name: r.counterparty.name ?? '' },
       lines,
       code,
+      items: itemNames(inv),
     })
   }
 

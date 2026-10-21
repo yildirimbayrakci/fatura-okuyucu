@@ -44,6 +44,10 @@ describe('Excel raporu', () => {
     const headers = (ws.getRow(1).values as unknown[]).slice(1)
     expect(headers).toContain('KDV Matrahı %20')
     expect(headers).toContain('KDV %1')
+    // Belgelerde geçmese de %20 / %10 / %1 / %0 sütunları hep açılır (boş)
+    expect(headers.filter((h) => /^KDV Matrahı %/.test(String(h)))).toEqual(['KDV Matrahı %20', 'KDV Matrahı %10', 'KDV Matrahı %1', 'KDV Matrahı %0'])
+    const col10 = headers.indexOf('KDV %10') + 1
+    expect(ws.getRow(2).getCell(col10).value).toBeNull()
     expect(headers.slice(0, 4)).toEqual(['Yön', 'Mükellef', 'Dönem', 'Durum'])
     expect(ws.getRow(2).getCell(2).value).toBe('BİZ')
     expect(ws.getRow(2).getCell(3).value).toBe('2026-07')

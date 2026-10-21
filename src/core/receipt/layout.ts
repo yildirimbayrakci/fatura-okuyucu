@@ -1,7 +1,8 @@
 // OCR satırlarından fiş bölgelerini ayırma.
 // Her fişte bir kez geçen "TOPLAM" satırı çapa alınır; çapanın sütunu ve üstündeki başlık bloğu
 // (vergi dairesi / VKN satırı ve onun üstündeki sık satırlar) fişin sınırlarını belirler.
-// Aynı fotoğrafta yan yana ve alt alta birden çok fiş olabilir.
+// Aynı fotoğrafta yan yana ve alt alta birden çok fiş olabilir; aralarında fiş gibi basılmış e-Arşiv faturalar da
+// (çapası "E-ARŞİV FATURA" başlığı / belge no satırı; içindeki TOPLAM satırları faturanındır).
 
 export type Pt = [number, number]
 
@@ -32,6 +33,8 @@ export interface ReceiptRegion {
   y1: number
   x2: number
   y2: number
+  /** 'earsiv': yazar kasa / POS'tan fiş gibi basılmış e-Arşiv fatura (BİM, File, Pavo…); yoksa yazar kasa fişi */
+  kind?: 'earsiv'
 }
 
 const ALLOWED = /[^\p{Script=Latin}\p{N}\s.,:;/\\\-*+%#&()'"!?@$=_<>|]/gu
@@ -91,11 +94,38 @@ export function median(values: number[]): number {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2
 }
 
-export const TOTAL_LABEL = /^TOP(?:LAM)?(?![A-Z])(?!\s*KDV)/
+/** "TOPLAM" / "TOP"; OCR'da "T0PLAM", "10PLAN", kenarı kesik fişte "OPLAM" de olabiliyor. */
+export const TOTAL_LABEL = /^(?:TOP(?:LAM)?|[T1I]?[O0]P[L1I][A4][MN])(?![A-Z])(?!\s*KDV)/
+/** TOPLAM okunamamış fişin yedek çapası: "TOPKDV" / "TOP KDV" (kenarı kesik: "OPKDV") */
+const VAT_LABEL = /^[T1I]?[O0]P\s*KDV\b/
 export const AMOUNT_RE = /[*+'"´`×]?\s*(-?\d{1,3}(?:[.,]\d{3})+|-?\d+)[.,](\d{2})(?!\d)/
+/** Yalnız tutar ("*1.050,00", "3.319,61 TL"); satırda başka yazı yok. */
+const AMOUNT_ONLY = /^[^A-Z0-9]{0,3}\s*-?\d{1,3}(?:[.,]?\s?\d{3})*[.,]\s?\d{2}\s*(?:TL|T|E)?$/
 // "T.C." yalnız ardından 11 hane geliyorsa (banka adındaki "T.C. ZİRAAT" sayılmasın)
 const TAX_LINE = /\bV\s*\.?\s*D\b|VERG[I1]|DA[I1]RE|\bVKN\b|\bTCKN\b|\bT\.?\s*C\.?\s*[:.]?\s*\d{11}\b|(?<![\dA-Z])\d{10,11}(?![\dA-Z])|(?<![\dA-Z])\d{3}\s\d{3}\s\d{4,5}(?![\dA-Z])/
-const FIS_LABEL = /\bF[I1]S?\s*N[O0U]\b/
+/** Banka slibi satırları: içlerindeki 10-11 haneli numaralar (işyeri no, RRN…) vergi no sayılmaz. */
+const BANK_LINE = /[I1]S\s*YER|TERM[I1]NAL|BATCH|\bSTAN\b|\bRRN\b|REF\b|REFERANS|ONAY|\bAID\b|PROV|[I1]SLEM|\bPOS\b|\bSN\s*:/
+/**
+ * "FİŞ NO"; OCR'da baştaki "F" çoğu zaman düşüyor ya da bozuluyor ("IS NO", "rt$ NO", "HS-NO", "=is No"). "POS NO",
+ * "İŞLEM NO", "SİPARİŞ NO" ve e-Arşiv fişindeki "S No" (sıra no) sayılmaz.
+ */
+export const FIS_LABEL = /\bF[I1]S?\s*N[O0U]\b|(?:^|[^A-Z0-9])(?!PO)[A-Z]{1,2}S\s*-?\s*N[O0U]\b/
+/**
+ * Fişin son satırları: EKÜ NO, Z NO, "MF" logosu + cihaz sicil no ("MF SD0024327007", "NF JH 20096270", "/F BCK 00007219",
+ * "MFAU 0000015849"). Başlık bloğu yukarı doğru toplanırken bunlarda durulur: üstteki fişe aittirler.
+ */
+const RECEIPT_END = /\bEK[U]\s*N[O0U]|\bZ\s*N[O0U]\b|^\W{0,3}[A-Z]{0,2}F[A-Z]{0,2}\s+(?:[A-Z0-9]{2,3}\s?)?\d{8,10}\s*$/
+
+/** A4 e-Arşiv / e-Fatura sayfası (fotoğrafı, ekran görüntüsü): sayfa tek belgedir, fiş biçimli e-Arşiv aranmaz. */
+export const A4_MARK = /SENARYO|OZELLE?STIRME/
+/** Fiş biçimli e-Arşiv faturanın başlığı: "E-ARŞİV FATURA" (OCR'da "E-Arelv Fatura"; baştaki "E" kesilmiş olabilir). */
+const SLIP_TITLE = /(?:^|\bE\s*[-.]?\s*)AR\w{1,3}V\s*FATURA\b/
+/** Fatura / belge no ya da ETTN satırı */
+const SLIP_NO = /\b(?:FATURA|BELGE)\s*N[O0U]\b|\bETTN/
+/** GİB belge numarası: 3 karakter seri + yıl + 9 hane (OCR'da bazı rakamlar harfe döner) */
+const SLIP_NUMBER = /(?<![A-Z0-9])[A-Z0-9]{3}\s?20[0-9OG]{2}[0-9OISBGZ]{9}(?![A-Z0-9])/
+/** Başlık okunamadıysa belge no satırını doğrulayanlar: ETTN, nihai tüketici, GMU (Pavo) */
+const SLIP_HINT = /\bETTN|N[I1]HA[I1]\s*TUKET|\bGMU\b/
 
 interface Seed {
   y: number
@@ -107,6 +137,8 @@ interface Seed {
   start: number
   /** Fişin bittiği y (alttaki fişin başlangıcı). */
   end: number
+  /** Fiş biçimli e-Arşiv fatura (çapası başlık ya da belge no satırı) */
+  slip?: boolean
 }
 
 function rowMates(boxes: Box[], b: Box, maxGap: number): Box[] {
@@ -119,16 +151,64 @@ const inX = (s: Seed, b: Box) => b.cx >= s.lo && b.cx <= s.hi
 /** Fişin kendi metin genişliği içinde (komşu fişlerin satırları karışmasın). */
 const inCore = (s: Seed, b: Box) => b.cx >= s.x1 - 0.15 * (s.x2 - s.x1) && b.cx <= s.x2 + 0.15 * (s.x2 - s.x1)
 
-/** Fotoğraftaki fiş bölgeleri (soldan sağa, yukarıdan aşağı). */
+/**
+ * Fiş biçimli e-Arşiv faturaların çapaları: başlık ("E-ARŞİV FATURA") ve yakınındaki belge no / ETTN satırı; başlık
+ * okunamamışsa ETTN / "nihai tüketici" / GMU ile doğrulanan belge no satırı. Sütun genişliği bu satırlardan.
+ */
+function slipSeeds(boxes: Box[], H: number): Seed[] {
+  if (boxes.some((b) => A4_MARK.test(b.fold))) return []
+  const out: Seed[] = []
+  const add = (anchor: Box, mates: Box[]) => {
+    const all = [anchor, ...mates]
+    const x1 = Math.min(...all.map((b) => b.x1))
+    const x2 = Math.max(...all.map((b) => b.x2), x1 + 9 * H)
+    const w = x2 - x1
+    const s: Seed = { y: anchor.cy, x1, x2, lo: x1 - 0.3 * w, hi: x2 + 0.3 * w, start: 0, end: Infinity, slip: true }
+    if (out.some((o) => Math.abs(o.y - s.y) < 15 * H && sameCol(o, s))) return
+    out.push(s)
+  }
+  const near = (a: Box, b: Box, up: number, down: number) => b !== a && b.cy > a.cy - up * H && b.cy - a.cy < down * H && Math.abs(b.cx - a.cx) < 14 * H
+  const numbers = boxes.filter((b) => SLIP_NO.test(b.fold))
+  for (const t of boxes) {
+    if (!SLIP_TITLE.test(t.fold)) continue
+    const mates = numbers.filter((b) => near(t, b, 3, 14))
+    if (mates.length) add(t, mates)
+  }
+  for (const n of numbers) {
+    if (!/FATURA|BELGE/.test(n.fold)) continue
+    const row = [n, ...rowMates(boxes, n, 14 * H)]
+    if (!row.some((b) => SLIP_NUMBER.test(b.fold))) continue
+    const hints = boxes.filter((b) => SLIP_HINT.test(b.fold) && near(n, b, 4, 10))
+    if (hints.length) add(n, [...row.filter((b) => SLIP_NUMBER.test(b.fold)), ...hints])
+  }
+  return out
+}
+
+/** Fotoğraftaki fiş bölgeleri (soldan sağa, yukarıdan aşağı); fiş biçimli e-Arşiv faturalar kind 'earsiv'. */
 export function segmentReceipts(boxes: Box[], debug?: (msg: string) => void): ReceiptRegion[] {
   if (!boxes.length) return []
   const H = median(boxes.map((b) => b.h))
+  // Banka slibi satırındaki yalın numara ("İŞYERİ NO" kutusunun sağındaki "2600919662") vergi no sayılmaz. Yalnız numara
+  // kutusu: aynı hizadaki komşu fişin "MALTEPE VD: 3950861962" satırı etkilenmesin.
+  const bankRow = new Set(
+    boxes
+      .filter((b) => BANK_LINE.test(b.fold))
+      .flatMap((b) => [b, ...rowMates(boxes, b, 20 * H).filter((m) => /^\W*\d{10,11}\W*$/.test(m.fold))]),
+  )
+  const isTaxLine = (b: Box) => TAX_LINE.test(b.fold) && !bankRow.has(b)
 
-  // 1) Çapalar: TOPLAM satırları; TOPLAM'ı okunamamış fişler için "FİŞ NO" satırları.
+  // 1) Çapalar: TOPLAM satırları; TOPLAM'ı okunamamış fişler için "TOPKDV" ve "FİŞ NO" satırları.
   let seeds: Seed[] = []
   const addSeed = (label: Box) => {
-    const mates = rowMates(boxes, label, 14 * H).filter((m) => AMOUNT_RE.test(m.fold))
-    const x2 = Math.max(label.x2, ...mates.map((m) => m.x2), label.x1 + 9 * H)
+    // Satırdaki tutar: etiketin sağındaki en yakın, yalnız tutardan oluşan kutu ("TOPLAM 2.300,00 TL" gibi tek kutuda tutar
+    // varsa o). Daha uzaktakiler komşu fişin satırı olabilir (ör. yandaki akaryakıt fişinin "50,320 LT X 65,97" satırı);
+    // çapa genişlerse komşunun çapası elenirdi.
+    const amount = AMOUNT_RE.test(label.fold)
+      ? undefined
+      : rowMates(boxes, label, 14 * H)
+          .filter((m) => AMOUNT_ONLY.test(m.fold))
+          .sort((a, b) => a.x1 - b.x1)[0]
+    const x2 = Math.max(label.x2, amount?.x2 ?? 0, label.x1 + 9 * H)
     const w = x2 - label.x1
     const s: Seed = { y: label.cy, x1: label.x1, x2, lo: label.x1 - 0.3 * w, hi: x2 + 0.3 * w, start: 0, end: Infinity }
     // Aynı fişe ait ikinci çapa (ör. OCR satırı ikiye böldü) eklenmesin
@@ -136,6 +216,9 @@ export function segmentReceipts(boxes: Box[], debug?: (msg: string) => void): Re
     seeds.push(s)
   }
   for (const b of boxes) if (TOTAL_LABEL.test(b.fold) && !/ARA\s*TOP/.test(b.fold)) addSeed(b)
+  for (const b of boxes) {
+    if (VAT_LABEL.test(b.fold) && !seeds.some((s) => inX(s, b) && Math.abs(s.y - b.cy) < 4 * H)) addSeed(b)
+  }
   for (const b of boxes) {
     if (!FIS_LABEL.test(b.fold)) continue
     const covered = seeds.some((s) => inX(s, b) && s.y > b.cy && s.y - b.cy < 20 * H)
@@ -151,11 +234,28 @@ export function segmentReceipts(boxes: Box[], debug?: (msg: string) => void): Re
       .filter((p) => sameCol(p, s) && p.y < s.y - 2 * H)
       .pop()
     if (!prev) return true
-    return boxes.some((b) => inX(s, b) && b.cy > prev.y + 0.5 * H && b.cy < s.y && (FIS_LABEL.test(b.fold) || TAX_LINE.test(b.fold)))
+    return boxes.some((b) => inX(s, b) && b.cy > prev.y + 0.5 * H && b.cy < s.y && (FIS_LABEL.test(b.fold) || isTaxLine(b)))
   })
+
+  // 2b) Fiş biçimli e-Arşiv faturalar: altlarındaki TOPLAM satırları (toplam, banka slibi) faturanındır. Aradaki satırlarda
+  //     fiş no yoksa (e-Arşivde "Fatura No" / "Sıra No" yazar) çapa e-Arşive katılır.
+  const slips = slipSeeds(boxes, H)
+  if (slips.length) {
+    seeds = seeds.filter(
+      (s) =>
+        !slips.some(
+          (e) =>
+            sameCol(e, s) &&
+            s.y > e.y - 2 * H &&
+            !boxes.some((b) => inCore(s, b) && b.cy > e.y && b.cy < s.y && FIS_LABEL.test(b.fold)),
+        ),
+    )
+    seeds = [...seeds, ...slips].sort((a, b) => a.y - b.y)
+  }
   if (!seeds.length) return []
 
-  // 3) Her çapanın başlangıcı: üstündeki en yakın vergi satırı ve onun üstündeki sık başlık satırları.
+  // 3) Her çapanın başlangıcı: üstündeki en yakın vergi satırı ve onun üstündeki sık başlık satırları. e-Arşivde başlığın
+  //    üstündeki unvan / adres bloğu (logo boşluğu biraz daha büyük olabilir), alttaki fişin son satırlarına kadar.
   for (const [k, s] of seeds.entries()) {
     const prev = seeds
       .slice(0, k)
@@ -163,12 +263,23 @@ export function segmentReceipts(boxes: Box[], debug?: (msg: string) => void): Re
       .pop()
     const floor = prev ? prev.y + 0.5 * H : -Infinity
     const above = boxes.filter((b) => inCore(s, b) && b.cy < s.y - 0.5 * H && b.cy > floor).sort((a, b) => a.cy - b.cy)
-    const tax = [...above].reverse().find((b) => TAX_LINE.test(b.fold) && s.y - b.cy < 28 * H)
+    if (s.slip) {
+      let edge = s.y - 0.5 * H
+      let top = s.y
+      for (const b of [...above].reverse()) {
+        if (edge - b.y2 > 3 * H || RECEIPT_END.test(b.fold)) break
+        edge = Math.min(edge, b.y1)
+        top = b.cy
+      }
+      s.start = top - 0.3 * H
+      continue
+    }
+    const tax = [...above].reverse().find((b) => isTaxLine(b) && s.y - b.cy < 28 * H)
     if (tax) {
       let top = tax
       for (const b of [...above].reverse()) {
         if (b.cy >= tax.cy) continue
-        if (top.y1 - b.y2 > 2.4 * H) break
+        if (top.y1 - b.y2 > 2.4 * H || RECEIPT_END.test(b.fold)) break
         top = b
       }
       s.start = top.cy - 0.3 * H
@@ -194,7 +305,9 @@ export function segmentReceipts(boxes: Box[], debug?: (msg: string) => void): Re
     s.end = below.length ? Math.min(...below.map((t) => t.start)) : Infinity
   }
 
-  if (debug) for (const s of seeds) debug(`seed y=${Math.round(s.y)} x=${Math.round(s.x1)}-${Math.round(s.x2)} start=${Math.round(s.start)} end=${Math.round(s.end)}`)
+  if (debug)
+    for (const s of seeds)
+      debug(`${s.slip ? 'slip' : 'seed'} y=${Math.round(s.y)} x=${Math.round(s.x1)}-${Math.round(s.x2)} start=${Math.round(s.start)} end=${Math.round(s.end)}`)
 
   // 5) Kutu ataması: dikey aralığı ve sütunu kutuyu kapsayan fişlerden merkezi en yakın olanı.
   const assigned = new Map<Seed, Box[]>(seeds.map((s) => [s, []]))
@@ -215,6 +328,7 @@ export function segmentReceipts(boxes: Box[], debug?: (msg: string) => void): Re
       y1: Math.min(...bs.map((b) => b.y1)),
       x2: Math.max(...bs.map((b) => b.x2)),
       y2: Math.max(...bs.map((b) => b.y2)),
+      ...(s.slip ? { kind: 'earsiv' as const } : {}),
     })
   }
   const W = Math.max(...boxes.map((b) => b.x2))

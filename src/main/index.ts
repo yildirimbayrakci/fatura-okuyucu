@@ -627,8 +627,9 @@ app.whenReady().then(async () => {
   registerIpc()
   applySavedTheme()
   createWindow()
-  // Güvenlik ağı: otomatik test takılırsa kapanır (örnek klasöründe fiş OCR'ı birkaç dakika sürebilir)
-  if (selfTestOut) setTimeout(() => app.quit(), 600_000)
+  // Güvenlik ağı: otomatik test takılırsa kapanır. Örnek klasöründe ~30 fotoğraf var (examples/new case); test normalde
+  // ~5 dakika sürüyor ama yavaş bir ilk çalıştırmada OCR 10 dakikayı aştı, sınır 20 dakika.
+  if (selfTestOut) setTimeout(() => app.quit(), 1_200_000)
   else setTimeout(() => void dailyBackup().catch((err) => console.error('Otomatik yedek alınamadı', err)), 20_000)
 })
 

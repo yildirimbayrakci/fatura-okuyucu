@@ -278,6 +278,17 @@ function cubicTable(srcLen: number, dstLen: number, factor: number) {
   return { idx, wts }
 }
 
+/** Görüntünün bir dikdörtgenini (görüntü sınırlarına kırpılmış) kopyalar. */
+export function cropRaster(img: RasterImage, r: { x: number; y: number; w: number; h: number }): RasterImage {
+  const x0 = Math.max(0, Math.floor(r.x))
+  const y0 = Math.max(0, Math.floor(r.y))
+  const w = Math.max(1, Math.min(img.width, Math.ceil(r.x + r.w)) - x0)
+  const h = Math.max(1, Math.min(img.height, Math.ceil(r.y + r.h)) - y0)
+  const data = new Uint8ClampedArray(w * h * 4)
+  for (let y = 0; y < h; y++) data.set(img.data.subarray(((y0 + y) * img.width + x0) * 4, ((y0 + y) * img.width + x0 + w) * 4), y * w * 4)
+  return { data, width: w, height: h }
+}
+
 /**
  * Görüntüyü gri tonlamada kübik (yumuşak) büyütür. Düşük çözünürlüklü ekran görüntüsündeki / fotoğraftaki sık karekodda
  * modüller 2-3 pikselde kalınca JPEG bozulmasıyla çözülemiyor; kübik büyütme çözücünün eşiklemesine yardım ediyor

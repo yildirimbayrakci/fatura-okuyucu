@@ -82,9 +82,12 @@ export function rateKey(rate: number): string {
   return formatRate(rate)
 }
 
+/** Raporda belgelerde geçmese de her zaman sütunu açılan KDV oranları (mali müşavirin isteği); diğer oranlar geçerse eklenir. */
+export const STANDARD_RATES = [20, 10, 1, 0]
+
 export function buildExportPayload(rows: Row[], db: Db, filterDescription: string, now = new Date()): ExportPayload {
   const clientName = new Map(db.settings.clients.map((c) => [c.id, c.name]))
-  const rates = [...new Set(rows.flatMap((r) => r.inv.vat.map((v) => v.rate)))].sort((a, b) => b - a)
+  const rates = [...new Set([...STANDARD_RATES, ...rows.flatMap((r) => r.inv.vat.map((v) => v.rate))])].sort((a, b) => b - a)
   const sorted = [...rows].sort((a, b) => a.inv.date.localeCompare(b.inv.date) || a.inv.no.localeCompare(b.inv.no))
   return {
     title: 'Fatura Raporu',

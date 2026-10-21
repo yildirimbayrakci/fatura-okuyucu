@@ -10,7 +10,7 @@ import { invoiceFromUbl } from '../../../core/build'
 import { PdfDocument, type RasterImage } from '../../../core/pdfium'
 import { readPdf, type PdfEngine } from '../../../core/pdfPipeline'
 import { looksLikeEInvoice } from '../../../core/receipt/docLines'
-import { invoicesFromPhoto, readPhotoCodes, type PhotoCode } from '../../../core/receipt/photo'
+import { invoicesFromPhoto, readPhotoCodes, slipRegions, type PhotoCode } from '../../../core/receipt/photo'
 import { invoicesFromSmmXml, isSmmXml } from '../../../core/smm'
 import { isVehicleContract } from '../../../core/vehicle'
 import { decodeXml } from '../../../core/text'
@@ -110,9 +110,9 @@ async function processOne(
   return { invoices: [], problems: [prefix + 'Desteklenmeyen dosya türü'] }
 }
 
-async function readCodes(img: RasterImage): Promise<PhotoCode[]> {
+async function readCodes(img: RasterImage, opts: { denoise?: boolean } = {}): Promise<PhotoCode[]> {
   const data = new ImageData(img.data as Uint8ClampedArray<ArrayBuffer>, img.width, img.height)
-  const results = await readBarcodes(data, { formats: ['QRCode'], tryHarder: true, maxNumberOfSymbols: 12 })
+  const results = await readBarcodes(data, { formats: ['QRCode'], tryHarder: true, tryDenoise: !!opts.denoise, maxNumberOfSymbols: 12 })
   return results
     .filter((r) => r.isValid)
     .map((r) => {
@@ -127,9 +127,10 @@ async function readCodes(img: RasterImage): Promise<PhotoCode[]> {
 
 /**
  * Fotoğraftaki karekodlar (konumlarıyla). EXIF yönü tarayıcı tarafından uygulanır (OCR ile aynı koordinatlar).
- * eInvoice: e-Arşiv / e-Fatura görünüyorsa karekod çıkmadığında büyütülerek yeniden denenir.
+ * eInvoice: e-Arşiv / e-Fatura görünüyorsa karekod çıkmadığında büyütülerek yeniden denenir; slips: fiş biçimli e-Arşiv
+ * bölgeleri, karekodu çıkmazsa bölge kesilerek yeniden denenir.
  */
-async function photoCodes(bytes: Uint8Array, eInvoice: boolean): Promise<PhotoCode[]> {
+async function photoCodes(bytes: Uint8Array, eInvoice: boolean, slips: ReturnType<typeof slipRegions>): Promise<PhotoCode[]> {
   await getEngine()
   const bmp = await createImageBitmap(new Blob([bytes as Uint8Array<ArrayBuffer>]))
   const canvas = new OffscreenCanvas(bmp.width, bmp.height)
@@ -137,7 +138,7 @@ async function photoCodes(bytes: Uint8Array, eInvoice: boolean): Promise<PhotoCo
   ctx.drawImage(bmp, 0, 0)
   bmp.close()
   const img = ctx.getImageData(0, 0, canvas.width, canvas.height)
-  return readPhotoCodes({ data: img.data, width: img.width, height: img.height }, readCodes, eInvoice)
+  return readPhotoCodes({ data: img.data, width: img.width, height: img.height }, readCodes, eInvoice, slips)
 }
 
 // Görüntüleyicide açık belgeler (sayfalar kaydırıldıkça yeniden açmadan çizilir). En fazla birkaç belge açık tutulur.
@@ -219,7 +220,7 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
       // Araç satış sözleşmesinde karekod yok: büyük fotoğrafta boşuna aranmasın
       if (!isVehicleContract(msg.ocr.lines)) {
         try {
-          codes = await photoCodes(msg.bytes, looksLikeEInvoice(msg.ocr.lines))
+          codes = await photoCodes(msg.bytes, looksLikeEInvoice(msg.ocr.lines), slipRegions(msg.ocr.lines))
         } catch {
           // Tarayıcının çözemediği biçim (ör. HEIC): karekodsuz devam
         }
