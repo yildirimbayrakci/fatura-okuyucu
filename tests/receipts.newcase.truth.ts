@@ -12,7 +12,8 @@ export interface NewTruthReceipt {
 }
 
 export interface TruthSlip {
-  no: string
+  /** undefined: fotoğrafta tam görünmüyor (ör. rulonun kenar şeridinin altında); okunan no boş kalmalı, tahmin edilmemeli */
+  no?: string
   date: string
   sellerId: string
   total: number
@@ -134,6 +135,34 @@ export const NEW_TRUTH: Record<string, NewTruthReceipt[]> = {
     { ids: ['0720162128'], date: '2026-06-17', fisNo: '17', total: 430, vat: 39.09 },
     { ids: ['3760291060'], date: '2026-06-17', fisNo: '69', total: 3319.61, vat: 553.27 },
   ],
+  // 2026-11-24: muhasebecinin okunamayan örnekleri (aphos hatalı)
+  '2026-09-09_144254-5bdb-image.jpg': [
+    { ids: ['33697260860'], date: '2026-09-09', fisNo: '13', total: 1680, vat: 152.73 },
+    { ids: ['7690007614'], date: '2026-09-10', fisNo: '125', total: 2000, vat: 333.33 },
+    { ids: ['2111278658'], date: '2026-09-10', fisNo: '5', total: 3000, vat: 500 },
+    { ids: ['5480161605', '32191342522'], date: '2026-09-11', fisNo: '24', total: 700, vat: 63.64 },
+    { ids: ['12622952650'], date: '2026-09-12', fisNo: '5', total: 450, vat: 75 },
+    { ids: ['1250048819'], date: '2026-09-15', fisNo: '30', total: 2000, vat: 333.33 },
+  ],
+  '2026-09-09_191902-419c-image.jpg': [
+    { ids: ['1090238408'], date: '2026-09-02', fisNo: '16', total: 520, vat: 47.27 },
+    { ids: ['0911317885'], date: '2026-09-06', fisNo: '120', total: 797.39, vat: 132.9 },
+    { ids: ['48703414168'], date: '2026-09-09', fisNo: '9', total: 3000, vat: 500 },
+    { ids: ['7980358492'], date: '2026-09-13', fisNo: '46', total: 704.25, vat: 117.38 },
+    { ids: ['5300219232'], date: '2026-09-14', fisNo: '3', total: 600, vat: 100 },
+    { ids: ['2582280921'], date: '2026-09-15', fisNo: '11', total: 1700, vat: 154.55 },
+    { ids: ['4510634344'], date: '2026-09-16', fisNo: '58', total: 927.19, vat: 154.53 },
+    { ids: ['50530046092'], date: '2026-09-16', fisNo: '142', total: 940, vat: 85.45 },
+  ],
+  '2026-10-14_144237-44df-image.jpg': [
+    { ids: ['12923957378'], date: '2026-10-14', fisNo: '4', total: 1500, vat: 136.36 },
+    { ids: ['12923957378'], date: '2026-10-17', fisNo: '4', total: 2800, vat: 254.55 },
+    { ids: ['12923957378'], date: '2026-10-19', fisNo: '13', total: 815, vat: 74.09 },
+    { ids: ['3760291060'], date: '2026-10-20', fisNo: '12', total: 780.73, vat: 130.12 },
+    { ids: ['0280449408'], date: '2026-10-27', fisNo: '322', total: 790, vat: 131.67 },
+    { ids: ['12923957378'], date: '2026-10-22', fisNo: '10', total: 800, vat: 72.73 },
+    { ids: ['12923957378'], date: '2026-10-29', fisNo: '4', total: 1750, vat: 159.09 },
+  ],
 }
 
 export const NEW_SLIPS: Record<string, TruthSlip[]> = {
@@ -144,4 +173,8 @@ export const NEW_SLIPS: Record<string, TruthSlip[]> = {
   'e_arsiv_7.jpeg': [{ no: 'T072026040280165', date: '2026-07-08', sellerId: '1750051846', total: 930.5, vat: 86.44 }],
   'e_arsiv_8.jpeg': [{ no: 'T062026160375540', date: '2026-06-25', sellerId: '1750051846', total: 110, vat: 8.92 }],
   'e_arsiv_single.jpeg': [{ no: 'Y062026006040471', date: '2026-06-19', sellerId: '3871427056', total: 3547.1, vat: 64.7 }],
+  // Pavo; karekod GİB'in değil (p.pavo.com.tr bağlantısı)
+  '2026-09-09_144254-5bdb-image.jpg': [{ no: 'X222026000019695', date: '2026-09-10', sellerId: '1910168982', total: 1610.4, vat: 226.03 }],
+  // Buruşuk; belge no ve ETTN'nin son hanesi rulonun kenar şeridinin altında, karekod fotoğrafta yok
+  '2026-10-14_144237-44df-image.jpg': [{ date: '2026-10-29', sellerId: '12151216100', total: 2639, vat: 239.91 }],
 }

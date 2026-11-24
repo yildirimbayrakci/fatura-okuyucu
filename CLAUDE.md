@@ -38,7 +38,8 @@ OCR: PaddleOCR PP-OCRv6 small (det + multilingual rec) + ch_ppocr v2 cls, ONNX m
   - `qr.ts`, `pdfText.ts`, `pdfium.ts`, `pdfPipeline.ts` (`readPdf`: pages + embedded e-SMM XML), `ubl.ts` — invoice readers
   - `notary.ts` noter makbuzu · `smm.ts` e-SMM (GİB `eArsivVeri` XML, standard + short QR, text layer) · `docTypes.ts` document kinds
   - `vehicle.ts` araç satış sözleşmesi from photo OCR (`isVehicleContract`, `stampRegion`, `stampNumber`, parties by column, body
-    fallback) · `money.ts` `parseTrWords` (amount in words)
+    fallback; OCR variants: "SATI BEDELI" (Ş dropped, `PRICE_LABEL`), a phone number glued to the label ("ALICI5362776649"),
+    Ğ read as "Č") · `money.ts` `parseTrWords` (amount in words)
   - `categorize.ts` client assignment (`assignClients`) + direction + category · `report.ts` rows (`buildRows`), summaries
   - `work.ts` per-client status / booking period / closed months · `reports.ts` VAT summary, Ba/Bs, invoice-number gaps
   - `convert.ts` Excel converter (Araçlar): `SheetCell` / `SheetSpec`, header lookup by folded name (`findHeader`), `CONVERTERS`,
@@ -89,9 +90,15 @@ OCR: PaddleOCR PP-OCRv6 small (det + multilingual rec) + ch_ppocr v2 cls, ONNX m
     (`parseReceiptsFromOcr` = receipts only). `slip.ts` `parseSlip` (belge no with OCR digit fixes, date — year from the belge no when
     garbled, seller = first legal-suffix line + VKN/VDM/VDN line (a check-digit failure is kept and warned), buyer, ETTN, KDV table:
     rates computed from amounts because "%" reads as "9"/"96"; BİM prints amounts half a line up, so the total comes from the table and
-    is cross-checked against nearby printed totals) + `slipToInvoice` (GİB QR inside the slip → `invoiceFromQr` with the slip's name;
+    is cross-checked against nearby printed totals; crumpled slip without readable totals: item amounts summed, accepted only if
+    the sum's digits appear in the garbled TOPLAM row ("26390011" = 2.639,00 TL), VAT from the item rates; ETTN label "ETIN" and "/"
+    for "f" accepted; date "10.09 2026"; a partly read belge no is never completed (its end can be under the roll's edge stripe), only
+    shown in the warning) + `slipToInvoice` (GİB QR inside the slip → `invoiceFromQr` with the slip's name;
     else text, warned). `parse.ts` fields + checks (`validate`, `revalidate`; dates also "19 07 2026" and "TARİH: 22/07/26"; header
-    date / fiş no only above TOPLAM; 0,00 items ignored), `photo.ts` photo → invoices (slips first, QR outside slips = A4 path, A4 text
+    date / fiş no only above TOPLAM ("FIS: C46" without NO too); 0,00 items ignored; single-rate receipt uses the printed KDV (device
+    rounding 117,38 vs 117,37 from the base); no valid ID → a VD-line TCKN with one misread digit is repaired by `repairTckn` (unique
+    fix under both check digits) and warned (`taxIdRead`); name walk skips slogans ("YİNE BEKLERİZ") and takes "SHELL PETROL A.Ş."
+    from "… A.Ş. ŞEVKAT MAH."), `photo.ts` photo → invoices (slips first, QR outside slips = A4 path, A4 text
     fallback only without slips; `readPhotoCodes`: A4 e-invoice without a decoded QR → `upscaleSmooth` 1.5x / 2.5x / 3x ≤16 MP; each
     slip region (`slipRegions`) without a GİB QR → crop (+ a slip-width margin below) and retry 1x denoise / 2.5x / 2x denoise;
     `PhotoCodeReader` takes `{ denoise }` = zxing `tryDenoise`),
@@ -100,7 +107,11 @@ OCR: PaddleOCR PP-OCRv6 small (det + multilingual rec) + ch_ppocr v2 cls, ONNX m
     `refine.ts` second-read selection, `toInvoice.ts` receipt → Invoice, edits, re-read merge
 - `src/ocr/` — `paddle.ts` (PaddleOcr, `loadImage` caps at 2000 px, `cropForOcr`, `recognizeCrop`), `enhance.ts` (shadow
   flattening + faded-ink darkening), `refineRegions.ts` (second read with early stop), `stamp.ts` (blue-ink-only read of a region,
-  OCR request kind `stamp` / IPC `ocrStamp`), `geometry.ts`, `image.ts`
+  OCR request kind `stamp` / IPC `ocrStamp`; no 5-digit number in the whole region → overlapping horizontal bands, ≥2 bands must
+  agree: a hand-stamped date over the number made the detector merge both into one box; still nothing → faint light-blue stamp:
+  located in a gamma-boosted blue map (`faintBlueImage`), read from the original color crop of that quad (the blue map breaks thin
+  light strokes, "2" → "4"; `PaddleOcr.detectQuads` / `readQuads`), color and red-channel reads must agree, line marked `guess` →
+  belge no filled with a "tahmin edildi; kontrol edin" warning), `geometry.ts`, `image.ts`
 - `src/main/` — `index.ts` window, `app://` protocol + CSP, IPC, self-test hooks, flush-before-close · `store.ts` `Storage`
   (electron-free: JSON → SQLite migration with verify, JSON fallback, serialized writes, legacy copy from `%APPDATA%\Fatura Okuyucu`)
   · `archive.ts` Belgeler file ops (hash, copy vs move, ZIP entry extraction, "(2)" names, hard links, locate by SHA-256, `_Silinenler`)
@@ -157,9 +168,11 @@ Sample documents live in **`examples/`** inside the project (git-ignored: real c
 `1.pdf`–`3.pdf` and the images `Grundig.jpeg` / `HM.jpeg`, `tests/eInvoicePhoto.e2e.test.ts`), `receipt/`
 (the 4 truth-file photos), `new case/` (2026-10-21: 19 multi-receipt photos incl. 7 with receipt-style e-Arşiv slips, `e_arsiv_*.jpeg`;
 truth `tests/receipts.newcase.truth.ts`, test `tests/receiptPhotos.e2e.test.ts`, `APHOS_DRAW_DIR=<dir>` draws the found regions;
-OCR / QR results cached in `tests/.output/newcase-*`, bump `QR_CACHE` when QR reading changes), `notary receipt - makbuz/`, `e-smm/` (20 lawyer e-SMM PDFs with embedded XML), `Araç Satış Sözleşmeleri/`
-(7 contract photos + `dogru-degerler.json`, the truth for `tests/vehicle.e2e.test.ts`; kept there because it holds private persons'
-names and TCKNs). Tests read them via
+OCR / QR results cached in `tests/.output/newcase-*`, bump `QR_CACHE` when QR reading changes; 2026-11-24: + 3 photos from the
+accountant's "aphos hatalı" folder, `2026-09-09_*` / `2026-10-14_*`), `notary receipt - makbuz/`, `e-smm/` (20 lawyer e-SMM PDFs with embedded XML), `Araç Satış Sözleşmeleri/`
+(11 contract photos + `dogru-degerler.json`, the truth for `tests/vehicle.e2e.test.ts`; `stampFaint` = stamp too faint, must stay empty
+rather than wrong; kept there because it holds private persons' names and TCKNs). `e-arşiv/ödeal satış faturaları.pdf`: 18 Ödeal
+e-Arşivs in one PDF ("Vergi No" label and number on separate lines). Tests read them via
 `tests/helpers/samples.ts`; without `examples/` they fall back to the old layout (project inside `yıldoş/`: `../Örnek YKF foto`, `../Örnek faturalar PDF`, `../Gelen E-Arşivler.pdf`).
 Use `APHOS_SELFTEST_INPUT=<project>/examples` for the screenshot self-test.
 
@@ -271,8 +284,8 @@ the form fill, downloads a UBL and checks it was imported for the right client (
   as gg.aa.yyyy or picked from the calendar), confirmations use `await ask({ title, message, ok, danger })` (`components/dialogs.tsx`,
   rendered by `<DialogHost />` in `App.tsx`; Turkish buttons, Esc = Vazgeç, Enter = the focused confirm button). Never call
   `confirm()` / `alert()` or add `type="date"` / `type="month"` inputs. Dropdown panels open upward when there is no room below.
-- The receipt parser was tuned on 4 photos / 22 receipts (22/22) and the 19 `new case` photos (86 receipts + 7 e-Arşiv slips: counts
-  right on every photo, 85/86 + 7/7 found) — expect lower accuracy on new layouts; add new samples to the truth files before tuning and
+- The receipt parser was tuned on 4 photos / 22 receipts (22/22) and the 22 `new case` photos (107 receipts + 9 e-Arşiv slips: counts
+  right on every photo, 106/107 + 9/9 found) — expect lower accuracy on new layouts; add new samples to the truth files before tuning and
   check both e2e tests (a fix for one photo easily breaks another, e.g. the bank-row VKN rule first hid a neighbour's real VD line).
 - Thermal-printed e-Arşiv QRs (BİM) are often unreadable even when cropped (white streaks); the text fallback must stay good.
 - OCR first pass sees at most 2000 px; the phone page uploads 2600 px (4000 px when second read is on).
@@ -313,7 +326,9 @@ converter template · per-client category rules (cari + keywords) · e-Arşiv as
 QR-less marketplace e-Arşiv PDFs (n11 / hepsiburada templates) · browser-like tabs (pages + client pages), portal embedded in the
 client tab with a downloads shelf, wide document panel stacks viewer over details · multi-receipt photo segmentation fixes + receipt-style
 e-Arşiv slips in photos (BİM / File / Pavo; QR crop retry, text fallback) · Fatura raporu always has KDV 20/10/1/0 columns
-(`STANDARD_RATES` in `exportPayload.ts`) · Gider template DBS türü from item keywords · Satış template: real VKN/TCKN → ADI/SOYADI empty.
+(`STANDARD_RATES` in `exportPayload.ts`) · Gider template DBS türü from item keywords · Satış template: real VKN/TCKN → ADI/SOYADI empty ·
+reading fixes from the accountant's failed samples (2026-11-24: contract price / buyer labels + stamp bands, crumpled e-Arşiv slips,
+receipt fiş no / KDV rounding / TCKN repair / names, Ödeal PDF seller name).
 
 ## Open items
 

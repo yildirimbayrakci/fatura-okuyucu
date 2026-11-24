@@ -76,11 +76,17 @@ export function pickBest(original: ParsedReceipt, candidates: ParsedReceipt[]): 
   const others = all.filter((c) => c !== best).sort((a, b) => receiptScore(b) - receiptScore(a))
   let merged: ParsedReceipt = { ...best, region: original.region }
   let filled = false
+  // Tek rakamı düzeltilerek alınmış vergi no yerine başka okumada doğrudan geçerli okunan tercih edilir
+  const direct = merged.taxIdRead ? others.find((o) => o.taxId && !o.taxIdRead) : undefined
+  if (direct) {
+    merged = { ...merged, taxId: direct.taxId, taxIdKind: direct.taxIdKind, taxIdRead: undefined }
+    filled = true
+  }
   for (const k of FILLABLE) {
     if (merged[k] !== undefined) continue
     const src = others.find((o) => o[k] !== undefined)
     if (src) {
-      merged = { ...merged, [k]: src[k] }
+      merged = { ...merged, [k]: src[k], ...(k === 'taxId' ? { taxIdRead: src.taxIdRead } : {}) }
       filled = true
     }
   }

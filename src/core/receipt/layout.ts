@@ -10,6 +10,8 @@ export interface OcrLineIn {
   quad: Pt[]
   text: string
   score: number
+  /** Damga okumasında: soluk damgadan tahmin (kesin sayılmaz) */
+  guess?: boolean
 }
 
 export interface Box {

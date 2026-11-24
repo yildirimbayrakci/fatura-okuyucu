@@ -42,7 +42,8 @@ const NUMBER = /(?<![A-Z0-9])([A-Z0-9]{3})\s?(20[0-9OG]{2}[0-9OISBGZD]{9})(?![A-
 const BUYER = /M[UÜ]STER[I1]|N[I1]HA[I1]|TCKN\s*\/\s*VKN|ALICI/
 const SELLER_ID = /\bVKN\b|\bV\s*D\s*[MN]?\b|VERG[I1]\s*DA[I1]RE|MUKELLEF/
 const LEGAL = /\bA\s*\.?\s*[S$]\b|ANON[I1]M|L[I1]M[I1]TED|\bLTD\b|\bST[I1]\b|S[I1]RKET/
-const STRICT_DATE = /(\d{1,2})\s*[./-]\s*(\d{1,2})\s*[./-]\s*(20\d{2})(?!\d)/
+// Yıldan önceki nokta boşluk okunabiliyor: "10.09 2026 18 25"
+const STRICT_DATE = /(\d{1,2})\s*[./-]\s*(\d{1,2})(?:\s*[./-]\s*|\s+)(20\d{2})(?!\d)/
 const LOOSE_DATE = /(\d{1,2})\s*[./-]\s*(\d{1,2})\s*[./-]\s*20\d/
 
 const ddmm = (d: number, m: number, y: string) =>
@@ -51,29 +52,43 @@ const ddmm = (d: number, m: number, y: string) =>
 /** "G141016672" -> "6141016672": rakam dizisinin başındaki harfe dönmüş rakam. */
 const fixLeadingDigit = (s: string) => s.replace(/(?<![A-Za-z])[OGISBZD](?=\d{8,10}(?!\d))/g, (c) => OCR_DIGIT[c] ?? c)
 
-function belgeNo(rows: Row[]): string | undefined {
+/** Eksik okunmuş belge no ("RPQ202600000741": son hanesi fiş rulosunun kenar şeridinin altında kalmış) */
+const PARTIAL_NUMBER = /(?<![A-Z0-9])([A-Z0-9]{3}\s?20\d{2}\d{4,8})(?![A-Z0-9])/
+
+/** no: tam okunan belge no; partial: yalnız bir kısmı okunabildiyse o kısım (tahmin edilmez, kullanıcıya gösterilir) */
+function belgeNo(rows: Row[]): { no?: string; partial?: string } {
   const read = (f: string) => {
     const m = NUMBER.exec(f)
     return m ? m[1] + [...m[2]].map((c) => OCR_DIGIT[c] ?? c).join('') : undefined
   }
-  for (const r of rows) {
-    if (!NO_LABEL.test(r.fold)) continue
-    const n = read(r.fold.replace(/^.*?\b(?:FATURA|BELGE)\s*N[O0U]\b\s*[:.;]?\s*/, ' '))
-    if (n) return n
+  const labeled = rows.filter((r) => NO_LABEL.test(r.fold)).map((r) => r.fold.replace(/^.*?\b(?:FATURA|BELGE)\s*N[O0U]\b\s*[:.;]?\s*/, ' '))
+  for (const f of labeled) {
+    const n = read(f)
+    if (n) return { no: n }
   }
   for (const r of rows) {
-    if (/ETTN/.test(r.fold)) continue
+    if (/\bE[T1I][T1I]N(?![A-Z])/.test(r.fold)) continue
     const n = read(r.fold)
-    if (n) return n
+    if (n) return { no: n }
   }
-  return undefined
+  // Eksik hane nerede düştü bilinemez (ortadaki sıfırlardan biri ya da kesilen son hane): numara tahmin edilmez
+  for (const f of labeled) {
+    const m = PARTIAL_NUMBER.exec(f)
+    if (m) return { partial: m[1].replace(/\s/g, '') }
+  }
+  return {}
 }
 
 function ettnOf(rows: Row[]): string | undefined {
   for (const r of rows) {
-    const at = r.fold.indexOf('ETTN')
-    if (at < 0) continue
-    const hex = r.fold.slice(at + 4).replace(/[^0-9A-F]/g, '')
+    // Etiket "ETIN" de okunabiliyor; numaraya yapışık olabilir ("ETTN93ebfb51-…")
+    const label = /\bE[T1I][T1I]N(?![A-Z])/.exec(r.fold)
+    if (!label) continue
+    // İtalik "f" OCR'da "/" okunabiliyor ("3953/0353858")
+    const hex = r.fold
+      .slice(label.index + label[0].length)
+      .replace(/(?<=[0-9A-F])\/(?=[0-9A-F])/g, 'F')
+      .replace(/[^0-9A-F]/g, '')
     if (hex.length < 32) continue
     const h = hex.slice(0, 32).toLowerCase()
     const ettn = `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`
@@ -159,7 +174,10 @@ export function parseSlip(region: ReceiptRegion): ParsedSlip {
     problems: [],
   }
 
-  p.no = belgeNo(rows)
+  const no = belgeNo(rows)
+  p.no = no.no
+  if (no.partial) p.problems.push(`Belge no eksik okundu (${no.partial}…); fişten tamamlayın`)
+  else if (!no.no) p.problems.push('Belge no okunamadı')
   p.ettn = ettnOf(rows)
   const noRow = rows.findIndex((r) => NO_LABEL.test(r.fold))
   const header = rows.slice(0, noRow >= 0 ? noRow : Math.min(rows.length, 10))
@@ -231,7 +249,40 @@ export function parseSlip(region: ReceiptRegion): ParsedSlip {
     )
     if (/[A-Za-zÇĞİÖŞÜçğıöşü]{3}/.test(name)) p.items.push(name)
   }
+  if (p.total === undefined && firstTotal) totalFromItems(p, rows.slice(Math.max(0, from), to), firstTotal)
   return p
+}
+
+/** Kalem satırının sonu: oran ("%10"; OCR'da "9010", "3610", "%610", "420") + tutar */
+const ITEM_END = /[A-Z]{3}.*\s([%#&$]?\d{0,2}?)(10|20)\s+[*+]?(\d{1,3}(?:[.,]\d{3})*[.,]\d{2})\s*(?:TL)?$/
+
+/**
+ * Toplam ve KDV satırları okunamadığında (buruşuk fiş: "TOPLAM 26390011" = "2.639,00 TL"): kalem satırlarının tutar toplamı
+ * TOPLAM satırındaki rakamların içinde geçiyorsa toplam odur; KDV kalemlerin oranlarından hesaplanır. Oranı okunamayan kalem
+ * varsa ya da toplam uyuşmazsa hiçbir şey yapılmaz.
+ */
+function totalFromItems(p: ParsedSlip, items: Row[], totalRow: Row) {
+  const byRate = new Map<number, number>()
+  for (const r of items) {
+    // Tutarla bitmeyen satırlar (miktar x birim fiyat satırları) atlanır
+    if (!/\d[.,]\d{2}\s*(?:TL)?$/.test(r.fold)) continue
+    const m = ITEM_END.exec(r.fold)
+    if (!m) return
+    const rate = Number(m[2])
+    byRate.set(rate, round2((byRate.get(rate) ?? 0) + amountsIn(m[3])[0]))
+  }
+  const sum = round2([...byRate.values()].reduce((s, x) => s + x, 0))
+  // Satırın rakamları toplamla başlamalı (önünde bir fazla rakam olabilir: "*" "4" okunmuş)
+  const digits = totalRow.fold.replace(/\D/g, '')
+  const want = sum.toFixed(2).replace('.', '')
+  if (!(sum >= 10) || !(digits.startsWith(want) || digits.slice(1).startsWith(want))) return
+  p.total = sum
+  p.vat = [...byRate.entries()].map(([rate, gross]) => {
+    const base = round2((gross * 100) / (100 + rate))
+    return { rate, base, amount: round2(gross - base) }
+  })
+  p.vatTotal = round2(p.vat.reduce((s, v) => s + v.amount, 0))
+  p.problems.push(`Toplam satırı net okunamadı; toplam kalem tutarlarından (${sum}), KDV kalem oranlarından hesaplandı, kontrol edin`)
 }
 
 /** QR'deki GİB karekod verisi (fotoğrafta e-Arşiv bölgesinin içinde çözüldüyse) */

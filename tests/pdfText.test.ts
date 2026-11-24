@@ -55,6 +55,33 @@ Vergiler Dahil Toplam Tutar 16.500,00 TL
 Ödenecek Tutar 15.950,00 TL`.split('\n')
 
 describe('PDF metin katmanı', () => {
+  it('etiketi ve numarası ayrı satırda olan taraflar (Ödeal e-Arşiv şablonu)', () => {
+    const lines = `MEHMET ÖRNEK
+Altındağ / Ankara
+Vergi No
+12345678950
+Vergi Dairesi
+Örnek Vergi Dairesi Müdürlüğü
+E-Posta
+ornek@example.com
+İnternet Sitesi
+http://
+e-Arşiv Fatura
+Nihai Tüketici
+/ İlçe/ Şehir
+T.C. Kimlik No
+11111111111
+İnternet Sitesi
+http://
+VersiyonTR1.2 / UBL 2.1
+SenaryoEARSIVFATURA`.split('\n')
+    expect(partyNameForId(lines, '12345678950')).toBe('MEHMET ÖRNEK')
+    expect(partyNameForId(lines, '11111111111')).toBe('Nihai Tüketici')
+    // Tek başına bir satırdaki telefon numarası taraf sınırı sayılmaz
+    const withPhone = [...lines.slice(0, 2), 'Telefon', '05321234567', ...lines.slice(2)]
+    expect(partyNameForId(withPhone, '12345678950')).toBe('MEHMET ÖRNEK')
+  })
+
   it('başlık alanlarını ve toplamları okur', () => {
     const t = parsePageText(PORTAL_PAGE)
     expect(t).toMatchObject({

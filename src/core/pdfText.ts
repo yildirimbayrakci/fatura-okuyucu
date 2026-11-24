@@ -34,6 +34,8 @@ export interface TextInvoiceData {
 }
 
 const ID_RE = /(?:VKN|TCKN|V\.K\.N\.?|T\.C\.K\.N\.?|T\.C\.\s*Kimlik\s*No|Vergi\s*(?:Kimlik|No))(?:\s*\/\s*(?:VKN|TCKN))?\s*[:：]?\s*(\d{10,11})(?!\d)/gi
+/** Yalnız kimlik etiketi olan satır; numara alt satırdadır ("Vergi No" / "13027033470", Ödeal) */
+const ID_LABEL_LINE_RE = /^\s*(?:VKN|TCKN|V\.K\.N\.?|T\.C\.K\.N\.?|T\.?\s*C\.?\s*Kimlik\s*No|Vergi\s*(?:Kimlik\s*)?No)(?:\s*\/\s*(?:VKN|TCKN))?\s*[:：]?\s*$/i
 
 // Tarih içeren satır da taraf bloğu değildir ("12/08/2026 3624.00 Açık Hesap")
 const TERMINATOR_RE =
@@ -45,6 +47,9 @@ const BUYER_HEAD_RE = /^\s*(?:SAYIN\b|FATURA\s+ADRES\S*\s*:?\s*$)/i
 const LABEL_RE =
   /^\s*(?:Tel|Telefon|GSM|Fax|Faks|Web|E-?Posta|E-?mail|Vergi\s*Dairesi|V\.?\s*D\.?\b|Mersis|MERSISNO|Ticaret\s*Sicil|TICARETSICIL|Tic\.?\s*Sic|Kapı\s*No|Bina\s*No|No\s*:|Türkiye|\/\s*Türkiye|Özelleştirme|e-?FATURA|e-?Ar[sş]iv)/i
 
+/** Yalnız etiket olan, değeri alt satırda yazılan satır ("Vergi Dairesi" / "E-Posta" / "İnternet Sitesi", Ödeal) */
+const VALUE_BELOW_RE = /^\s*(?:Vergi\s*Dairesi|E-?Posta|E-?mail|İnternet\s*Sitesi|Internet\s*Sitesi|Web\s*Sitesi|Web|Tel|Telefon|GSM|Fax|Faks)\s*[:：]?\s*$/i
+
 /** "Satış Kanalı: n11", "Sip. Ref. No: 26311…": taraf adı olmayan "etiket: değer" satırı. */
 const KEY_VALUE_RE = /^\s*\p{L}[\p{L}.\s]{0,30}:\s*\S/u
 /** Değeri unvan olan etiketler ("Ünvan: ABC LTD") etiket sayılmaz. */
@@ -54,7 +59,13 @@ const ADDRESS_RE =
   /(?:^|[\s.,/(-])(?:MAH\.|MAH\b|MAHALLE|MH\.|CAD\.|CAD\b|CADDE|CD\.|SOK\.|SOK\b|SOKAK|SK\.|BULV|BLV\b|BLV\.|BLOK\b|KAPI\s*NO|NO\s*:|KAT\s*:|APT\b|APT\.|PK\s*:|İŞ\s*MRK|SİTESİ)|\/|^\s*\d{5}\s/i
 
 function isLabel(l: string): boolean {
-  return LABEL_RE.test(l) || new RegExp(ID_RE.source, 'i').test(l) || (KEY_VALUE_RE.test(l) && !NAME_KEY_RE.test(l))
+  return (
+    LABEL_RE.test(l) ||
+    new RegExp(ID_RE.source, 'i').test(l) ||
+    ID_LABEL_LINE_RE.test(l) ||
+    VALUE_BELOW_RE.test(l) ||
+    (KEY_VALUE_RE.test(l) && !NAME_KEY_RE.test(l))
+  )
 }
 
 function isAddress(l: string): boolean {
@@ -97,12 +108,15 @@ function nameBefore(lines: string[], idLine: number, id: string): string | undef
   for (let i = idLine - 1; i >= Math.max(0, idLine - 14); i--) {
     const l = lines[i].trim()
     if (!l) continue
-    if (TERMINATOR_RE.test(l) || findIds([l]).some((x) => x.id !== id)) break
+    // Başka tarafın kimliği: etiketiyle aynı satırda ya da etiketin alt satırında ("T.C. Kimlik No" / "11111111111")
+    const otherBelowLabel = /^\d{10,11}$/.test(l) && l !== id && i > 0 && ID_LABEL_LINE_RE.test(lines[i - 1])
+    if (TERMINATOR_RE.test(l) || findIds([l]).some((x) => x.id !== id) || otherBelowLabel) break
     block.unshift(l)
   }
   const parts: string[] = []
-  for (const l of block) {
-    if (isLabel(l) || isAddress(l)) {
+  for (const [k, l] of block.entries()) {
+    // Değeri alt satırda olan etiketin değeri ("Vergi Dairesi" / "Muhammet Karagüzel Vergi Dairesi Müdürlüğü")
+    if (isLabel(l) || isAddress(l) || (k > 0 && VALUE_BELOW_RE.test(block[k - 1]))) {
       if (parts.length) break
       continue
     }
@@ -121,6 +135,9 @@ export function findIds(lines: string[]): TextId[] {
       const id = m[1]
       out.push({ id, kind: id.length === 10 ? 'VKN' : 'TCKN', line })
     }
+    // Etiket bir satırda, numara alt satırda
+    const next = lines[line + 1]?.trim()
+    if (next && ID_LABEL_LINE_RE.test(l) && /^\d{10,11}$/.test(next)) out.push({ id: next, kind: next.length === 10 ? 'VKN' : 'TCKN', line: line + 1 })
   })
   return out
 }

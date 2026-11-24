@@ -118,6 +118,19 @@ describe('belge no damgası', () => {
     expect(stampNumber(read('N5203261'), read('N203261'))).toEqual({ no: '20326', sure: true })
     expect(stampNumber(read('N520326]'), undefined)).toEqual({ no: '20326', sure: true })
   })
+  it('soluk damgadan tahmin kesin sayılmaz; ilk okuma aynı numarayı içeriyorsa kesinleşir', () => {
+    const guess = readStamp([{ text: '26725', x: 0, guess: true }])
+    expect(stampNumber(guess, undefined)).toEqual({ no: '26725', sure: false, guess: true })
+    expect(stampNumber(guess, read('N26725'))).toEqual({ no: '26725', sure: true, guess: true })
+    const p = parseVehicleContract(photo(contract({ stamp: 'MODELI' })), [{ ...blue('26725')[0], guess: true }])
+    expect(p.no).toBe('26725')
+    expect(p.checks.find((c) => c.name === 'belgeNo')).toEqual({
+      name: 'belgeNo',
+      ok: false,
+      msg: 'Belge no soluk damgadan tahmin edildi (26725); damgaya bakıp kontrol edin',
+    })
+  })
+
   it('yalnız ilk okuma varsa belirsiz 6 haneyi kesin saymaz', () => {
     expect(stampNumber(undefined, read('N203261'))).toEqual({ no: '03261', sure: false })
     expect(stampNumber(undefined, read('N19'))).toEqual({ sure: false })
@@ -225,6 +238,34 @@ describe('sözleşme ayrıştırma', () => {
     expect(p.price).toBe(180000)
     expect(p.checks.find((c) => c.name === 'bedel')).toMatchObject({ ok: false })
     expect(p.confidence).toBeLessThan(1)
+  })
+
+  it('OCR "SATIŞ"taki Ş\'yi düşürse de bedeli okur ("SATI BEDELI")', () => {
+    const p = parseVehicleContract(photo(contract({ price: 'SATI BEDELI : 625.000,00 Altıyüzyirmibeşbin Türk Lirası' })), blue('24855'))
+    expect(p.price).toBe(625000)
+    expect(p.checks.find((c) => c.name === 'bedel')).toMatchObject({ ok: true })
+  })
+
+  it('ALICI etiketine telefon yapışmışsa da alıcı sütunu bulunur; numarası onay paragrafından ("$" = Ş)', () => {
+    const lines = contract({
+      buyerRows: [
+        line('MEHMET ALÍ DEMIŞ', 1752, 1941, 810),
+        line('Fatih Mah. Töre Sk. No: 18 / 15 Pursaklar /', 1754, 2010, 1130),
+        line('ANKARA', 1760, 2070, 270),
+      ],
+    }).map((l) =>
+      l.text === 'ALICI'
+        ? { ...l, text: 'ALICI5362776649', quad: l.quad.map(([x, y], i) => [i === 1 || i === 2 ? x + 260 : x, y] as [number, number]) }
+        : { ...l, text: l.text.replace('MEHMET ALİ DEMİR isimli', 'MEHMET ALI DEMI$ isimli') },
+    )
+    const p = parseVehicleContract(photo(lines), blue('24855'))
+    expect(p.buyer).toEqual({ name: 'MEHMET ALİ DEMIŞ', id: BUYER })
+    expect(p.notes.join()).toMatch(/Alıcının TCKN\/VKN'si onay paragrafından/)
+  })
+
+  it('Ğ\'nin "Č" okunmasını düzeltir', () => {
+    const rows = [line(`EMRAH EROČLU ${SELLER}`, 667, 1958, 720)]
+    expect(parseVehicleContract(photo(contract({ sellerRows: rows })), blue('24855')).seller.name).toBe('EMRAH EROĞLU')
   })
 })
 

@@ -50,17 +50,13 @@ export interface ContractOcr {
 
 // ---------------------------------------------------------------- tanıma
 
-const SIGNALS = [
-  /ARAC\s*SATIS/,
-  /SATIS\s*SOZLESME/,
-  /SATIS\s*BEDEL/,
-  /PLAKA\s*N[O0]/,
-  /SASI\s*N[O0]/,
-  /MOTOR\s*N[O0]/,
-  /KASKO/,
-  /^SATICI(LAR)?\W*$/,
-  /^ALICI(LAR)?\W*$/,
-]
+/** "SATIŞ BEDELİ" etiketi; OCR Ş'yi atabilir ("SATI BEDELI") */
+const PRICE_LABEL = /SAT[I1]\S?\s*BEDEL\S*/
+// Taraf etiketleri; etiketin yanına telefon numarası basılmış olabilir ("ALICI5362776649")
+const SELLER_LABEL = /^SATICI(LAR)?\W*(?:\d[\d\s]{6,})?$/
+const BUYER_LABEL = /^ALICI(LAR)?\W*(?:\d[\d\s]{6,})?$/
+
+const SIGNALS = [/ARAC\s*SATIS/, /SATIS\s*SOZLESME/, PRICE_LABEL, /PLAKA\s*N[O0]/, /SASI\s*N[O0]/, /MOTOR\s*N[O0]/, /KASKO/, SELLER_LABEL, BUYER_LABEL]
 
 /** Fotoğraf bir araç satış sözleşmesi mi (başlık ve alan etiketlerinden en az dördü okunduysa). */
 export function isVehicleContract(lines: OcrLineIn[]): boolean {
@@ -95,6 +91,8 @@ export interface StampRead {
   digits: string
   /** Önünde "№" / "No" işareti okundu */
   prefix: boolean
+  /** Soluk damgadan tahmin (src/ocr/stamp.ts son çare okuması): kesin sayılmaz */
+  guess?: boolean
 }
 
 const PREFIX_ONLY = /^(?:N|№)[oOº°.]?$/
@@ -103,7 +101,7 @@ const PREFIX_ONLY = /^(?:N|№)[oOº°.]?$/
  * Bir okumadaki satırlardan damga numarası. "№" çoğu kez "N" + bir rakam ("N520326", "N639497") olarak okunur;
  * damganın köşeli kapanışı "]" ya da "1" gelebilir. En çok 5 haneye yakın satır seçilir.
  */
-export function readStamp(lines: { text: string; x: number }[]): StampRead | undefined {
+export function readStamp(lines: { text: string; x: number; guess?: boolean }[]): StampRead | undefined {
   const sorted = [...lines].sort((a, b) => a.x - b.x)
   let best: StampRead | undefined
   const rank = (r: StampRead) => (r.digits.length === 5 ? 0 : r.digits.length === 6 ? 1 : r.digits.length === 7 ? 2 : 3 + Math.abs(r.digits.length - 5))
@@ -118,6 +116,7 @@ export function readStamp(lines: { text: string; x: number }[]): StampRead | und
       const run = (t.match(/\d+/g) ?? []).sort((a, b) => b.length - a.length)[0]
       if (run) r = { digits: run, prefix: i > 0 && PREFIX_ONLY.test(sorted[i - 1].text.replace(/\s+/g, '')) }
     }
+    if (r && l.guess) r.guess = true
     if (!r || r.digits.length < 3 || r.digits.length > 7) return
     if (!best || rank(r) < rank(best)) best = r
   })
@@ -138,7 +137,7 @@ function stampCandidates(r: StampRead): string[] {
  * belirsizliği giderir. Mavi okumada damganın kapanışı "]" okunur, fazla rakam "№" işaretinin "o"sudur; ilk okumada ise
  * kapanış "1" de okunabilir, bu yüzden orada tahmin "kesin değil" sayılır.
  */
-export function stampNumber(blue: StampRead | undefined, first: StampRead | undefined): { no?: string; sure: boolean } {
+export function stampNumber(blue: StampRead | undefined, first: StampRead | undefined): { no?: string; sure: boolean; guess?: boolean } {
   for (const [r, other] of [
     [blue, first],
     [first, blue],
@@ -146,6 +145,8 @@ export function stampNumber(blue: StampRead | undefined, first: StampRead | unde
     if (!r) continue
     const c = stampCandidates(r)
     if (!c.length) continue
+    // Soluk damgadan tahmin: ilk okuma aynı numarayı içermiyorsa kesin sayılmaz
+    if (r.guess) return { no: c[0], sure: !!other?.digits.includes(c[0]), guess: true }
     if (r.digits.length === 5) return { no: c[0], sure: true }
     const confirmed = c.filter((x) => other?.digits.includes(x))
     if (confirmed.length === 1) return { no: confirmed[0], sure: true }
@@ -176,7 +177,7 @@ function amountAfter(s: string): { value: number; end: number } | undefined {
 
 /** "... : 170.000,00 Yüzyetmişbin Türk Lirası Otuz Kuruş" -> rakamla ve (okunabildiyse) yazıyla tutar. */
 function parsePrice(fold: string): { price?: number; words?: number } {
-  const label = /SATIS\s*BEDEL\S*/.exec(fold)
+  const label = PRICE_LABEL.exec(fold)
   if (!label) return {}
   const rest = fold.slice(label.index + label[0].length)
   const a = amountAfter(rest)
@@ -200,8 +201,24 @@ function parsePlate(fold: string): string | undefined {
   return m ? m[1] + m[2] + m[3] : undefined
 }
 
-// OCR'ın Türkçe harf yerine verdiği aksanlı harfler
-const LETTER_FIX: Record<string, string> = { Í: 'İ', Ì: 'İ', Ï: 'İ', Ġ: 'Ğ', ġ: 'ğ', Ș: 'Ş', ș: 'ş', É: 'E', È: 'E', Ú: 'Ü', Ù: 'Ü', Ó: 'Ö', Ò: 'Ö' }
+// OCR'ın Türkçe harf yerine verdiği aksanlı harfler (Ğ'nin kısası çoğu kez Č'nin şapkası okunur: "EROČLU")
+const LETTER_FIX: Record<string, string> = {
+  Í: 'İ',
+  Ì: 'İ',
+  Ï: 'İ',
+  Ġ: 'Ğ',
+  ġ: 'ğ',
+  Č: 'Ğ',
+  č: 'ğ',
+  Ș: 'Ş',
+  ș: 'ş',
+  É: 'E',
+  È: 'E',
+  Ú: 'Ü',
+  Ù: 'Ü',
+  Ó: 'Ö',
+  Ò: 'Ö',
+}
 
 function cleanName(s: string): string {
   let out = ''
@@ -261,8 +278,8 @@ export function bodyPairs(text: string): { id: string; name: string }[] {
 /** Satıcı / alıcı sütunları: "SATICI(LAR)" ve "ALICI(LAR)" etiketlerinin altı, onay paragrafına kadar. */
 function partyColumns(boxes: Box[]): { seller: Box[]; buyer: Box[] } | undefined {
   const label = (re: RegExp) => boxes.filter((b) => re.test(b.fold)).sort((a, b) => a.y1 - b.y1)[0]
-  const s = label(/^SATICI(LAR)?\W*$/)
-  const a = label(/^ALICI(LAR)?\W*$/)
+  const s = label(SELLER_LABEL)
+  const a = label(BUYER_LABEL)
   if (!s && !a) return undefined
   const H = median(boxes.map((b) => b.h))
   const labelY = Math.min(s?.cy ?? Infinity, a?.cy ?? Infinity)
@@ -329,14 +346,16 @@ export function parseVehicleContract(ocr: ContractOcr, stamp?: OcrLineIn[]): Par
     const cy = l.quad.reduce((s, p) => s + p[1], 0) / l.quad.length
     return cx >= region.x && cx <= region.x + region.w && cy >= region.y && cy <= region.y + region.h
   }
-  const asRead = (ls: OcrLineIn[]) => readStamp(ls.map((l) => ({ text: l.text, x: Math.min(...l.quad.map((p) => p[0])) })))
+  const asRead = (ls: OcrLineIn[]) => readStamp(ls.map((l) => ({ text: l.text, x: Math.min(...l.quad.map((p) => p[0])), guess: l.guess })))
   const stampNo = stampNumber(stamp ? asRead(stamp) : undefined, asRead(ocr.lines.filter(inRegion)))
   if (!stampNo.no) checks.push({ name: 'belgeNo', ok: false, msg: 'Belge no (mavi damga) okunamadı' })
+  else if (!stampNo.sure && stampNo.guess)
+    checks.push({ name: 'belgeNo', ok: false, msg: `Belge no soluk damgadan tahmin edildi (${stampNo.no}); damgaya bakıp kontrol edin` })
   else if (!stampNo.sure) checks.push({ name: 'belgeNo', ok: false, msg: `Belge no damgadan kesin okunamadı (${stampNo.no}?)` })
   else checks.push({ name: 'belgeNo', ok: true })
 
   // Satış bedeli
-  const priceRow = rowFold.find((f) => /SATIS\s*BEDEL/.test(f))
+  const priceRow = rowFold.find((f) => PRICE_LABEL.test(f))
   const { price, words } = priceRow ? parsePrice(priceRow) : {}
   if (price === undefined && words !== undefined) {
     checks.push({ name: 'bedel', ok: false, msg: `Satış bedeli rakamla okunamadı; yazıyla yazılandan alındı (${formatTr(words)})` })

@@ -2,7 +2,7 @@
 // Fiş düzeni mevzuatla belirlidir: başlık (unvan, adres, VD + VKN) -> tarih/saat/fiş no ->
 // kalemler (%oran *tutar) -> KDV/TOPKDV -> TOPLAM -> ödeme -> (banka slibi) -> EKÜ NO / Z NO -> MF + sicil no.
 
-import { isValidTckn, isValidVkn } from '../ids'
+import { isValidTckn, isValidVkn, repairTckn } from '../ids'
 import { round2 } from '../money'
 import { AMOUNT_RE, FIS_LABEL, foldReceipt, groupRows, median, TOTAL_LABEL, type Box, type ReceiptRegion } from './layout'
 
@@ -26,6 +26,8 @@ export interface ParsedReceipt {
   businessName?: string
   taxId?: string
   taxIdKind?: 'VKN' | 'TCKN'
+  /** Vergi no kontrol hanesi tutmadığı için tek rakamı düzeltildiyse fişte okunan hali */
+  taxIdRead?: string
   otherIds: string[]
   taxOffice?: string
   date?: string
@@ -134,8 +136,11 @@ const CITY_END =
 export const isAddress = (fold: string) => ADDRESS.test(fold) || CITY_END.test(fold)
 const FOOTERISH =/\bZ\s*N[O0U]\b|\bEK[U]\s*N[O0U]\b|\b[A-Z0-9]{2}\s?\d{8,10}\b|NUSHAS|SAKLAYINIZ|TEMASSIZ|ACQUIRER|BELGEY|YOKTUR|ISLEM|TUTAR KARS/
 const PAYMENT = /NAKIT|KRED[I1]|KART|EFT|POS\b|HAVALE|KAREKOD|YEMEK|MULTINET|SODEXO|TICKET|SETCARD|PLUXEE|METROPOL|EDENRED|MOBIL ODEME|ONLINE ODEME/
-/** Fiş no: etiket (bkz. FIS_LABEL) + numara; numaradaki "0" OCR'da "O" / "C" / "D" okunabiliyor ("FI$ NO: C008"). */
-const FIS_NO = new RegExp(`(?:${FIS_LABEL.source})\\s*[:;.]?\\s*([0-9OCD]{1,6})(?![0-9A-Z])`)
+/**
+ * Fiş no: etiket (bkz. FIS_LABEL) + numara; numaradaki "0" OCR'da "O" / "C" / "D" okunabiliyor ("FI$ NO: C008"). "NO"
+ * düşmüş olabilir ("FIS: C46"): o zaman iki nokta şart.
+ */
+const FIS_NO = new RegExp(`(?:${FIS_LABEL.source}|\\bF[I1]S\\s*(?=[:;]))\\s*[:;.]?\\s*([0-9OCD]{1,6})(?![0-9A-Z])`)
 const fisNumber = (s: string) => {
   const raw = FIS_NO.exec(s)?.[1]
   return raw && /\d/.test(raw) ? String(Number(raw.replace(/[OCD]/g, '0'))) : undefined
@@ -161,6 +166,19 @@ export function cleanName(s: string): string {
     .replace(/^[\s\-.:]+|[\s\-:]+$/g, '')
     .replace(/\$/g, 'Ş')
     .trim()
+}
+
+/** Fiş başındaki selam / teşekkür satırları (unvan değildir) */
+const SLOGAN = /YINE\s*BEKLER|TESEKKUR|AFIYET\s*OLSUN|IYI\s*YOLCULUK|HOS\s*GELDIN|BIZI\s*TERCIH/
+/** Ticari ekle biten baş kısım ("SHELL PETROL A.S." / "… LTD. STI.") */
+const LEGAL_PREFIX = /^(.*?[A-Z].*?\b(?:A\s*\.?\s*[S$]\s*\.?|LTD\s*\.?\s*(?:ST[I1]\s*\.?)?|ST[I1]\s*\.?|L[I1]M[I1]TED\s*S[I1]RKET[I1]|ANON[I1]M\s*S[I1]RKET[I1]))(?=\s|$)/
+
+/** Ticari ekle biten unvanın arkasına adres yazılmış satırda ("SHELL PETROL A.Ş. ŞEVKAT MAH.") unvan kısmı. */
+function legalPrefix(row: Row): string | undefined {
+  const m = LEGAL_PREFIX.exec(row.fold)
+  if (!m || !isAddress(row.fold.slice(m[1].length).trim())) return undefined
+  const name = cleanName(row.text.slice(0, textIndexOfFold(row.text, row.fold, m[1].length)))
+  return /[A-Z]{3}/.test(foldReceipt(name)) ? name : undefined
 }
 
 function vatSplit(gross: number, rate: number) {
@@ -221,6 +239,19 @@ export function parseReceipt(region: ReceiptRegion): ParsedReceipt {
     r.taxId = cands[0].id
     r.taxIdKind = cands[0].id.length === 10 ? 'VKN' : 'TCKN'
     r.otherIds = [...new Set(cands.slice(1).map((c) => c.id))].filter((id) => id !== r.taxId)
+  } else {
+    // Geçerli numara yok: vergi dairesi satırındaki 11 haneli numarada tek rakam hatası düzeltilebiliyorsa (uyarıyla) o
+    for (const row of header) {
+      if (!/\bV\s*\.?\s*D\b|VERG[I1]|DA[I1]R|\bVKN\b|TCKN/.test(row.fold) || /\bTEL\b|GSM|MERS[I1]S/.test(row.fold)) continue
+      const read = /(?<!\d)\d{11}(?!\d)/.exec(row.fold.replace(/(\d) (?=\d)/g, '$1'))?.[0]
+      const fixed = read && repairTckn(read)
+      if (fixed) {
+        r.taxId = fixed
+        r.taxIdKind = 'TCKN'
+        r.taxIdRead = read
+        break
+      }
+    }
   }
   // Unvan: vergi satırından yukarı doğru adres/telefon satırları atlanır, üstündeki satırlar unvandır
   // (fişin üst kısmı katlanmış olabileceği için ilk satırlara güvenilmez).
@@ -230,10 +261,20 @@ export function parseReceipt(region: ReceiptRegion): ParsedReceipt {
     if (isTaxRow(row)) taxRow = i
   })
   let i = taxRow >= 0 ? taxRow - 1 : Math.min(header.length, 3) - 1
-  while (i >= 0 && (isTaxRow(header[i]) || isAddress(header[i].fold) || /\d{6}/.test(header[i].fold))) i--
+  // Atlananlar: vergi / adres / numara satırları ve "YİNE BEKLERİZ" gibi selamlar (adresle vergi dairesi arasında olabiliyor);
+  // ticari ekle biten unvanın arkasına adres yazılmış satır ("SHELL PETROL A.Ş. ŞEVKAT MAH.") atlanmaz
+  const skip = (row: Row) => isTaxRow(row) || SLOGAN.test(row.fold) || ((isAddress(row.fold) || /\d{6}/.test(row.fold)) && !legalPrefix(row))
+  while (i >= 0 && skip(header[i])) i--
   const nameRows: string[] = []
   for (; i >= 0 && nameRows.length < 3; i--) {
-    if (FOOTERISH.test(header[i].fold) || isAddress(header[i].fold)) break
+    if (FOOTERISH.test(header[i].fold)) break
+    if (isAddress(header[i].fold)) {
+      const name = legalPrefix(header[i])
+      if (!name) break
+      // Unvan bu satırdadır; altında toplanan satırlar adresin devamıdır ("ŞEHİT ÖMER HALİS DEMİR" + "BLV.NO:199")
+      nameRows.splice(0, nameRows.length, name)
+      continue
+    }
     if (/[A-ZÇĞİÖŞÜ]{2}/i.test(header[i].text)) nameRows.unshift(cleanName(header[i].text))
   }
   if (nameRows.length) r.businessName = nameRows.join(' ')
@@ -361,6 +402,11 @@ function validate(r: ParsedReceipt) {
     const rate = VALID_RATES.reduce((a, b) => (Math.abs(b - est) < Math.abs(a - est) ? b : a))
     r.vatByRate = [vatSplit(total, rate)]
   }
+  // Tek oranlı fişte basılı KDV kullanılır: cihaz KDV'yi toplamdan yukarı yuvarlayarak hesaplar (704,25 → 117,38), matrahtan
+  // hesaplanan bir kuruş farklı çıkabilir (117,37)
+  const one = r.vatByRate.length === 1 ? r.vatByRate[0] : undefined
+  if (one && r.vatTotal !== undefined && r.vatTotal > 0 && one.amount !== r.vatTotal && Math.abs(one.amount - r.vatTotal) <= 0.02)
+    r.vatByRate = [{ ...one, amount: r.vatTotal, base: round2(one.gross - r.vatTotal) }]
   const vatCalc = round2(r.vatByRate.reduce((s, v) => s + v.amount, 0))
   let vatOk = false
   if (r.vatTotal !== undefined && r.vatByRate.length) vatOk = Math.abs(vatCalc - r.vatTotal) <= Math.max(0.05, 0.02 * r.items.length)
@@ -370,7 +416,13 @@ function validate(r: ParsedReceipt) {
   }
   r.checks.push({ name: 'kdv', ok: vatOk, msg: vatOk ? undefined : `KDV (${r.vatTotal ?? '?'}) kalem oranlarından hesaplananla (${vatCalc}) uyuşmuyor` })
 
-  r.checks.push({ name: 'vergiNo', ok: !!r.taxId, msg: r.taxId ? undefined : 'Vergi kimlik no okunamadı' })
+  r.checks.push(
+    !r.taxId
+      ? { name: 'vergiNo', ok: false, msg: 'Vergi kimlik no okunamadı' }
+      : r.taxIdRead
+        ? { name: 'vergiNo', ok: false, msg: `Vergi no ${r.taxIdRead} okundu, kontrol hanesi tutmadığı için tek rakamı düzeltilerek ${r.taxId} alındı; kontrol edin` }
+        : { name: 'vergiNo', ok: true },
+  )
   const dateOk = !!r.date && Date.parse(r.date) <= Date.now() + 86_400_000 && r.date >= '2015-01-01'
   r.checks.push({ name: 'tarih', ok: dateOk, msg: dateOk ? undefined : 'Tarih okunamadı' })
   r.checks.push({ name: 'fisNo', ok: !!r.fisNo, msg: r.fisNo ? undefined : 'Fiş no okunamadı' })

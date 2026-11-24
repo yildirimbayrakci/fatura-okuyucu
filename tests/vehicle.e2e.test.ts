@@ -24,6 +24,8 @@ interface Truth {
   price: number
   seller: [string, string]
   buyer: [string, string]
+  /** Damga çok soluk: okunamaması kabul, ama yanlış numara verilmemeli */
+  stampFaint?: boolean
 }
 
 let engine: Promise<PaddleOcr> | undefined
@@ -67,7 +69,7 @@ describe.skipIf(!existsSync(TRUTH))('araç satış sözleşmesi okuma (örnek fo
       const sameName = (a: string | undefined, b: string) => !!a && foldReceipt(a) === foldReceipt(b)
       const ok = {
         tarih: inv.date === t.date,
-        belgeNo: inv.no === t.no,
+        belgeNo: inv.no === t.no || (!!t.stampFaint && !inv.no),
         plaka: inv.vehicle?.plate === t.plate,
         bedel: inv.payable === t.price,
         satici: inv.seller.id === t.seller[1] && sameName(inv.seller.name, t.seller[0]),

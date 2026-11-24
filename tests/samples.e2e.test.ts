@@ -28,6 +28,8 @@ const files = existsSync(EXAMPLES)
 
 /** Karekodu olmayan örnekler (bilgiler metin katmanından) */
 const TEXT_ONLY = /^Gelen|^[123]\.pdf$/
+/** Her sayfası ayrı (karekodlu) fatura olan PDF'ler: fatura sayısı */
+const MULTI: Record<string, number> = { 'ödeal satış faturaları.pdf': 18 }
 
 describe.skipIf(files.length === 0)('örnek PDF klasörü', () => {
   const results = new Map<string, { invoices: Invoice[]; problems: string[]; ms: number }>()
@@ -50,10 +52,20 @@ describe.skipIf(files.length === 0)('örnek PDF klasörü', () => {
   it('karekodlu faturaların hepsinde karekod okunur', () => {
     for (const [name, r] of results) {
       if (TEXT_ONLY.test(name)) continue
-      expect(r.invoices.length, name).toBe(1)
-      expect(r.invoices[0].source.kind, name).toBe('qr')
+      expect(r.invoices.length, name).toBe(MULTI[name] ?? 1)
+      for (const inv of r.invoices) expect(inv.source.kind, name).toBe('qr')
       expect(r.problems, name).toEqual([])
     }
+  })
+
+  it('Ödeal e-Arşiv: etiketi ve numarası ayrı satırda olan satıcının unvanı', () => {
+    const r = results.get('ödeal satış faturaları.pdf')
+    if (!r) return
+    for (const inv of r.invoices) {
+      expect([inv.seller.name, inv.seller.id], inv.no).toEqual(['İBRAHİM KILIÇ', '13027033470'])
+      expect([inv.buyer.name, inv.buyer.id], inv.no).toEqual(['Nihai Tüketici', '11111111111'])
+    }
+    expect(r.invoices.reduce((s, i) => s + i.payable, 0)).toBe(40200)
   })
 
   it('karekodsuz çok faturalı PDF metinden okunur', () => {

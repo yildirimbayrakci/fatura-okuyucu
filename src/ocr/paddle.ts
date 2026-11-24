@@ -15,6 +15,8 @@ export interface OcrLine {
   quad: Pt[]
   text: string
   score: number
+  /** Damga okumasında: soluk damgadan tahmin (kesin sayılmaz, kullanıcıya kontrol ettirilir) */
+  guess?: boolean
 }
 
 export interface OcrResult {
@@ -174,6 +176,16 @@ export class PaddleOcr {
       if (r.text.trim() && r.score >= TEXT_SCORE) lines.push({ quad, text: r.text, score: r.score })
     })
     return { lines, timings: { det: Math.round(det), cls: Math.round(cls), rec: Math.round(rec) } }
+  }
+
+  /** Yalnız metin kutuları (ör. bir görüntüde yer bulup başka bir görüntüden okumak için). */
+  async detectQuads(img: Img3): Promise<Pt[][]> {
+    return this.detect(img)
+  }
+
+  /** Verilen dörtgenlerdeki metin (algılama yapılmaz; dörtgen kesilip düzeltilerek okunur). */
+  async readQuads(img: Img3, quads: Pt[][]): Promise<{ text: string; score: number }[]> {
+    return this.recognizeCrops(await this.classify(quads.map((q) => cropQuad(img, q))))
   }
 
   private async detect(img: Img3): Promise<Pt[][]> {

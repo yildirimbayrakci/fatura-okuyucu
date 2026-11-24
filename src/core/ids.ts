@@ -21,6 +21,25 @@ export function isValidTckn(v: string): boolean {
   return d10 === d[9] && d11 === d[10]
 }
 
+/** OCR'ın termal baskıda sık karıştırdığı rakamlar */
+const DIGIT_CONFUSIONS: Record<string, string> = { 0: '689', 1: '74', 2: '7', 3: '8', 4: '1', 5: '6', 6: '058', 7: '12', 8: '0369', 9: '08' }
+
+/**
+ * Kontrol haneleri tutmayan 11 haneli TCKN'de tek rakam okuma hatası: karışan rakamlardan biri değiştirilince geçerli olan
+ * tek bir numara varsa o ("50530046692" -> "50530046092"). İki kontrol hanesi olduğundan yanlış düzeltme olasılığı düşüktür;
+ * tek kontrol haneli VKN'de denenmez (birçok aday çıkar).
+ */
+export function repairTckn(v: string): string | undefined {
+  if (!/^\d{11}$/.test(v) || isValidTckn(v)) return undefined
+  const hits = new Set<string>()
+  for (let i = 0; i < v.length; i++)
+    for (const c of DIGIT_CONFUSIONS[v[i]]) {
+      const x = v.slice(0, i) + c + v.slice(i + 1)
+      if (isValidTckn(x)) hits.add(x)
+    }
+  return hits.size === 1 ? [...hits][0] : undefined
+}
+
 export type IdKind = 'VKN' | 'TCKN'
 
 export function idKind(id: string): IdKind | undefined {
