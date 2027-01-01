@@ -46,7 +46,8 @@ const selfTestInput = process.env.APHOS_SELFTEST_INPUT
 if (selfTestOut) app.setPath('userData', join(selfTestOut, 'userdata'))
 
 protocol.registerSchemesAsPrivileged([
-  { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
+  // stream: <video> app:// üzerinden oynatılabilsin (gizli sürpriz videosu)
+  { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
 ])
 
 const MIME: Record<string, string> = {
@@ -60,6 +61,7 @@ const MIME: Record<string, string> = {
   '.png': 'image/png',
   '.ico': 'image/x-icon',
   '.woff2': 'font/woff2',
+  '.mp4': 'video/mp4',
 }
 
 const CSP =

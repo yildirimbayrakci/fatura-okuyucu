@@ -9,6 +9,7 @@ import { isReceipt } from '../../../core/receipt/toInvoice'
 import type { DocStatus } from '../../../core/types'
 import { STATUS_LABEL, STATUS_ORDER } from '../../../core/work'
 import { api } from '../api'
+import { celebrate } from '../blerp'
 import { money, monthLabel, plainAmount, scenarioLabel, trDate, typeLabel } from '../format'
 import { displayName } from '../../../core/nameCase'
 import { IconCheck, IconCopy, IconLeft, IconWarn } from '../icons'
@@ -90,6 +91,13 @@ export function ProcessMode({ queue, start, title, onClose }: { queue: string[];
     },
     [row, update, toast],
   )
+
+  // Gizli sürpriz (açıksa): liste bu oturumda sonuna kadar işlendi ("Liste bitti" ekranı)
+  const wasFinished = useRef(finished)
+  useEffect(() => {
+    if (finished && !wasFinished.current) celebrate()
+    wasFinished.current = finished
+  }, [finished])
 
   useEffect(() => {
     if (focusQuestion && row?.status === 'ask') {

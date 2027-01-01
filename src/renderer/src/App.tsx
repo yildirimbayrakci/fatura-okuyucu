@@ -10,6 +10,7 @@ import { docKind } from '../../core/docTypes'
 import { buildTemplateExport, templateExportFileName } from '../../core/templateExport'
 import { findRow, suggestClients } from '../../core/report'
 import { api } from './api'
+import { Blerp, celebrate, toggleBlerp } from './blerp'
 import { ClientSections } from './components/ClientSections'
 import { CommandPalette, ShortcutSheet, type Command } from './components/CommandPalette'
 import { ImportDialog } from './components/ImportDialog'
@@ -213,6 +214,20 @@ export function App() {
   const [editRequest, setEditRequest] = useState<{ id: string; n: number } | null>(null)
   const theme = useTheme()
   const [pickerOpen, setPickerOpen] = useState(false)
+  // Gizli sürpriz (blerp.tsx): "A" logosuna art arda 5 tıklama açar (video hemen bir kez oynar) / kapatır
+  const brandClicks = useRef({ n: 0, at: 0 })
+  const brandClick = () => {
+    const now = Date.now()
+    const c = brandClicks.current
+    c.n = now - c.at < 600 ? c.n + 1 : 1
+    c.at = now
+    if (c.n < 5) return
+    c.n = 0
+    if (toggleBlerp()) {
+      storeRef.current.toast('Sürpriz açıldı: yükleme ve dışa aktarma bitince oynar', 'success')
+      celebrate()
+    } else storeRef.current.toast('Sürpriz kapandı', 'info')
+  }
   const [navClosed, setNavClosed] = useState<string[]>(loadNavClosed)
   const dragDepth = useRef(0)
 
@@ -1083,6 +1098,30 @@ export function App() {
         summary.phoneUrl = document.querySelector('.qr-box')?.getAttribute('data-url')
         setPhoneOpen(false)
         await api.phoneStop()
+        // Gizli sürpriz videosu (sessiz): app:// üzerinden yüklenip oynuyor ve sonunda kayboluyor mu
+        await sleep(200)
+        const tBlerp = performance.now()
+        celebrate({ force: true, muted: true })
+        const blerpMs = await waitFor('.blerp video', tBlerp)
+        const clipEl = document.querySelector<HTMLVideoElement>('.blerp video')
+        let clipTime = 0
+        let blerpShot = false
+        while (document.querySelector('.blerp') && performance.now() - tBlerp < 12_000) {
+          clipTime = Math.max(clipTime, clipEl?.currentTime ?? 0)
+          if (!blerpShot && clipTime > 0.3) {
+            blerpShot = true
+            await api.selfTestShot('14-surpriz')
+          }
+          await sleep(40)
+        }
+        summary.blerp = {
+          shownMs: blerpMs,
+          duration: clipEl?.duration,
+          played: Math.round(clipTime * 100) / 100,
+          error: clipEl?.error?.code ?? null,
+          gone: !document.querySelector('.blerp'),
+          ms: Math.round(performance.now() - tBlerp),
+        }
         const s = storeRef.current
         const payload = buildExportPayload(s.rows, s.getDb(), 'Tüm faturalar (otomatik test)')
         summary.excel = await api.exportExcel(payload, 'rapor.xlsx', cfg.excelPath)
@@ -1130,7 +1169,7 @@ export function App() {
       <div className="app">
         <nav className="sidebar" aria-label="Sayfalar">
           <div className="sidebar-brand">
-            <span className="brand-mark" title={`Aphos v${__APP_VERSION__}`}>
+            <span className="brand-mark" title={`Aphos v${__APP_VERSION__}`} onClick={brandClick}>
               A
             </span>
             <span className="brand-name">Aphos</span>
@@ -1296,6 +1335,7 @@ export function App() {
         )}
         <Toasts />
         <DialogHost />
+        <Blerp />
       </div>
     </NavContext.Provider>
   )

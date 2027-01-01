@@ -14,7 +14,7 @@ import { clearDownloads, usePortalStore, type DownloadEntry } from '../portalSto
 import { ContextBar } from './ContextBar'
 
 /** Bu öğelerden biri açıkken portal görünümü gizlenir (görünüm onları örterdi). */
-const OVERLAYS = '.modal-backdrop, .dropdown-panel, .ctab-panel, .tab-menu, .drop-overlay, .process'
+const OVERLAYS = '.modal-backdrop, .dropdown-panel, .ctab-panel, .tab-menu, .drop-overlay, .process, .blerp'
 
 const mb = (n: number) => `${(n / 1024 / 1024).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} MB`
 

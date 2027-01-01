@@ -12,6 +12,7 @@ import { regionsToRefine } from '../../core/receipt/refine'
 import type { Invoice } from '../../core/types'
 import { isVehicleContract, stampRegion } from '../../core/vehicle'
 import { api } from './api'
+import { celebrate } from './blerp'
 import { ClientPickDialog } from './components/ClientPickDialog'
 import { processFile, processPhoto } from './engine/client'
 import { baseName, IMAGE_EXT } from './format'
@@ -217,6 +218,8 @@ export function ImporterProvider({ children }: { children: ReactNode }) {
           } catch {
             // çağıranın hatası içe aktarmayı durdurmasın
           }
+          // Gizli sürpriz (açıksa): yükleme bitti
+          if (s.total) celebrate()
           if (s.quiet) {
             // Arka planda (telefondan / portaldan) gelenler: pencere yerine bildirim; "Göster" partiyi açar
             setState(null)

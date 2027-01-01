@@ -12,6 +12,7 @@ import { isReceipt } from '../../../core/receipt/toInvoice'
 import type { DocStatus } from '../../../core/types'
 import { nextOpenPeriod, STATUS_LABEL, STATUS_ORDER } from '../../../core/work'
 import { api } from '../api'
+import { celebrate } from '../blerp'
 import { useDeleteDocuments } from '../archiver'
 import { clientFolder } from '../../../core/archive'
 import { portalName } from '../../../core/portals'
@@ -305,7 +306,10 @@ export function InvoicesPage({
     const who = (client?.name ?? 'Belgeler').replace(/[<>:"/\\|?*]+/g, ' ').trim().slice(0, 40)
     try {
       const path = await api.exportExcel(payload, `${who}-${stamp}.xlsx`)
-      if (path) toast(`Excel kaydedildi: ${path.split(/[\\/]/).pop()}`, 'success', { label: 'Aç', run: () => api.openPath(path) })
+      if (path) {
+        toast(`Excel kaydedildi: ${path.split(/[\\/]/).pop()}`, 'success', { label: 'Aç', run: () => api.openPath(path) })
+        celebrate()
+      }
     } catch (err) {
       toast(`Excel yazılamadı: ${(err as Error).message} (dosya Excel'de açık olabilir)`, 'error')
     }
@@ -378,6 +382,7 @@ export function InvoicesPage({
       label: 'Klasörü aç',
       run: () => void api.openPath(r.folder),
     })
+    if (r.copied) celebrate()
   }
   const moveLate = () => {
     update((d) => {

@@ -4,6 +4,7 @@ Windows desktop app (Electron) for a Turkish **accountant (mali müşavir)** who
 photographed cash-register receipts (yazar kasa fişi) and photographed vehicle sale contracts (araç satış sözleşmesi), then enters them
 into accounting / integrator software.
 Written by the owner (a Java/React full-stack developer working alone) with Claude. README.md has the user-facing feature list.
+DEVIR-NOTU.md (Turkish) is the handover note of 2027-01-01 for a second developer: setup, what is not in the repo, state at handover.
 
 ## Working agreements (from the owner)
 
@@ -79,6 +80,11 @@ OCR: PaddleOCR PP-OCRv6 small (det + multilingual rec) + ch_ppocr v2 cls, ONNX m
   - `importBatch.ts` "Son yükleme" batches (`addBatch` merges phone/portal uploads within 15 min, `summarizeBatch`)
 - Renderer extras: `ui.tsx` has `usePaged` + `Pager` (100 rows/page); `filters.ts` `clientMatches`; `update.ts` update-status hook;
   `summaryCards.ts` (which four Belgeler summary cards: Satışlar, Alışlar, KDV farkı, İlerleme, Tevkifat, Stopaj, Ba/Bs, Açık sorular).
+  `blerp.tsx` = the owner's easter egg (inside joke, 2026-11-28): `assets/okuyom.mp4` (1.5 s, sound) pops up in the middle, plays
+  once and fades (click = dismiss) when an import finishes (also phone / portal / inbox), an Excel / report / converter / template
+  export or *Dosyaları kopyala* succeeds, or İşleme modu reaches *Liste bitti* (`celebrate()`; ignored while playing). Off by default;
+  5 quick clicks on the sidebar "A" toggle it (`localStorage` `aphos.okuyom`; on = toast + plays at once, off = toast). `.blerp` is in
+  `PortalPane`'s `OVERLAYS`; the `app://` scheme has `stream: true` and an `.mp4` MIME for it. Self-test `summary.blerp` (muted).
   - `receipt/` — `layout.ts` segmentation (`segmentReceipts`): anchors = TOPLAM (`TOTAL_LABEL` incl. OCR variants "T0PLAM" / "10PLAN" /
     cut-off "OPLAM"), else TOPKDV, else FİŞ NO (`FIS_LABEL`, tolerant: "IS NO", "rt$ NO", "HS-NO"; not POS / İŞLEM / SİPARİŞ / "S No");
     an anchor's width takes only the nearest amount-only box on its row (a neighbour's "50,320 LT X 65,97" used to widen it and kill the
@@ -316,7 +322,7 @@ broke all receipt reading on a fresh checkout), phone firewall hint · 0.7 clien
 "Son yükleme" view), gallery tray with optional crop on the phone, no time of day / receipt Z no, tests on `examples/` ·
 0.9.1 (not published yet) incoming files, reports and backups in `%USERPROFILE%\Aphos` (Controlled Folder Access), e-SMM document
 type (embedded XML / QR / text; G.V. stopajı field) · 0.9.2 version bump · 0.9.3: Araç satış sözleşmesi document type from photos
-(blue stamp read, first seller only, proxies ignored; 7/7 on the samples) · unreleased: SQLite storage (step 1: JSON migration, diff saves,
+(blue stamp read, first seller only, proxies ignored; 7/7 on the samples) · 0.9.4–0.9.13 (all published; per version: `git log`): SQLite storage (step 1: JSON migration, diff saves,
 flush on close, daily automatic backups + restore in *Ayarlar › Otomatik yedek*) · UI rework (left rail + period-based client list, global
 period remembered in `localStorage` `aphos.period` (first run: previous month), `Client.pinned`, Dönem panosu start page, context bar,
 slimmer Belgeler page, "whose document" drawer header, Ctrl+K palette, list keys) · file archive `Aphos\Belgeler` (1c: copy on import,
@@ -328,7 +334,8 @@ client tab with a downloads shelf, wide document panel stacks viewer over detail
 e-Arşiv slips in photos (BİM / File / Pavo; QR crop retry, text fallback) · Fatura raporu always has KDV 20/10/1/0 columns
 (`STANDARD_RATES` in `exportPayload.ts`) · Gider template DBS türü from item keywords · Satış template: real VKN/TCKN → ADI/SOYADI empty ·
 reading fixes from the accountant's failed samples (2026-11-24: contract price / buyer labels + stamp bands, crumpled e-Arşiv slips,
-receipt fiş no / KDV rounding / TCKN repair / names, Ödeal PDF seller name).
+receipt fiş no / KDV rounding / TCKN repair / names, Ödeal PDF seller name) ·
+0.9.13 (2026-11-28): no TOPLAM row on the *Faturalar* sheet of the Fatura raporu, hidden surprise video (`blerp.tsx`).
 
 ## Open items
 

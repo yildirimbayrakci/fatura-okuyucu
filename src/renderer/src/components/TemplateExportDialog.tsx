@@ -8,6 +8,7 @@ import { formatRate, formatTr } from '../../../core/money'
 import type { Row } from '../../../core/report'
 import { buildTemplateExport, templateExportFileName } from '../../../core/templateExport'
 import { api } from '../api'
+import { celebrate } from '../blerp'
 import { periodLabel } from '../format'
 import { IconCheck, IconExcel, IconInfo, IconWarn } from '../icons'
 import { useStore } from '../store'
@@ -47,6 +48,7 @@ export function TemplateExportDialog({
       const path = await api.saveSheet(result.sheet, fileName)
       if (!path) return
       toast(`Excel kaydedildi: ${path.split(/[\\/]/).pop()}`, 'success', { label: 'Aç', run: () => void api.openPath(path) })
+      celebrate()
       onClose()
     } catch (err) {
       toast(`Excel yazılamadı: ${(err as Error).message} (dosya Excel'de açık olabilir)`, 'error')

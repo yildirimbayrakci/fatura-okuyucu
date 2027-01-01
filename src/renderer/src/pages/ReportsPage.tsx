@@ -16,6 +16,7 @@ import {
   type VatSide,
 } from '../../../core/reports'
 import { api } from '../api'
+import { celebrate } from '../blerp'
 import { ContextBar } from '../components/ContextBar'
 import { Button, CopyBtn, Dropdown, PageHeader } from '../components/ui'
 import type { InvoiceFilters } from '../filters'
@@ -222,7 +223,10 @@ export function ReportsPage({
     const who = client.name.replace(/[<>:"/\\|?*]+/g, ' ').trim().slice(0, 40)
     try {
       const path = await api.exportReport(payload, `${who}-${period}-rapor.xlsx`)
-      if (path) toast(`Rapor kaydedildi: ${path.split(/[\\/]/).pop()}`, 'success', { label: 'Aç', run: () => api.openPath(path) })
+      if (path) {
+        toast(`Rapor kaydedildi: ${path.split(/[\\/]/).pop()}`, 'success', { label: 'Aç', run: () => api.openPath(path) })
+        celebrate()
+      }
     } catch (err) {
       toast(`Rapor yazılamadı: ${(err as Error).message} (dosya Excel'de açık olabilir)`, 'error')
     }

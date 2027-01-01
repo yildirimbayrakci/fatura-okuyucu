@@ -26,8 +26,8 @@ Everything runs offline on this PC; no server, no paid service, no data leaves t
   Keywords are matched against item descriptions/notes first, then the counterparty name; case- and Turkish-character-insensitive (`nakliye` = `NAKLİYE`), with consonant softening (`toprak` matches `TOPRAĞI`).
 - **Excel export** of the filtered list (*Excel ▾* on the Belgeler page), three layouts:
   - *Fatura raporu* (default): *Faturalar* (one row per invoice, a base/VAT column pair per rate — *KDV Matrahı / KDV* for 20 %, 10 %,
-    1 % and 0 % are always there, empty when no document uses the rate, other rates are added when they occur — SUBTOTAL totals that
-    follow Excel filters), *Kategori Özeti*, *KDV Özeti*, *Kalemler* (when XML lines exist). Return (İADE) invoices are summed on their own row, not mixed into categories.
+    1 % and 0 % are always there, empty when no document uses the rate, other rates are added when they occur — no total row, only the
+    documents), *Kategori Özeti*, *KDV Özeti*, *Kalemler* (when XML lines exist). Return (İADE) invoices are summed on their own row, not mixed into categories.
   - *İşletme Gider Şablonu* / *İşletme Satışlar Şablonu*: the two target templates of the Excel converter (*Mal Alış - Gider* /
     *SATIŞLAR EARŞİV*, see *Tools*), filled from the listed purchases / sales with the same rules (one row per KDV rate, same headers
     and constants). Suggested file name: `İşletme Gider Raporu 27_09_2026.xlsx` / `İşletme Satışlar Raporu 27_09_2026.xlsx` (the day of

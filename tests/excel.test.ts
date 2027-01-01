@@ -28,7 +28,7 @@ function inv(key: string, p: Partial<Invoice>): Invoice {
 }
 
 describe('Excel raporu', () => {
-  it('sayfaları, oran sütunlarını ve toplam formüllerini üretir', async () => {
+  it('sayfaları ve oran sütunlarını üretir, Faturalar sayfasında toplam satırı yok', async () => {
     const db = emptyDb()
     db.settings.clients = [{ id: 'm1', name: 'BİZ', taxIds: [OWN] }]
     db.invoices = [
@@ -53,9 +53,9 @@ describe('Excel raporu', () => {
     expect(ws.getRow(2).getCell(3).value).toBe('2026-07')
     expect(ws.getRow(2).getCell(4).value).toBe('Yeni')
     expect(ws.getRow(2).getCell(6).value).toBeInstanceOf(Date)
-    const total = ws.getRow(4)
-    expect(total.getCell(1).value).toBe('TOPLAM')
-    expect(JSON.stringify(total.getCell(14).value)).toContain('SUBTOTAL(109,N2:N3)')
+    // Toplam satırı yok: başlık + iki belge satırı
+    expect(ws.rowCount).toBe(3)
+    expect(ws.getRow(3).getCell(1).value).not.toBe('TOPLAM')
     const cat = wb.getWorksheet('Kategori Özeti')!
     const names: string[] = []
     cat.eachRow((r) => names.push(String(r.getCell(1).value ?? '')))

@@ -26,19 +26,9 @@ function styleHeader(row: ExcelJS.Row) {
   })
 }
 
-function colLetter(n: number): string {
-  let s = ''
-  while (n > 0) {
-    const m = (n - 1) % 26
-    s = String.fromCharCode(65 + m) + s
-    n = Math.floor((n - 1) / 26)
-  }
-  return s
-}
-
 function addInvoicesSheet(wb: ExcelJS.Workbook, p: ExportPayload) {
   const ws = wb.addWorksheet('Faturalar', { views: [{ state: 'frozen', ySplit: 1, xSplit: 2 }] })
-  type Col = { header: string; key: string; width: number; money?: boolean; date?: boolean; sum?: boolean }
+  type Col = { header: string; key: string; width: number; money?: boolean; date?: boolean }
   const cols: Col[] = [
     { header: 'Yön', key: 'direction', width: 13 },
     { header: 'Mükellef', key: 'client', width: 22 },
@@ -53,20 +43,20 @@ function addInvoicesSheet(wb: ExcelJS.Workbook, p: ExportPayload) {
     { header: 'Karşı Taraf Unvanı', key: 'counterpartyName', width: 40 },
     { header: 'Kategori', key: 'category', width: 22 },
     { header: 'Para Birimi', key: 'currency', width: 8 },
-    { header: 'Mal/Hizmet Tutarı', key: 'lineTotal', width: 15, money: true, sum: true },
+    { header: 'Mal/Hizmet Tutarı', key: 'lineTotal', width: 15, money: true },
   ]
   for (const rate of p.rates) {
     const r = formatRate(rate)
-    cols.push({ header: `KDV Matrahı %${r}`, key: `base_${r}`, width: 15, money: true, sum: true })
-    cols.push({ header: `KDV %${r}`, key: `vat_${r}`, width: 13, money: true, sum: true })
+    cols.push({ header: `KDV Matrahı %${r}`, key: `base_${r}`, width: 15, money: true })
+    cols.push({ header: `KDV %${r}`, key: `vat_${r}`, width: 13, money: true })
   }
   cols.push(
-    { header: 'KDV Toplam', key: 'vat', width: 14, money: true, sum: true },
-    { header: 'Diğer Vergiler', key: 'otherTaxes', width: 12, money: true, sum: true },
-    { header: 'Vergiler Dahil', key: 'taxInclusive', width: 15, money: true, sum: true },
-    { header: 'Tevkifat', key: 'withholding', width: 12, money: true, sum: true },
-    { header: 'G.V. Stopajı', key: 'incomeTaxWithholding', width: 12, money: true, sum: true },
-    { header: 'Ödenecek', key: 'payable', width: 15, money: true, sum: true },
+    { header: 'KDV Toplam', key: 'vat', width: 14, money: true },
+    { header: 'Diğer Vergiler', key: 'otherTaxes', width: 12, money: true },
+    { header: 'Vergiler Dahil', key: 'taxInclusive', width: 15, money: true },
+    { header: 'Tevkifat', key: 'withholding', width: 12, money: true },
+    { header: 'G.V. Stopajı', key: 'incomeTaxWithholding', width: 12, money: true },
+    { header: 'Ödenecek', key: 'payable', width: 15, money: true },
     { header: 'Kaynak', key: 'source', width: 10 },
     { header: 'Uyarılar', key: 'issues', width: 40 },
     { header: 'ETTN', key: 'ettn', width: 38 },
@@ -91,22 +81,9 @@ function addInvoicesSheet(wb: ExcelJS.Workbook, p: ExportPayload) {
     ws.addRow(row)
   }
 
-  const first = 2
-  const last = p.invoices.length + 1
+  // Toplam satırı yok (sahibin isteği): sayfa yalnız belge satırlarından oluşur, başka programa aktarılırken / sıralanırken
+  // fazladan satır çıkmasın.
   ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: cols.length } }
-  if (p.invoices.length) {
-    // SUBTOTAL(109): Excel'de filtre uygulandığında yalnızca görünen satırları toplar.
-    const totalRow = ws.addRow({ direction: 'TOPLAM', counterpartyName: `${p.invoices.length} fatura (filtreye göre değişir)` })
-    cols.forEach((c, i) => {
-      if (!c.sum) return
-      const L = colLetter(i + 1)
-      totalRow.getCell(i + 1).value = { formula: `SUBTOTAL(109,${L}${first}:${L}${last})` }
-    })
-    totalRow.font = { bold: true }
-    totalRow.eachCell({ includeEmpty: true }, (c) => {
-      c.fill = TOTAL_FILL
-    })
-  }
 }
 
 function addCategorySheet(wb: ExcelJS.Workbook, p: ExportPayload) {

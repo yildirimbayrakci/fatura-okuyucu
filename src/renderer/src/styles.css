@@ -1038,6 +1038,53 @@ td.cp .ellipsis {
   font-weight: 600;
 }
 
+/* Gizli sürpriz videosu (blerp.tsx): ortada zıplayarak belirir, bir kez oynar, solup kaybolur; her şeyin üstünde */
+.blerp {
+  position: fixed;
+  left: 50%;
+  top: 46%;
+  z-index: 1100;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: var(--shadow-lg);
+  cursor: pointer;
+  user-select: none;
+  animation: blerp-in 280ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.blerp video {
+  display: block;
+  width: min(400px, 56vw);
+  height: auto;
+}
+
+.blerp-out {
+  pointer-events: none;
+  animation: blerp-away 450ms ease both;
+}
+
+@keyframes blerp-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.55);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes blerp-away {
+  from {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, -48%) scale(0.92);
+  }
+}
+
 /* Ayrıntı paneli */
 .drawer {
   border-left: 1px solid var(--border);
@@ -3277,6 +3324,8 @@ textarea.question {
   font-weight: 700;
   font-size: 14px;
   flex: none;
+  /* art arda tıklamada (gizli sürpriz) yazı seçilmesin */
+  user-select: none;
 }
 
 .brand-name {

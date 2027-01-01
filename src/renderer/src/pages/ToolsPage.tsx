@@ -9,6 +9,7 @@ import { formatRate, formatTr } from '../../../core/money'
 import { displayName } from '../../../core/nameCase'
 import type { SheetFile } from '../../../shared/api'
 import { api } from '../api'
+import { celebrate } from '../blerp'
 import { Button, PageHeader, Pager, usePaged } from '../components/ui'
 import { periodLabel } from '../format'
 import { IconCheck, IconExcel, IconInfo, IconUpload, IconWarn } from '../icons'
@@ -112,6 +113,7 @@ export function ToolsPage() {
       if (!path) return
       setSaved(path)
       toast('Dönüştürülen Excel kaydedildi', 'success', { label: 'Aç', run: () => void api.openPath(path) })
+      celebrate()
     } catch (err) {
       toast(`Kaydedilemedi: ${(err as Error).message}`, 'error')
     }
