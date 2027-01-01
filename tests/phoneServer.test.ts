@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -35,6 +35,7 @@ describe('telefondan yükleme sunucusu', () => {
     expect(html).toContain('capture="environment"')
     expect(html).toContain('A Ltd. Şti.')
     // Görsel kontrol için sayfanın bir kopyası
+    mkdirSync(resolve(__dirname, '.output'), { recursive: true })
     writeFileSync(resolve(__dirname, '.output', 'phone-page.html'), html, 'utf8')
 
     const img = readFileSync(resolve(__dirname, '..', 'build', 'icon.png'))

@@ -233,7 +233,7 @@ Use `APHOS_SELFTEST_INPUT=<project>/examples` for the screenshot self-test.
 ## Commands
 
 ```bash
-npm install            # if Electron's binary is missing afterwards: node node_modules/electron/install.js
+npm install            # then on a fresh checkout: node node_modules/electron/install.js (npm install does not download Electron's binary)
 npm run dev            # hot reload
 npm run typecheck
 npm test               # ~40 s; e2e parts need the sample folders

@@ -21,12 +21,13 @@ Windows x64 ve Node.js 22.12+ gerekir (Node 24 ile geliştirildi).
 
 ```powershell
 npm install
+node node_modules/electron/install.js
 npm run typecheck
 npm test
 npm run dev
 ```
 
-`npm install` sonrasında Electron bulunamazsa: `node node_modules/electron/install.js`. OCR modelleri depoda, ayrıca indirilmez.
+İkinci komut Electron'un kendisini indirir; `npm install` bunu yapmıyor. OCR modelleri depoda, ayrıca indirilmez.
 
 ## Depoda olmayanlar
 
