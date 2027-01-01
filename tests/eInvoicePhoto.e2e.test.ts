@@ -11,7 +11,7 @@ import { looksLikeEInvoice } from '../src/core/receipt/docLines'
 import { invoicesFromPhoto, readPhotoCodes, type PhotoCode } from '../src/core/receipt/photo'
 import { PaddleOcr, type OcrResult } from '../src/ocr/paddle'
 import { getNodeEngine } from './helpers/nodePdfEnv'
-import { EXAMPLES } from './helpers/samples'
+import { EXAMPLES, realValue } from './helpers/samples'
 
 const DIR = join(EXAMPLES, 'e-arşiv')
 const OUT = resolve(__dirname, '.output')
@@ -61,7 +61,7 @@ describe.skipIf(!FILES.every((f) => existsSync(join(DIR, f))))('görüntü olara
     expect(grundig.invoices).toHaveLength(1)
     const g = grundig.invoices[0]
     expect([g.no, g.date, g.source.kind, !!g.qrRaw]).toEqual(['EA12026000262906', '2026-08-27', 'photo', true])
-    expect(g.seller.id).toBe('0730433545')
+    expect(g.seller.id).toBe(realValue('0199001093'))
     expect(g.seller.name).toMatch(/^Arçelik Pazarlama A\.[SŞ]\.$/)
     expect(g.vat).toEqual([{ rate: 20, base: 2124.17, amount: 424.83 }])
     expect([g.taxInclusive, g.payable]).toEqual([2549, 2549])
@@ -73,7 +73,7 @@ describe.skipIf(!FILES.every((f) => existsSync(join(DIR, f))))('görüntü olara
     expect(hm.invoices).toHaveLength(1)
     const h = hm.invoices[0]
     expect([h.no, h.date, h.source.kind]).toEqual(['ON02026002484373', '2026-08-26', 'photo'])
-    expect(h.seller).toEqual({ id: '4540511083', name: 'H & M HENNES & MAURITZ TEKSTİL LTD. STİ' })
+    expect(h.seller).toEqual({ id: realValue('4099001597'), name: 'H & M HENNES & MAURITZ TEKSTİL LTD. STİ' })
     expect(h.buyer.name).toBeTruthy()
     expect(h.vat).toEqual([{ rate: 10, base: 1453.64, amount: 145.36 }])
     expect([h.taxInclusive, h.payable]).toEqual([1599, 1599])

@@ -26,7 +26,7 @@ const DIGIT_CONFUSIONS: Record<string, string> = { 0: '689', 1: '74', 2: '7', 3:
 
 /**
  * Kontrol haneleri tutmayan 11 haneli TCKN'de tek rakam okuma hatası: karışan rakamlardan biri değiştirilince geçerli olan
- * tek bir numara varsa o ("50530046692" -> "50530046092"). İki kontrol hanesi olduğundan yanlış düzeltme olasılığı düşüktür;
+ * tek bir numara varsa o ("50990016150" -> "50990016550"). İki kontrol hanesi olduğundan yanlış düzeltme olasılığı düşüktür;
  * tek kontrol haneli VKN'de denenmez (birçok aday çıkar).
  */
 export function repairTckn(v: string): string | undefined {

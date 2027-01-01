@@ -191,7 +191,7 @@ export function segmentReceipts(boxes: Box[], debug?: (msg: string) => void): Re
   if (!boxes.length) return []
   const H = median(boxes.map((b) => b.h))
   // Banka slibi satırındaki yalın numara ("İŞYERİ NO" kutusunun sağındaki "2600919662") vergi no sayılmaz. Yalnız numara
-  // kutusu: aynı hizadaki komşu fişin "MALTEPE VD: 3950861962" satırı etkilenmesin.
+  // kutusu: aynı hizadaki komşu fişin "MALTEPE VD: 3099001545" satırı etkilenmesin.
   const bankRow = new Set(
     boxes
       .filter((b) => BANK_LINE.test(b.fold))

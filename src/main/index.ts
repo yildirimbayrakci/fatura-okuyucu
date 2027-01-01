@@ -462,10 +462,10 @@ function registerIpc() {
       })
       await writeSheetRows(path, [
         ['Unvan', 'TCKN', 'VKN'],
-        ['Örnek İnşaat Ltd. Şti.', '', '1270705309'],
-        ['Ayşe Yılmaz', '10000000146', 690043212],
-        ['ÖRNEK İNŞAAT LİMİTED ŞİRKETİ', '', '1270705309'],
-        ['Hatalı Kayıt', '', '1270705308'],
+        ['Örnek İnşaat Ltd. Şti.', '', '1099001213'],
+        ['Ayşe Yılmaz', '10000000146', 199001050],
+        ['ÖRNEK İNŞAAT LİMİTED ŞİRKETİ', '', '1099001213'],
+        ['Hatalı Kayıt', '', '1099001212'],
         ...many,
       ])
     } else {

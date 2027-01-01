@@ -8,10 +8,10 @@ import { buildRows } from '../src/core/report'
 import { buildTemplateExport, templateDocCode, templateExportFileName } from '../src/core/templateExport'
 import type { Db, Invoice } from '../src/core/types'
 
-const ME = '1270705309'
-const S1 = '0690043212'
-const S2 = '3350432123'
-const C1 = '6311997497'
+const ME = '1099001213'
+const S1 = '0199001050'
+const S2 = '3099001440'
+const C1 = '6099001816'
 
 const GIDER = CONVERTERS.find((c) => c.id === 'isletme-gider')!
 const SATIS = CONVERTERS.find((c) => c.id === 'isletme-satis')!
@@ -169,7 +169,7 @@ describe('Belgeler › Excel: dönüştürücü şablonları', () => {
       db([
         sale({ no: 'S2', date: '2026-07-20', buyer: { id: '11111111111', name: 'AHMET CAN DEMİR' } }),
         sale({ no: 'S1', date: '2026-07-02', scenario: 'TICARIFATURA', buyer: { id: C1, name: 'MÜŞTERİ A.Ş.' } }),
-        sale({ no: 'S3', date: '2026-07-25', type: 'ISTISNA', scenario: 'IHRACAT', vat: [{ rate: 0, base: 500, amount: 0 }], buyer: { id: '4840847211', name: 'FOREIGN LTD' } }),
+        sale({ no: 'S3', date: '2026-07-25', type: 'ISTISNA', scenario: 'IHRACAT', vat: [{ rate: 0, base: 500, amount: 0 }], buyer: { id: '4099001627', name: 'FOREIGN LTD' } }),
         inv({ no: 'A1' }),
       ]),
     )
@@ -178,7 +178,7 @@ describe('Belgeler › Excel: dönüştürücü şablonları', () => {
     expect(r.otherSide).toBe(1)
     expect(col(r.sheet, 'BELGE NO')).toEqual(['S1', 'S2', 'S3'])
     expect(col(r.sheet, 'BELGE TÜRÜ')).toEqual(['EFAT', 'EAFAT', 'EFAT'])
-    expect(col(r.sheet, 'TCK/VKN')).toEqual([C1, null, '4840847211'])
+    expect(col(r.sheet, 'TCK/VKN')).toEqual([C1, null, '4099001627'])
     expect(col(r.sheet, 'NİHAİ TÜK.\nSATIŞ')).toEqual(['HAYIR', 'EVET', 'HAYIR'])
     // Adı / Soyadı yalnız nihai tüketicide (gerçek VKN/TCKN'li alıcıda boş)
     expect(col(r.sheet, 'ADI')).toEqual([null, 'AHMET CAN', null])

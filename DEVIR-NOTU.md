@@ -41,7 +41,9 @@ npm run dev
 
 - Fiş, e-Arşiv fişi veya araç sözleşmesi okuma kodu `examples/` olmadan değiştirilirse gerileme fark edilmez: bir fotoğraf için
   yapılan düzeltme başka birini kolayca bozuyor. Bu işlerden önce klasörü proje sahibinden al.
-- `examples/` GitHub'a yüklenmemeli. Testlerdeki doğruluk dosyalarında da gerçek VKN'ler var; kaynak kod deposu gizli kalmalı.
+- `examples/` GitHub'a yüklenmemeli. Testlerdeki VKN/TCKN'ler 2027-01-01'den beri uydurma; gerçek karşılıkları
+  `examples/gercek-degerler.json` dosyasında. Örnek belgeli testler bu dosyayı ister: `examples/` olan her bilgisayara ayrıca kopyala.
+- Bu tarihten önceki commit'lerde gerçek numaralar hâlâ duruyor; geçmiş temizlenmedikçe kaynak kod deposu gizli kalmalı.
 
 ## Dikkat
 

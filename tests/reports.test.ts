@@ -10,10 +10,10 @@ import { withWork } from '../src/core/work'
 import { buildReportWorkbook } from '../src/main/excel'
 import { DEFAULT_FILTERS, rowMatches } from '../src/renderer/src/filters'
 
-const ME = '1270705309'
-const S1 = '0690043212'
-const S2 = '3350432123'
-const C1 = '6311997497'
+const ME = '1099001213'
+const S1 = '0199001050'
+const S2 = '3099001440'
+const C1 = '6099001816'
 
 let n = 0
 function inv(p: Partial<Invoice>): Invoice {

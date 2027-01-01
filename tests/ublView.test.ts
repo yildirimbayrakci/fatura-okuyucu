@@ -26,8 +26,8 @@ const XML = `<?xml version="1.0" encoding="UTF-8"?>
   </cac:AdditionalDocumentReference>
   <cac:AccountingSupplierParty><cac:Party>
     <cbc:WebsiteURI>www.ornek.com</cbc:WebsiteURI>
-    <cac:PartyIdentification><cbc:ID schemeID="VKN">1270705309</cbc:ID></cac:PartyIdentification>
-    <cac:PartyIdentification><cbc:ID schemeID="MERSISNO">0127070530900001</cbc:ID></cac:PartyIdentification>
+    <cac:PartyIdentification><cbc:ID schemeID="VKN">1099001213</cbc:ID></cac:PartyIdentification>
+    <cac:PartyIdentification><cbc:ID schemeID="MERSISNO">0109900121300001</cbc:ID></cac:PartyIdentification>
     <cac:PartyName><cbc:Name>ÖRNEK LOJİSTİK LTD. ŞTİ.</cbc:Name></cac:PartyName>
     <cac:PostalAddress><cbc:StreetName>Atatürk Cad.</cbc:StreetName><cbc:BuildingNumber>12</cbc:BuildingNumber><cbc:CitySubdivisionName>Kadıköy</cbc:CitySubdivisionName><cbc:CityName>İstanbul</cbc:CityName><cbc:PostalZone>34710</cbc:PostalZone><cac:Country><cbc:Name>Türkiye</cbc:Name></cac:Country></cac:PostalAddress>
     <cac:PartyTaxScheme><cac:TaxScheme><cbc:Name>Kadıköy</cbc:Name></cac:TaxScheme></cac:PartyTaxScheme>
@@ -84,8 +84,8 @@ describe('UBL okunur görünüm', () => {
       web: 'www.ornek.com',
     })
     expect(v.supplier.ids).toEqual([
-      { scheme: 'VKN', value: '1270705309' },
-      { scheme: 'MERSISNO', value: '0127070530900001' },
+      { scheme: 'VKN', value: '1099001213' },
+      { scheme: 'MERSISNO', value: '0109900121300001' },
     ])
     expect(v.customer.name).toBe('SABRİ ÖRNEK')
     // XSLT eki referanslarda gösterilmez

@@ -14,7 +14,7 @@ Web Sitesi:
 E-Posta:
 Tel: Fax:
 Vergi Dairesi: İVEDİK VERGİ DAİRESİ MÜD.
-VKN: 0690043212
+VKN: 0199001050
 Özelleştirme No: TR1.2
 Senaryo: EARSIVFATURA
 Fatura Tipi: TEVKIFAT
@@ -91,7 +91,7 @@ SenaryoEARSIVFATURA`.split('\n')
       scenario: 'EARSIVFATURA',
       type: 'TEVKIFAT',
       sellerId: '10000000146',
-      buyerId: '0690043212',
+      buyerId: '0199001050',
       lineTotal: 13750,
       taxInclusive: 16500,
       payable: 15950,
@@ -103,7 +103,7 @@ SenaryoEARSIVFATURA`.split('\n')
 
   it('satıcı ve alıcı unvanlarını bulur', () => {
     expect(partyNameForId(PORTAL_PAGE, '10000000146')).toBe('AHMET YILMAZ')
-    expect(partyNameForId(PORTAL_PAGE, '0690043212')).toBe('ÖRNEK PEYZAJ MADEN HAFRİYAT NAKLİYAT TİCARET LİMİTED ŞİRKETİ')
+    expect(partyNameForId(PORTAL_PAGE, '0199001050')).toBe('ÖRNEK PEYZAJ MADEN HAFRİYAT NAKLİYAT TİCARET LİMİTED ŞİRKETİ')
   })
 
   it('karekodsuz sayfadan fatura üretir', () => {
@@ -124,14 +124,14 @@ TİCARET LİMİTED ŞİRKETİ
 TURGUT ÖZAL MAHALLESİ 1467/1 CAD. NO:42
 Tel: 5330000000
 Vergi Dairesi: ULUS
-VKN: 1270705309
+VKN: 1099001213
 e-FATURA
 SAYIN
 SABRİ ÖRNEK
 SABRİ ÖRNEK
 34(1530) Cad F Blok No:59
 TCKN : 10000000146`.split('\n')
-    expect(partyNameForId(lines, '1270705309')).toBe('ÖRNEK LOJİSTİK OTOMOTİV MADEN TARIM TİCARET LİMİTED ŞİRKETİ')
+    expect(partyNameForId(lines, '1099001213')).toBe('ÖRNEK LOJİSTİK OTOMOTİV MADEN TARIM TİCARET LİMİTED ŞİRKETİ')
     expect(partyNameForId(lines, '10000000146')).toBe('SABRİ ÖRNEK')
   })
 
@@ -153,7 +153,7 @@ Sistem Belge No: 2600278140
 Sevk Adresi: ŞEKER MAH Şeker Mh. 1437. Cadde 28/13 ETIMESGUT ANKARA
 Ödeme Bilgileri
 12/08/2026 3624.00 Açık Hesap
-Mersis No: 0833-0031-9300-0011
+Mersis No: 0809-9001-9470-0011
 Sip. Ref. No: 263118254427
 Satış Kanalı: n11
 ÖRNEK EV ALETLERİ TİC. A.Ş.
@@ -161,7 +161,7 @@ Sun Plaza Dereboyu Cad. Bilim Sok. No.5 K.2 34398 MASLAK
 34485 SARIYER/ İSTANBUL
 Tel: 2122902323 Fax:
 Vergi Dairesi: BÜYÜK MÜKELLEFLER VERGİ DAİRESİ
-VKN: 8330031930
+VKN: 8099001947
 Kod Mal Hizmet Miktar Birim
 9100046963
 -12/08/2026 1,0 Byte 3.020 TL
@@ -171,8 +171,8 @@ DEĞER VERGİSİ(%20) 604,00 TL
 Vergiler Dahil Toplam Tutar 3.624,00 TL
 Ödenecek Tutar 3.624,00 TL`.split('\n')
     const t = parsePageText(lines)
-    expect(t).toMatchObject({ date: '2026-08-12', sellerId: '8330031930', buyerId: '1000000009', vat: [{ rate: 20, amount: 604 }] })
-    expect(partyNameForId(lines, '8330031930')).toBe('ÖRNEK EV ALETLERİ TİC. A.Ş.')
+    expect(t).toMatchObject({ date: '2026-08-12', sellerId: '8099001947', buyerId: '1000000009', vat: [{ rate: 20, amount: 604 }] })
+    expect(partyNameForId(lines, '8099001947')).toBe('ÖRNEK EV ALETLERİ TİC. A.Ş.')
     const inv = invoiceFromText(t, lines, { kind: 'text', file: 'x.pdf', fileName: 'x.pdf', importedAt: '2026-09-27T00:00:00Z' })!
     expect(inv.vat).toEqual([{ rate: 20, base: 3020, amount: 604 }])
     expect(inv.otherTaxes).toBeUndefined()
@@ -189,7 +189,7 @@ Vergiler Dahil Toplam Tutar: 999,00TL
 34197 BAHÇELİEVLER / İstanbul
 Vergi Dairesi: MARMARA KUR. VERGİ DAİRESİ
 BAŞKANLIĞI
-VKN: 0890041316
+VKN: 0199001106
 SAYIN
 ALİ ÖRNEK
 06820 ETİMESGUT/ Ankara
@@ -209,28 +209,28 @@ Birim
     expect(t).toMatchObject({ no: 'ECO2026000224563', date: '2026-08-17', vat: [{ rate: 20, amount: 166.5, base: 832.5 }], payable: 999 })
     expect(t.itemsText).toContain('Çelik Saklama Kabı')
     expect(t.itemsText).not.toContain('Kampanya')
-    expect(partyNameForId(lines, '0890041316')).toBe('Örnek Ticaret Dayanıklı Tüketim Malları Limited Şirketi')
+    expect(partyNameForId(lines, '0199001106')).toBe('Örnek Ticaret Dayanıklı Tüketim Malları Limited Şirketi')
     expect(partyNameForId(lines, '1000000009')).toBe('ALİ ÖRNEK')
   })
 
   it('"FATURA ADRESİ" alıcı başlığı; alıcı bloğu satıcı kimliğinde biter', () => {
     const lines = `ÖRNEK TEKSTİL LTD. STİ
 Abdi İpekçi Caddesi No: 19/1 Kat: 5 Harbiye Mah.
-VKN: 4540511083
+VKN: 4099001597
 ITO Ticaret Sicil No: 647481
 Yukarıdaki adrese iade kabul edilmemektedir.
 FATURA ADRESİ
 Ali Örnek
 1437. Cadde 28/13 Şeker Mah
 TCKN:11111111111`.split('\n')
-    expect(partyNameForId(lines, '4540511083')).toBe('ÖRNEK TEKSTİL LTD. STİ')
+    expect(partyNameForId(lines, '4099001597')).toBe('ÖRNEK TEKSTİL LTD. STİ')
     expect(partyNameForId(lines, '11111111111')).toBe('Ali Örnek')
-    expect(parsePageText(lines)).toMatchObject({ sellerId: '4540511083', buyerId: '11111111111' })
+    expect(parsePageText(lines)).toMatchObject({ sellerId: '4099001597', buyerId: '11111111111' })
   })
 
   it('dosya adı ipucu', () => {
-    expect(parseFileNameHint('3350432123_ENERJİSA BAŞKENT ELEKTRİK PERA_ES02026001150272.pdf')).toEqual({
-      id: '3350432123',
+    expect(parseFileNameHint('3099001440_ENERJİSA BAŞKENT ELEKTRİK PERA_ES02026001150272.pdf')).toEqual({
+      id: '3099001440',
       name: 'ENERJİSA BAŞKENT ELEKTRİK PERA',
       no: 'ES02026001150272',
     })

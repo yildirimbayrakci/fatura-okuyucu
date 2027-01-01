@@ -11,8 +11,8 @@ function inv(key: string, p: Partial<Invoice> = {}): Invoice {
     no: key.toUpperCase().padEnd(16, '0'),
     date: '2026-07-10',
     currency: 'TRY',
-    seller: { id: '3350432123', name: 'SATICI' },
-    buyer: { id: '1270705309', name: 'A' },
+    seller: { id: '3099001440', name: 'SATICI' },
+    buyer: { id: '1099001213', name: 'A' },
     lineTotal: 100,
     vat: [{ rate: 20, base: 100, amount: 20 }],
     taxInclusive: 120,
@@ -25,7 +25,7 @@ function inv(key: string, p: Partial<Invoice> = {}): Invoice {
 
 function base(): Db {
   const d = emptyDb()
-  return { ...d, invoices: [inv('a'), inv('b'), inv('c')], settings: { ...d.settings, clients: [{ id: 'mA', name: 'A', taxIds: ['1270705309'] }] } }
+  return { ...d, invoices: [inv('a'), inv('b'), inv('c')], settings: { ...d.settings, clients: [{ id: 'mA', name: 'A', taxIds: ['1099001213'] }] } }
 }
 
 describe('kayıt farkı (diffDb)', () => {
@@ -62,7 +62,7 @@ describe('kayıt farkı (diffDb)', () => {
     const next: Db = {
       ...d,
       categories: [...d.categories, { id: 'x', name: 'Yeni', color: '#000', direction: 'in', keywords: ['kira'] }],
-      settings: { ...d.settings, parties: { '3350432123': { name: 'Düzeltilmiş' } }, babsLimit: 7000 },
+      settings: { ...d.settings, parties: { '3099001440': { name: 'Düzeltilmiş' } }, babsLimit: 7000 },
     }
     const c = diffDb(d, next)
     expect(c.upsert).toEqual([])

@@ -15,7 +15,7 @@ function inv(key: string, p: Partial<Invoice>): Invoice {
     no: 'ABC2026' + key.padStart(9, '0'),
     date: '2026-07-15',
     currency: 'TRY',
-    seller: { id: '1270705309', name: 'ÖRNEK LOJİSTİK' },
+    seller: { id: '1099001213', name: 'ÖRNEK LOJİSTİK' },
     buyer: { id: OWN },
     lineTotal: 1000,
     vat: [{ rate: 20, base: 1000, amount: 200 }],
@@ -33,7 +33,7 @@ describe('Excel raporu', () => {
     db.settings.clients = [{ id: 'm1', name: 'BİZ', taxIds: [OWN] }]
     db.invoices = [
       inv('1', { itemsText: 'nakliye' }),
-      inv('2', { seller: { id: '0690043212', name: 'ÖRNEK TİCARET' }, vat: [{ rate: 10, base: 500, amount: 50 }, { rate: 1, base: 500, amount: 5 }], taxInclusive: 1055, payable: 1055 }),
+      inv('2', { seller: { id: '0199001050', name: 'ÖRNEK TİCARET' }, vat: [{ rate: 10, base: 500, amount: 50 }, { rate: 1, base: 500, amount: 5 }], taxInclusive: 1055, payable: 1055 }),
     ]
     const payload = buildExportPayload(buildRows(db), db, 'Test', new Date('2026-09-23T10:00:00Z'))
     const buf = await buildWorkbook(payload).xlsx.writeBuffer()

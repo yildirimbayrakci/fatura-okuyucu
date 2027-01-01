@@ -32,13 +32,13 @@ describe('parseQrPayload', () => {
 
   it('PascalCase anahtarları ve farklı adları tanır (VknTckn, MalHizmet, KdvMatrahi)', () => {
     const r = parseQrPayload(`{
-      "VknTckn": "3851359047", "AVknTckn": "2222222222", "Senaryo": "TICARIFATURA", "Tip": "ISTISNA",
+      "VknTckn": "3099001504", "AVknTckn": "2222222222", "Senaryo": "TICARIFATURA", "Tip": "ISTISNA",
       "Tarih": "2026-07-13", "No": "FAR2026000000109", "Ettn": "FE814805-1629-42EC-9235-DE7AF8E3DF39",
       "ParaBirimi": "TRY", "MalHizmet": "17500.00", "Vergidahil": "17500.00", "Odenecek": "17500.00",
       "HesaplananKdv(0)": "0.00", "KdvMatrahi(0)": "17500.00" }`)
     expect(r.ok).toBe(true)
     if (!r.ok) return
-    expect(r.data.sellerId).toBe('3851359047')
+    expect(r.data.sellerId).toBe('3099001504')
     expect(r.data.buyerId).toBe('2222222222')
     expect(r.data.ettn).toBe('fe814805-1629-42ec-9235-de7af8e3df39')
     expect(r.data.lineTotal).toBe(17500)
@@ -71,12 +71,12 @@ describe('parseQrPayload', () => {
 
   it('fatura olmayan karekodları reddeder', () => {
     expect(parseQrPayload('http://online.enerjisa.com/').ok).toBe(false)
-    expect(parseQrPayload('5900136395 16-08-2026 0198 OTOGAZLPG 31,360').ok).toBe(false)
+    expect(parseQrPayload('5099001724 16-08-2026 0198 OTOGAZLPG 31,360').ok).toBe(false)
     expect(parseQrPayload('{"a":1}').ok).toBe(false)
   })
 
   it('0 yazılmış matrah (KDV tutarı dolu) yazılmamış sayılır', () => {
-    const r = parseQrPayload('{"vkntckn":"4540511083","no":"ON02026002484373","kdvmatrah(10)":"0.00","hesaplanankdv(10)":"145.36"}')
+    const r = parseQrPayload('{"vkntckn":"4099001597","no":"ON02026002484373","kdvmatrah(10)":"0.00","hesaplanankdv(10)":"145.36"}')
     expect(r.ok && r.data.vat).toEqual([{ rate: 10, base: 1453.6, amount: 145.36, derived: true }])
   })
 })
@@ -88,7 +88,7 @@ describe('invoiceFromQr', () => {
     if (!r.ok) throw new Error(r.reason)
     return invoiceFromQr(r.data, json, undefined, undefined, src)
   }
-  const head = '"vkntckn":"4540511083","avkntckn":"11111111111","tarih":"2026-08-26","no":"ON02026002484373","ettn":"005056a8-1057-1fd1-a8a3-5964559bc8f2"'
+  const head = '"vkntckn":"4099001597","avkntckn":"11111111111","tarih":"2026-08-26","no":"ON02026002484373","ettn":"005056a8-1057-1fd1-a8a3-5964559bc8f2"'
 
   it('matrahı eksik tek oranlı faturada matrah mal/hizmet tutarıdır; 11111111111 nihai tüketicidir', () => {
     const inv = read(`{${head},"malhizmettoplam":"1453.64","kdvmatrah(10)":"0.00","hesaplanankdv(10)":"145.36","vergidahil":"1599.00","odenecek":"1599.00"}`)

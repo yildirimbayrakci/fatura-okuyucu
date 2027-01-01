@@ -103,7 +103,7 @@ export const OCR_DIGIT: Record<string, string> = { O: '0', o: '0', D: '0', I: '1
 /** Satırdaki 10-11 haneli kimlik adayları; tek bir karakter hatası varsa kontrol hanesiyle düzeltilir. */
 export function idCandidates(text: string): string[] {
   const out = new Set<string>()
-  // Rakamla başlayan, harfe yapışık olmayan diziler ("VD 9050306791" içindeki "D" alınmasın)
+  // Rakamla başlayan, harfe yapışık olmayan diziler ("VD 9099001980" içindeki "D" alınmasın)
   const tokens = text.match(/(?<![A-Za-z0-9])\d[\dOoIlSBZ|/ ]{8,15}[\dOoIl|](?![A-Za-z0-9])/g) ?? []
   for (const tok of tokens) {
     const compact = tok.replace(/ /g, '')

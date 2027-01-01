@@ -22,7 +22,7 @@ const PAGE: OcrLineIn[] = [
   box('Vergi Dairesi', 80, 170),
   box('KASIMPAŞA', 220, 170),
   box('VKN', 80, 195),
-  box('0730433545', 220, 195),
+  box('0199001093', 220, 195),
   box('SAYIN', 60, 250),
   box('Ali Örnek', 60, 275),
   box('1437. Cadde 28/13 Etimesgut', 60, 300),
@@ -46,14 +46,14 @@ const PAGE: OcrLineIn[] = [
 const OCR = { width: 1150, height: 1600, lines: PAGE }
 const REF = { file: 'x.jpeg', fileName: 'x.jpeg' }
 const QR =
-  '{"vkntckn":"0730433545","avkntckn":"11111111111","senaryo":"EARSIVFATURA","tip":"SATIS","tarih":"2026-08-27","no":"EA12026000262906","ettn":"6329ee45-0c67-43a4-831c-013c2d2c2e12","malhizmettoplam":"1000.00","kdvmatrah(20)":"1000.00","hesaplanankdv(20)":"200.00","vergidahil":"1200.00","odenecek":"1200.00"}'
+  '{"vkntckn":"0199001093","avkntckn":"11111111111","senaryo":"EARSIVFATURA","tip":"SATIS","tarih":"2026-08-27","no":"EA12026000262906","ettn":"6329ee45-0c67-43a4-831c-013c2d2c2e12","malhizmettoplam":"1000.00","kdvmatrah(20)":"1000.00","hesaplanankdv(20)":"200.00","vergidahil":"1200.00","odenecek":"1200.00"}'
 
 describe('fotoğraftaki e-Arşiv / e-Fatura', () => {
   it('OCR kutularını sütun sütun, etiketi değeriyle birleştirerek dizer', () => {
     expect(looksLikeEInvoice(PAGE)).toBe(true)
     expect(looksLikeEInvoice([box('TOPLAM *120,00', 0, 0), box('FİŞ NO: 0012', 0, 20)])).toBe(false)
     const lines = photoDocLines(OCR)
-    expect(lines).toContain('VKN 0730433545')
+    expect(lines).toContain('VKN 0199001093')
     expect(lines).toContain('TCKN : 11111111111')
     expect(lines).toContain('Fatura No: EA12026000262906')
     // sol sütun önce: alıcı bloğu satıcının hemen altında, sağ sütundaki fatura no'dan önce
@@ -68,7 +68,7 @@ describe('fotoğraftaki e-Arşiv / e-Fatura', () => {
     expect(r.invoices).toHaveLength(1)
     const inv = r.invoices[0]
     expect(inv.source.kind).toBe('photo')
-    expect(inv.seller).toEqual({ id: '0730433545', name: 'Örnek Pazarlama A.Ş.' })
+    expect(inv.seller).toEqual({ id: '0199001093', name: 'Örnek Pazarlama A.Ş.' })
     expect(inv.buyer).toEqual({ id: '11111111111', name: 'Ali Örnek' })
   })
 
@@ -78,7 +78,7 @@ describe('fotoğraftaki e-Arşiv / e-Fatura', () => {
     const inv = r.invoices[0]
     expect(inv).toMatchObject({ no: 'EA12026000262906', date: '2026-08-27', payable: 1200, taxInclusive: 1200 })
     expect(inv.vat).toEqual([{ rate: 20, base: 1000, amount: 200 }])
-    expect(inv.seller.id).toBe('0730433545')
+    expect(inv.seller.id).toBe('0199001093')
     expect(inv.issues.some((i) => i.level === 'warn' && /Karekod okunamadı/.test(i.msg))).toBe(true)
   })
 

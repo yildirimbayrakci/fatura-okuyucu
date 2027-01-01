@@ -5,8 +5,8 @@ import { addBatch, QUIET_MERGE_MS, summarizeBatch, type ImportBatch } from '../s
 import { buildRows } from '../src/core/report'
 import type { Client, Invoice } from '../src/core/types'
 
-const A: Client = { id: 'mA', name: 'A Ltd', taxIds: ['1270705309'] }
-const B: Client = { id: 'mB', name: 'B Tic', taxIds: ['0690043212'] }
+const A: Client = { id: 'mA', name: 'A Ltd', taxIds: ['1099001213'] }
+const B: Client = { id: 'mB', name: 'B Tic', taxIds: ['0199001050'] }
 
 function inv(key: string, buyer: string, p: Partial<Invoice> = {}): Invoice {
   return finalizeInvoice({
@@ -14,7 +14,7 @@ function inv(key: string, buyer: string, p: Partial<Invoice> = {}): Invoice {
     no: 'ABC2026' + key.padStart(9, '0'),
     date: '2026-09-10',
     currency: 'TRY',
-    seller: { id: '3350432123', name: 'SATICI' },
+    seller: { id: '3099001440', name: 'SATICI' },
     buyer: { id: buyer },
     lineTotal: 100,
     vat: [{ rate: 20, base: 100, amount: 20 }],

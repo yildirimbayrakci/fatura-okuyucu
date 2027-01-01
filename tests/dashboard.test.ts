@@ -7,9 +7,9 @@ import { buildRows } from '../src/core/report'
 import type { Client, Db, Invoice } from '../src/core/types'
 import { withWork } from '../src/core/work'
 
-const A_VKN = '1270705309'
-const B_VKN = '0690043212'
-const OTHER = '3350432123'
+const A_VKN = '1099001213'
+const B_VKN = '0199001050'
+const OTHER = '3099001440'
 const A: Client = { id: 'mA', name: 'A Ltd', taxIds: [A_VKN], closed: { '2026-07': '2026-08-20T10:00:00.000Z' } }
 const B: Client = { id: 'mB', name: 'B Tic', taxIds: [B_VKN] }
 const C: Client = { id: 'mC', name: 'C Boş', taxIds: ['3333333333'] }

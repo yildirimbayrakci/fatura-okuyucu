@@ -5,7 +5,7 @@
 // - satış bedeli: "SATIŞ BEDELİ : 170.000,00 Yüzyetmişbin Türk Lirası" (rakamla yazılan yazıyla karşılaştırılır),
 // - satıcı (sol sütun) ve alıcı (sağ sütun): ad soyad / unvan + TCKN / VKN (kalın, yan yana ya da alt alta).
 // Vekiller ("VEKİLİ:") yok sayılır; birden çok satıcı varsa ("SATICILAR", "(1/4 Hisse) …") yalnız en üstteki alınır.
-// Ad ve numara belgenin onay paragrafında da geçer ("… 19325389752 T.C. kimlik numaralı YASİN AYNI ile …"): numara
+// Ad ve numara belgenin onay paragrafında da geçer ("… 10990013362 T.C. kimlik numaralı AHMET YILMAZ ile …"): numara
 // okunamazsa oradan alınır, adın Türkçe harfleri oradan tamamlanır. Sözleşmede KDV yoktur: bedel %0 satırı olarak tutulur.
 
 import { VEHICLE_SCENARIO, VEHICLE_TYPE } from './docTypes'

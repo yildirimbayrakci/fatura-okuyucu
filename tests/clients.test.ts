@@ -7,10 +7,10 @@ import { RECEIPT_SCENARIO } from '../src/core/receipt/toInvoice'
 import type { Client, Db, Invoice } from '../src/core/types'
 import { addMonths, nextOpenPeriod, statusOf, withWork } from '../src/core/work'
 
-const A_VKN = '1270705309'
+const A_VKN = '1099001213'
 const A_TCKN = '10000000146'
-const B_VKN = '0690043212'
-const OTHER = '3350432123'
+const B_VKN = '0199001050'
+const OTHER = '3099001440'
 
 const A: Client = { id: 'mA', name: 'A Ltd', taxIds: [A_VKN, A_TCKN] }
 const B: Client = { id: 'mB', name: 'B Tic', taxIds: [B_VKN] }

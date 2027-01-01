@@ -14,7 +14,7 @@ import {
   type SheetCell,
 } from '../src/core/convert'
 import { readSheetValues, writeSheetSpec } from '../src/main/excel'
-import { EXAMPLES } from './helpers/samples'
+import { EXAMPLES, realValue } from './helpers/samples'
 
 const HEAD = [
   'Alıcı VKN', 'Alıcı Ünvan', 'Fatura No', 'Senaryo', 'Fatura Tipi', 'Fatura Tarihi', 'Gönderici VKN', 'Gönderici Ünvan', 'Durum',
@@ -25,7 +25,7 @@ const HEAD = [
 
 type RowIn = Partial<Record<(typeof HEAD)[number], SheetCell>>
 const sheet = (...rows: RowIn[]): SheetCell[][] => [HEAD, ...rows.map((r) => HEAD.map((h) => r[h] ?? null))]
-const base: RowIn = { 'Alıcı VKN': '14134054754', 'Alıcı Ünvan': 'AHMET DEMİR', 'Fatura Tipi': 'Satış', Durum: 'Onaylandı', 'Para Birimi': 'TRY', Kur: '-' }
+const base: RowIn = { 'Alıcı VKN': '10990012518', 'Alıcı Ünvan': 'AHMET DEMİR', 'Fatura Tipi': 'Satış', Durum: 'Onaylandı', 'Para Birimi': 'TRY', Kur: '-' }
 
 const col = (res: ReturnType<typeof convertIsletmeGider>, header: string) => {
   const i = res.sheet.columns.findIndex((c) => c.header === header)
@@ -41,14 +41,14 @@ describe('Excel dönüştürücü: İşletme Gider Dönüşümü', () => {
     expect(cellNumber('1.141,49')).toBe(1141.49)
     expect(cellNumber(228.3)).toBe(228.3)
     expect(cellNumber('-')).toBeUndefined()
-    expect(taxIdText(680972288)).toBe('0680972288')
-    expect(taxIdText('14134054754')).toBe('14134054754')
+    expect(taxIdText(199001042)).toBe('0199001042')
+    expect(taxIdText('10990012518')).toBe('10990012518')
   })
 
   it('birden çok KDV oranı: oran başına bir satır; diğer değerler aynı', () => {
     const res = convertIsletmeGider(
       sheet({
-        ...base, 'Fatura No': 'MEF2026000170074', 'Fatura Tarihi': '24-08-2026 20:07', 'Gönderici VKN': '3951685083', 'Gönderici Ünvan': 'GİMSA PERAKENDE',
+        ...base, 'Fatura No': 'MEF2026000170074', 'Fatura Tarihi': '24-08-2026 20:07', 'Gönderici VKN': '3099001553', 'Gönderici Ünvan': 'GİMSA PERAKENDE',
         'Vergiler Hariç Tutar': 7001.32, 'KDV Toplamı': 914.28,
         'KDV %1': 19.93, 'KDV %1 Matrah': 1992.57, 'KDV %10': 107.4, 'KDV %10 Matrah': 1074, 'KDV %20': 786.95, 'KDV %20 Matrah': 3934.75,
       }),
@@ -61,7 +61,7 @@ describe('Excel dönüştürücü: İşletme Gider Dönüşümü', () => {
     expect(new Set(col(res, 'BELGE NO'))).toEqual(new Set(['MEF2026000170074']))
     expect(new Set(col(res, 'TARİH'))).toEqual(new Set(['24-08-2026']))
     expect(new Set(col(res, 'BELGE TARİHİ'))).toEqual(new Set(['24-08-2026']))
-    expect(new Set(col(res, 'TCK/VKN'))).toEqual(new Set(['3951685083']))
+    expect(new Set(col(res, 'TCK/VKN'))).toEqual(new Set(['3099001553']))
     expect(new Set(col(res, 'BELGE TÜRÜ'))).toEqual(new Set(['EFAT']))
     expect(new Set(col(res, 'DBS ALIŞ TÜRÜ'))).toEqual(new Set(['Normal Alım']))
     // Sınıflandırma sütunları boş kalır
@@ -84,7 +84,7 @@ describe('Excel dönüştürücü: İşletme Gider Dönüşümü', () => {
     expect(col(res, 'KDV ORANI')[1]).toBe(0)
     expect(col(res, 'ALINAN MAL BEDELİ')[1]).toBe(40)
     expect(res.period).toBe('2026-08')
-    expect(res.client).toEqual({ taxId: '14134054754', name: 'AHMET DEMİR' })
+    expect(res.client).toEqual({ taxId: '10990012518', name: 'AHMET DEMİR' })
     expect(CONVERTERS[0].fileName(res.period)).toBe('08-26 Mal Alış - Gider')
   })
 
@@ -150,7 +150,7 @@ describe.skipIf(!existsSync(RAW) || !existsSync(TEMPLATE))('Excel dönüştürü
       expect(written).toHaveLength(115)
       const amazon = written.find((r) => r[17] === '3012026000741539')!
       expect(amazon[0]).toBe('31-08-2026')
-      expect(amazon[11]).toBe('0680972288')
+      expect(amazon[11]).toBe(realValue('0199001042'))
       expect(amazon[24]).toBe(20)
       expect(amazon[29]).toBe(4362.68)
       expect(amazon[30]).toBe(872.54)
@@ -167,7 +167,7 @@ const HEAD_S = [
 type SalesIn = Partial<Record<(typeof HEAD_S)[number], SheetCell>>
 const salesSheet = (...rows: SalesIn[]): SheetCell[][] => [HEAD_S, ...rows.map((r) => HEAD_S.map((h) => r[h] ?? null))]
 const sale: SalesIn = {
-  'Gönderici VKN': '14134054754', 'Gönderici Ünvan': 'AHMET DEMİR', Senaryo: 'E-Arsiv', 'Fatura Tipi': 'Satış', 'Alıcı VKN': '11111111111',
+  'Gönderici VKN': '10990012518', 'Gönderici Ünvan': 'AHMET DEMİR', Senaryo: 'E-Arsiv', 'Fatura Tipi': 'Satış', 'Alıcı VKN': '11111111111',
   Statü: 'Oluşturuldu', 'Para Birimi': 'TRY', Kur: '-',
 }
 
@@ -185,7 +185,7 @@ describe('Excel dönüştürücü: İşletme Satışlar Dönüşümü', () => {
         { ...sale, 'Fatura No': 'S1', 'Fatura Tarihi': '31-08-2026 18:48', 'Alıcı Ünvan': 'Zeynep Ak', 'Vergiler Hariç Tutar': 100, 'KDV Toplamı': 20, 'KDV %20': 20, 'KDV %20 Matrah': 100 },
         { ...sale, 'Fatura No': 'S2', 'Fatura Tarihi': '25-08-2026 18:36', 'Alıcı Ünvan': 'Fatma Eser', Statü: 'İptal Edildi', 'KDV %20': 2, 'KDV %20 Matrah': 10 },
         { ...sale, 'Fatura No': 'S3', 'Fatura Tipi': 'İstisna', 'Fatura Tarihi': '05-08-2026 09:44', 'Alıcı Ünvan': 'Aygün Şirinova', 'KDV %0': 0, 'KDV %0 Matrah': 559 },
-        { ...sale, 'Fatura No': 'S4', 'Fatura Tarihi': '03-08-2026 13:12', 'Alıcı Ünvan': 'Muharrem Oğuz Sancı', 'Alıcı VKN': '7430609314', 'KDV %10': 1, 'KDV %10 Matrah': 10, 'KDV %20': 4, 'KDV %20 Matrah': 20 },
+        { ...sale, 'Fatura No': 'S4', 'Fatura Tarihi': '03-08-2026 13:12', 'Alıcı Ünvan': 'Mehmet Oğuz Örnek', 'Alıcı VKN': '7099001866', 'KDV %10': 1, 'KDV %10 Matrah': 10, 'KDV %20': 4, 'KDV %20 Matrah': 20 },
       ),
     )
     const c = (h: string) => col(res, h)
@@ -194,7 +194,7 @@ describe('Excel dönüştürücü: İşletme Satışlar Dönüşümü', () => {
     expect(c('BELGE NO')).toEqual(['S1', 'S3', 'S4', 'S4'])
     expect(c('TARİH')).toEqual(['31-08-2026', '05-08-2026', '03-08-2026', '03-08-2026'])
     expect(c('BELGE TARİHİ')).toEqual(c('TARİH'))
-    expect(c('AÇIKLAMA')).toEqual(['Zeynep Ak', 'Aygün Şirinova', 'Muharrem Oğuz Sancı', 'Muharrem Oğuz Sancı'])
+    expect(c('AÇIKLAMA')).toEqual(['Zeynep Ak', 'Aygün Şirinova', 'Mehmet Oğuz Örnek', 'Mehmet Oğuz Örnek'])
     // Gerçek VKN/TCKN'li alıcıda (S4) Adı / Soyadı boş
     expect(c('ADI')).toEqual(['Zeynep', 'Aygün', null, null])
     expect(c('SOYADI')).toEqual(['Ak', 'Şirinova', null, null])
@@ -208,7 +208,7 @@ describe('Excel dönüştürücü: İşletme Satışlar Dönüşümü', () => {
     expect(c('DBS SATIŞ TÜRÜ')).toEqual(['Normal Satışlar', 'Tam İstisna Kapsamına Giren İşlemler', 'Normal Satışlar', 'Normal Satışlar'])
     expect(c('İŞLEM \nTÜRÜ')).toEqual([1100, null, 1100, 1100])
     // Gerçek VKN'li alıcı
-    expect(c('TCK/VKN')).toEqual([null, null, '7430609314', '7430609314'])
+    expect(c('TCK/VKN')).toEqual([null, null, '7099001866', '7099001866'])
     expect(c('NİHAİ TÜK.\nSATIŞ')).toEqual(['EVET', 'EVET', 'HAYIR', 'HAYIR'])
     for (const [h, v] of [
       ['BELGE TÜRÜ', 'EAFAT'],
@@ -219,8 +219,8 @@ describe('Excel dönüştürücü: İşletme Satışlar Dönüşümü', () => {
     const texts = res.issues.map((i) => `${i.row}:${i.level}:${i.text}`)
     expect(texts.some((t) => t.startsWith('3:warn:İptal edilmiş fatura'))).toBe(true)
     expect(texts.some((t) => t.startsWith('4:warn:İstisna (%0) faturası ihracat sayıldı'))).toBe(true)
-    expect(texts.some((t) => t.startsWith("5:info:Alıcının VKN/TCKN'si var (7430609314)"))).toBe(true)
-    expect(res.client).toEqual({ taxId: '14134054754', name: 'AHMET DEMİR' })
+    expect(texts.some((t) => t.startsWith("5:info:Alıcının VKN/TCKN'si var (7099001866)"))).toBe(true)
+    expect(res.client).toEqual({ taxId: '10990012518', name: 'AHMET DEMİR' })
     expect(res.sheet.columns.find((x) => x.header === 'KDV ORANI')?.numFmt).toBeUndefined()
     expect(CONVERTERS[1].fileName(res.period)).toBe('08-26 SATIŞLAR EARŞİV')
   })
@@ -281,7 +281,7 @@ describe.skipIf(!existsSync(RAW_S) || !existsSync(TEMPLATE_S))('Excel dönüşt�
         null,
       ])
       const vkn = byNo('BIA2026000000034')
-      expect([vkn[h('TCK/VKN')], vkn[h('NİHAİ TÜK.\nSATIŞ')], vkn[h('ADI')] ?? null, vkn[h('SOYADI')] ?? null]).toEqual(['7430609314', 'HAYIR', null, null])
+      expect([vkn[h('TCK/VKN')], vkn[h('NİHAİ TÜK.\nSATIŞ')], vkn[h('ADI')] ?? null, vkn[h('SOYADI')] ?? null]).toEqual([realValue('7099001866'), 'HAYIR', null, null])
       expect(written.some((r) => r[h('BELGE NO')] === 'TYA2026000000990')).toBe(false)
     } finally {
       rmSync(dir, { recursive: true, force: true })

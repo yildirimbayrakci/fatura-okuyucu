@@ -37,8 +37,8 @@ function inv(key: string, p: Partial<Invoice> = {}): Invoice {
     no: key.toUpperCase().padEnd(16, '0'),
     date: '2026-07-10',
     currency: 'TRY',
-    seller: { id: '3350432123', name: 'SATICI' },
-    buyer: { id: '1270705309', name: 'A' },
+    seller: { id: '3099001440', name: 'SATICI' },
+    buyer: { id: '1099001213', name: 'A' },
     lineTotal: 100,
     vat: [{ rate: 20, base: 100, amount: 20 }],
     taxInclusive: 120,
@@ -56,8 +56,8 @@ function sampleDb(): Db {
     invoices: [inv('a'), inv('b', { note: 'Türkçe: İĞÜŞÖÇ ığüşöç' }), inv('c')],
     settings: {
       ...d.settings,
-      clients: [{ id: 'mA', name: 'A Ltd', taxIds: ['1270705309'], closed: { '2026-06': '2026-07-20T10:00:00.000Z' } }],
-      parties: { '3350432123': { name: 'Satıcı A.Ş.', categoryId: 'cat_2' } },
+      clients: [{ id: 'mA', name: 'A Ltd', taxIds: ['1099001213'], closed: { '2026-06': '2026-07-20T10:00:00.000Z' } }],
+      parties: { '3099001440': { name: 'Satıcı A.Ş.', categoryId: 'cat_2' } },
       babsLimit: 7000,
       receiptOcr: 'suspicious',
     },
@@ -158,7 +158,7 @@ describe('veri deposu: kayıt', () => {
       ...first,
       invoices: [withWork(first.invoices[0], 'mA', { status: 'done', period: '2026-08' }), { ...first.invoices[2], key: 'c2' }, inv('d')],
       categories: first.categories.slice(1),
-      settings: { ...first.settings, clients: [...first.settings.clients, { id: 'mB', name: 'B', taxIds: ['0690043212'] }], babsLimit: undefined },
+      settings: { ...first.settings, clients: [...first.settings.clients, { id: 'mB', name: 'B', taxIds: ['0199001050'] }], babsLimit: undefined },
     }
     await s.saveChanges(diffDb(first, next))
     await s.close()

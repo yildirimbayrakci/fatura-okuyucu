@@ -34,7 +34,7 @@ export interface TextInvoiceData {
 }
 
 const ID_RE = /(?:VKN|TCKN|V\.K\.N\.?|T\.C\.K\.N\.?|T\.C\.\s*Kimlik\s*No|Vergi\s*(?:Kimlik|No))(?:\s*\/\s*(?:VKN|TCKN))?\s*[:：]?\s*(\d{10,11})(?!\d)/gi
-/** Yalnız kimlik etiketi olan satır; numara alt satırdadır ("Vergi No" / "13027033470", Ödeal) */
+/** Yalnız kimlik etiketi olan satır; numara alt satırdadır ("Vergi No" / "10990012372", Ödeal) */
 const ID_LABEL_LINE_RE = /^\s*(?:VKN|TCKN|V\.K\.N\.?|T\.C\.K\.N\.?|T\.?\s*C\.?\s*Kimlik\s*No|Vergi\s*(?:Kimlik\s*)?No)(?:\s*\/\s*(?:VKN|TCKN))?\s*[:：]?\s*$/i
 
 // Tarih içeren satır da taraf bloğu değildir ("12/08/2026 3624.00 Açık Hesap")
@@ -148,7 +148,7 @@ export function partyNameForId(lines: string[], id: string): string | undefined 
   const ids = findIds(lines)
   let hit = ids.find((x) => x.id === id)
   if (!hit) {
-    // Etiketsiz yazılmış kimlik: "Kozyatağı V.D. 335 043 2123"
+    // Etiketsiz yazılmış kimlik: "Kozyatağı V.D. 309 900 1440"
     const line = lines.findIndex((l) => /V\.?\s*D\.?|VKN|Vergi/i.test(l) && l.replace(/\D/g, '').includes(id))
     if (line >= 0) hit = { id, kind: id.length === 10 ? 'VKN' : 'TCKN', line }
   }

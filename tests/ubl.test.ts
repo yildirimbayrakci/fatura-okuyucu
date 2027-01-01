@@ -19,7 +19,7 @@ const XML = `<?xml version="1.0" encoding="UTF-8"?>
   <cbc:DocumentCurrencyCode>TRY</cbc:DocumentCurrencyCode>
   <cac:AccountingSupplierParty><cac:Party>
     <cac:PartyIdentification><cbc:ID schemeID="MERSISNO">0000000000000000</cbc:ID></cac:PartyIdentification>
-    <cac:PartyIdentification><cbc:ID schemeID="VKN">1270705309</cbc:ID></cac:PartyIdentification>
+    <cac:PartyIdentification><cbc:ID schemeID="VKN">1099001213</cbc:ID></cac:PartyIdentification>
     <cac:PartyName><cbc:Name>ÖRNEK LOJİSTİK LTD. ŞTİ.</cbc:Name></cac:PartyName>
   </cac:Party></cac:AccountingSupplierParty>
   <cac:AccountingCustomerParty><cac:Party>
@@ -68,7 +68,7 @@ describe('UBL-TR XML', () => {
       scenario: 'TICARIFATURA',
       type: 'TEVKIFAT',
       currency: 'TRY',
-      seller: { id: '1270705309', name: 'ÖRNEK LOJİSTİK LTD. ŞTİ.' },
+      seller: { id: '1099001213', name: 'ÖRNEK LOJİSTİK LTD. ŞTİ.' },
       buyer: { id: '10000000146', name: 'SABRİ ÖRNEK' },
       lineTotal: 505000,
       taxInclusive: 606000,

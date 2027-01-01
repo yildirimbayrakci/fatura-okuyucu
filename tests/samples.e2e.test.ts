@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { invoicesFromScans, scanPdf } from '../src/core/pdfPipeline'
 import type { Invoice } from '../src/core/types'
 import { getNodeEngine } from './helpers/nodePdfEnv'
-import { EXAMPLES } from './helpers/samples'
+import { EXAMPLES, realValue } from './helpers/samples'
 
 function listPdfs(dir: string): string[] {
   const out: string[] = []
@@ -62,7 +62,7 @@ describe.skipIf(files.length === 0)('örnek PDF klasörü', () => {
     const r = results.get('ödeal satış faturaları.pdf')
     if (!r) return
     for (const inv of r.invoices) {
-      expect([inv.seller.name, inv.seller.id], inv.no).toEqual(['İBRAHİM KILIÇ', '13027033470'])
+      expect([inv.seller.name, inv.seller.id], inv.no).toEqual([realValue('ÖRNEK SATICI'), realValue('10990012372')])
       expect([inv.buyer.name, inv.buyer.id], inv.no).toEqual(['Nihai Tüketici', '11111111111'])
     }
     expect(r.invoices.reduce((s, i) => s + i.payable, 0)).toBe(40200)

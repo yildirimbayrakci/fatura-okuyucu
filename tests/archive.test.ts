@@ -24,9 +24,9 @@ import { withWork } from '../src/core/work'
 import { applyArchiveActions, hashFile, locateFile, trashStored } from '../src/main/archive'
 import { inboxClientFor, inboxWatches } from '../src/main/inbox'
 
-const A_VKN = '1270705309'
-const B_VKN = '0690043212'
-const OTHER = '3350432123'
+const A_VKN = '1099001213'
+const B_VKN = '0199001050'
+const OTHER = '3099001440'
 const A: Client = { id: 'mA', name: 'Örnek İnşaat Ltd.', taxIds: [A_VKN] }
 const B: Client = { id: 'mB', name: 'B/Tic: "Deneme"', taxIds: [B_VKN] }
 const SINCE = '2026-09-01T00:00:00.000Z'
@@ -70,7 +70,7 @@ describe('Belgeler klasörü: adlar', () => {
   it('güvenli ad, mükellef ve dönem klasörü, belge adı', () => {
     expect(safeSegment('a<b>:c"d/e\\f|g?h*i.  ')).toBe('a b c d e f g h i')
     expect(safeSegment('CON')).toBe('_CON')
-    expect(clientFolder(B)).toBe('B Tic Deneme (0690043212)')
+    expect(clientFolder(B)).toBe('B Tic Deneme (0199001050)')
     expect(periodFolder('2026-08')).toBe('2026/08 Ağustos')
     expect(periodFolder('')).toBe('Tarihsiz')
     expect(documentFileName({ date: '2026-08-12', no: 'ABC1' }, 'TÜRK TELEKOM A.Ş.', '.pdf')).toBe('2026-08-12_TÜRK TELEKOM A.Ş_ABC1.pdf')
@@ -94,8 +94,8 @@ describe('Belgeler klasörü: plan', () => {
     ])
     const plan = planArchive(d, buildRows(d), { root, since: SINCE })
     expect(plan.actions.map((a) => [a.kind, a.folder, a.name])).toEqual([
-      ['store', 'Örnek İnşaat Ltd (1270705309)/2026/08 Ağustos/Alış', `2026-08-12_TÜRK TELEKOM_${inv('1', '').no}.pdf`],
-      ['store', 'Örnek İnşaat Ltd (1270705309)/2026/08 Ağustos/Alış', '2026-08-05_cok.pdf'],
+      ['store', 'Örnek İnşaat Ltd (1099001213)/2026/08 Ağustos/Alış', `2026-08-12_TÜRK TELEKOM_${inv('1', '').no}.pdf`],
+      ['store', 'Örnek İnşaat Ltd (1099001213)/2026/08 Ağustos/Alış', '2026-08-05_cok.pdf'],
     ])
     expect(plan.pendingOld).toBe(1)
     expect(planArchive(d, buildRows(d), { root, since: SINCE, includeOld: true }).actions).toHaveLength(3)
@@ -108,8 +108,8 @@ describe('Belgeler klasörü: plan', () => {
       inv('z', 'C:\\D\\paket.zip', { source: { kind: 'xml', file: 'C:\\D\\paket.zip', entry: 'klasor/z.xml', fileName: 'paket.zip', importedAt: SINCE } }),
     ])
     const [x, y, z] = planArchive(d, buildRows(d), { root, since: SINCE }).actions
-    expect(x.folder).toBe('B Tic Deneme (0690043212)/2026/08 Ağustos/Satış')
-    expect(x.links).toEqual(['Örnek İnşaat Ltd (1270705309)/2026/08 Ağustos/Alış'])
+    expect(x.folder).toBe('B Tic Deneme (0199001050)/2026/08 Ağustos/Satış')
+    expect(x.links).toEqual(['Örnek İnşaat Ltd (1099001213)/2026/08 Ağustos/Alış'])
     expect(y.folder).toBe('_Atanmamış/2026/08 Ağustos')
     expect(z).toMatchObject({ entry: 'klasor/z.xml' })
     expect(z.name.endsWith('.xml')).toBe(true)
@@ -128,7 +128,7 @@ describe('Belgeler klasörü: plan', () => {
     // Kayıt dönemi Eylül'e taşındı: dosya da taşınır
     const moved = { ...d, invoices: d.invoices.map((i) => withWork(i, 'mA', { period: '2026-09' })) }
     const mv = planArchive(moved, buildRows(moved), { root, since: SINCE }).actions[0]
-    expect(mv).toMatchObject({ kind: 'move', from: rel, folder: 'Örnek İnşaat Ltd (1270705309)/2026/09 Eylül/Alış', sha256: 'abc' })
+    expect(mv).toMatchObject({ kind: 'move', from: rel, folder: 'Örnek İnşaat Ltd (1099001213)/2026/09 Eylül/Alış', sha256: 'abc' })
 
     // Başka bilgisayar: kök farklı, dosya işlemi yok
     const p2 = planArchive(d, buildRows(d), { root: 'D:\\Yeni\\Belgeler', since: SINCE })
@@ -245,7 +245,7 @@ describe('Gelen kutusu', () => {
   ]
   it('klasör adına, parantezdeki numaraya ya da unvana göre mükellef', () => {
     expect(inboxClientFor(`${clientFolder(A)}\\fatura.pdf`, clients)).toBe('mA')
-    expect(inboxClientFor('Başka Ad (0690043212)\\f.jpg', clients)).toBe('mB')
+    expect(inboxClientFor('Başka Ad (0199001050)\\f.jpg', clients)).toBe('mB')
     expect(inboxClientFor('örnek inşaat ltd.\\alt\\f.jpg', clients)).toBe('mA')
     expect(inboxClientFor('fatura.pdf', clients)).toBeUndefined()
     expect(inboxClientFor('Tanımsız\\f.pdf', clients)).toBeUndefined()

@@ -49,7 +49,7 @@ const LOOSE_DATE = /(\d{1,2})\s*[./-]\s*(\d{1,2})\s*[./-]\s*20\d/
 const ddmm = (d: number, m: number, y: string) =>
   d >= 1 && d <= 31 && m >= 1 && m <= 12 ? `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}` : undefined
 
-/** "G141016672" -> "6141016672": rakam dizisinin başındaki harfe dönmüş rakam. */
+/** "G099001782" -> "6099001782": rakam dizisinin başındaki harfe dönmüş rakam. */
 const fixLeadingDigit = (s: string) => s.replace(/(?<![A-Za-z])[OGISBZD](?=\d{8,10}(?!\d))/g, (c) => OCR_DIGIT[c] ?? c)
 
 /** Eksik okunmuş belge no ("RPQ202600000741": son hanesi fiş rulosunun kenar şeridinin altında kalmış) */

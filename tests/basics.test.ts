@@ -5,10 +5,10 @@ import { foldTr } from '../src/core/text'
 
 describe('kimlik doğrulama', () => {
   it('geçerli VKN\'leri kabul eder', () => {
-    for (const v of ['0690043212', '1270705309', '3350432123', '7571092982', '5900136395']) expect(isValidVkn(v), v).toBe(true)
+    for (const v of ['0199001050', '1099001213', '3099001440', '7099001874', '5099001724']) expect(isValidVkn(v), v).toBe(true)
   })
   it('hatalı VKN\'yi reddeder', () => {
-    expect(isValidVkn('0690043213')).toBe(false)
+    expect(isValidVkn('0199001051')).toBe(false)
     expect(isValidVkn('123')).toBe(false)
   })
   it('TCKN kontrol hanelerini doğrular', () => {

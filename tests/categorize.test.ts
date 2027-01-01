@@ -12,7 +12,7 @@ function inv(p: Partial<Invoice> & { key: string }): Invoice {
     no: p.key.toUpperCase().padEnd(16, '0'),
     date: '2026-07-01',
     currency: 'TRY',
-    seller: { id: '1270705309', name: 'ÖRNEK LOJİSTİK' },
+    seller: { id: '1099001213', name: 'ÖRNEK LOJİSTİK' },
     buyer: { id: OWN, name: 'BİZ' },
     lineTotal: 100,
     vat: [{ rate: 20, base: 100, amount: 20 }],
@@ -41,8 +41,8 @@ describe('kategorilendirme', () => {
     const d = db([])
     const a = cl(inv({ key: 'a' }), d)
     expect(a.direction).toBe('in')
-    expect(a.counterparty.id).toBe('1270705309')
-    const b = cl(inv({ key: 'b', seller: { id: OWN }, buyer: { id: '0690043212', name: 'MÜŞTERİ' } }), d)
+    expect(a.counterparty.id).toBe('1099001213')
+    const b = cl(inv({ key: 'b', seller: { id: OWN }, buyer: { id: '0199001050', name: 'MÜŞTERİ' } }), d)
     expect(b.direction).toBe('out')
     expect(b.counterparty.name).toBe('MÜŞTERİ')
   })
@@ -56,7 +56,7 @@ describe('kategorilendirme', () => {
 
   it('öncelik: elle seçim > cari varsayılanı > anahtar kelime', () => {
     const d = db([])
-    d.settings.parties['1270705309'] = { categoryId: 'cat_6' }
+    d.settings.parties['1099001213'] = { categoryId: 'cat_6' }
     const i = inv({ key: 'a', itemsText: 'nakliye' })
     expect(cl(i, d).categorySource).toBe('party')
     i.categoryId = 'cat_3'
@@ -67,13 +67,13 @@ describe('kategorilendirme', () => {
 
   it('yalnız alışa ait kategori satışta eşleşmez', () => {
     const d = db([])
-    const c = cl(inv({ key: 'a', seller: { id: OWN }, buyer: { id: '0690043212' }, itemsText: 'nakliye' }), d)
+    const c = cl(inv({ key: 'a', seller: { id: OWN }, buyer: { id: '0199001050' }, itemsText: 'nakliye' }), d)
     expect(c.categoryId).toBeNull()
   })
 })
 
 describe('mükellefe özel kurallar', () => {
-  const OTHER = '0690043212'
+  const OTHER = '0199001050'
   const cat = (d: Db, id: string | null) => d.categories.find((x) => x.id === id)?.name ?? null
 
   it('aynı anahtar kelime bir mükellefte genel kategoriye, diğerinde kendi kategorisine gider', () => {
@@ -89,11 +89,11 @@ describe('mükellefe özel kurallar', () => {
     const d = db([])
     const i = inv({ key: 'a', itemsText: 'nakliye boya' })
     expect(cl(i, d)).toMatchObject({ categoryId: 'cat_1', categorySource: 'keyword' })
-    d.settings.parties['1270705309'] = { categoryId: 'cat_6' }
+    d.settings.parties['1099001213'] = { categoryId: 'cat_6' }
     expect(cl(i, d)).toMatchObject({ categoryId: 'cat_6', categorySource: 'party' })
     d.settings.clients[0].categoryRules = { keywords: { cat_8: ['boya'] } }
     expect(cl(i, d)).toMatchObject({ categoryId: 'cat_8', categorySource: 'keyword', clientRule: true })
-    d.settings.clients[0].categoryRules.parties = { '1270705309': 'cat_2' }
+    d.settings.clients[0].categoryRules.parties = { '1099001213': 'cat_2' }
     expect(cl(i, d)).toMatchObject({ categoryId: 'cat_2', categorySource: 'party', clientRule: true })
     i.categoryId = 'cat_3'
     expect(cl(i, d)).toMatchObject({ categoryId: 'cat_3', categorySource: 'manual' })
@@ -155,7 +155,7 @@ describe('özetler', () => {
   })
 
   it('mükellefle eşleşmeyen belgelerde en sık geçen kimliği önerir', () => {
-    const d = db([inv({ key: 'a' }), inv({ key: 'b', seller: { id: '0690043212' } })])
+    const d = db([inv({ key: 'a' }), inv({ key: 'b', seller: { id: '0199001050' } })])
     d.settings.clients = []
     expect(suggestClients(d)[0].id).toBe(OWN)
     d.settings.clients = [{ id: 'm1', name: 'BİZ', taxIds: [OWN] }]
@@ -173,11 +173,11 @@ describe('anahtar kelime ayrıntıları', () => {
   it('kalem açıklaması, karşı taraf unvanından önce gelir', () => {
     const d = db([])
     const c = cl(
-      inv({ key: 'a', seller: { id: '6311997497', name: 'NİSA PEYZAJ ENERJİ DANIŞMANLIK' }, itemsText: 'pomza' }),
+      inv({ key: 'a', seller: { id: '6099001816', name: 'NİSA PEYZAJ ENERJİ DANIŞMANLIK' }, itemsText: 'pomza' }),
       d
     )
     expect(d.categories.find((x) => x.id === c.categoryId)?.name).toBe('Maden / Toprak / Agrega')
-    const byName = cl(inv({ key: 'b', seller: { id: '3350432123', name: 'ENERJİSA ELEKTRİK' } }), d)
+    const byName = cl(inv({ key: 'b', seller: { id: '3099001440', name: 'ENERJİSA ELEKTRİK' } }), d)
     expect(d.categories.find((x) => x.id === byName.categoryId)?.name).toBe('Elektrik / Enerji')
   })
 })

@@ -74,7 +74,7 @@ function taxNumber(raw: string): { id?: string; error?: string } {
   if (!s) return {}
   let d = s.replace(/[\s.\-]/g, '')
   if (!/^\d+$/.test(d)) return { error: `"${s}" numara değil` }
-  // Sayı biçimli hücrede Excel baştaki sıfırı siler (0690043212 -> 690043212)
+  // Sayı biçimli hücrede Excel baştaki sıfırı siler (0199001050 -> 199001050)
   if (d.length === 9 && isValidVkn('0' + d)) d = '0' + d
   if (d.length === 10) return isValidVkn(d) ? { id: d } : { error: `VKN kontrol hanesi geçersiz: ${d}` }
   if (d.length === 11) return isValidTckn(d) ? { id: d } : { error: `TCKN kontrol hanesi geçersiz: ${d}` }

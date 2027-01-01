@@ -63,7 +63,7 @@ Everything runs offline on this PC; no server, no paid service, no data leaves t
   column) and **Alıcı** (right column): name / company title + TCKN / VKN. Also the **plate** (line text, useful to find the same car
   bought and later sold).
 - Only the **first seller** is taken when there are several (*SATICILAR*, *(1/4 Hisse) …*); **proxies** (*VEKİLİ:*) are ignored on both sides.
-  A seller/buyer number that fails its checksum is taken from the approval paragraph ("… 19325389752 T.C. kimlik numaralı … ile"),
+  A seller/buyer number that fails its checksum is taken from the approval paragraph ("… 10990013362 T.C. kimlik numaralı … ile"),
   which also restores Turkish letters in the name when OCR dropped them there only.
 - The blue stamp often overlaps the black title, so after the normal OCR the stamp area is read a second time **from the full-resolution
   photo with only the blue ink kept** (black print and paper turned white). This adds about 1–1.5 s per contract and is always on.

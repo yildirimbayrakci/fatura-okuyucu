@@ -312,7 +312,11 @@ the form fill, downloads a UBL and checks it was imported for the right client (
 - Smart App Control (Windows 11) can block `npm run dist` (it runs the unsigned installer) and Electron's `dxcompiler.dll`; rerun dist,
   and pass `--disable-gpu` to the screenshot self-test.
 - `electron-builder.yml` keeps appId `tr.local.faturaokuyucu` so installs upgrade the old "Fatura Okuyucu" in place.
-- `tests/receipts.truth.ts` contains real VKNs from the owner's receipts — keep any remote repo private.
+- **No real VKN/TCKN in the repo (2027-01-01):** tests, comments and docs use invented numbers with valid check digits (`?099001…`,
+  `01990010…`). Tests that compare with the real samples translate them with `realValue` / `withRealIds` (`tests/helpers/samples.ts`) from
+  the git-ignored `examples/gercek-degerler.json` (`{ "<test value>": "<real value>" }`); without that file the ID checks on the samples
+  fail. New samples: add an invented number here and its real value there. Commits before this date still contain real numbers, so keep
+  the remote repo private.
 
 ## History (versions)
 

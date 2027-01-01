@@ -27,7 +27,7 @@ const UBL = `<?xml version="1.0" encoding="UTF-8"?>
   <cbc:InvoiceTypeCode>SATIS</cbc:InvoiceTypeCode>
   <cbc:DocumentCurrencyCode>TRY</cbc:DocumentCurrencyCode>
   <cac:AccountingSupplierParty><cac:Party>
-    <cac:PartyIdentification><cbc:ID schemeID="VKN">3350432123</cbc:ID></cac:PartyIdentification>
+    <cac:PartyIdentification><cbc:ID schemeID="VKN">3099001440</cbc:ID></cac:PartyIdentification>
     <cac:PartyName><cbc:Name>PORTAL TEST TEDARİK A.Ş.</cbc:Name></cac:PartyName>
   </cac:Party></cac:AccountingSupplierParty>
   <cac:AccountingCustomerParty><cac:Party>

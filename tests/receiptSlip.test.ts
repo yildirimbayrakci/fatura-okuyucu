@@ -15,7 +15,7 @@ function lines(spec: [number, number, string][]): OcrLineIn[] {
 // Dar bir lokanta fişi
 const SILAN: [number, number, string][] = [
   [100, 0, 'ŞİLAN PİDE KEBAP SALONU'],
-  [100, 40, 'ULUS V.D. 0720162128'],
+  [100, 40, 'ULUS V.D. 0199001084'],
   [100, 80, 'FİŞ NO : 0017'],
   [300, 80, 'TARİH: 17/06/26'],
   [100, 160, 'Yemek Bedeli'],
@@ -32,7 +32,7 @@ const SILAN: [number, number, string][] = [
 // Yanındaki akaryakıt fişi: "50,320 LT X 65,97" satırı soldakinin TOPLAM satırıyla aynı hizada
 const FUEL: [number, number, string][] = [
   [560, 0, 'ERYAMAN PETROL İNŞ.SAN.VE'],
-  [560, 40, 'Ulus VD:3760291060'],
+  [560, 40, 'Ulus VD:3099001482'],
   [560, 120, '17 06 2026'],
   [800, 120, '13:19'],
   [560, 160, 'FİŞ NO: 0069'],
@@ -52,7 +52,7 @@ const BIM: [number, number, string][] = [
   [1000, 40, 'BIM BIRLESIK MAGAZALAR A.S.'],
   [1000, 80, 'SARAY FATIH MAH.FATIH SULTAN MEHMET'],
   [1000, 120, 'CAD. NO:74/A PURSAKLAR / ANKARA'],
-  [1000, 160, 'Büyük Mükellefler VDM 1750051846'],
+  [1000, 160, 'Büyük Mükellefler VDM 1099001288'],
   [1000, 200, 'FATURA NO:T062026160375540'],
   [1000, 240, '25.06.2026 18:43'],
   [1400, 240, 'Sira No : 112'],
@@ -87,8 +87,8 @@ const PAVO: [number, number, string][] = [
   [1000, 0, 'Makbul Mağazacılık A.Ş.'],
   [1000, 40, 'Kardelen Mah. Şehit Kaymakam'],
   [1000, 80, 'Yenimahalle / Ankara'],
-  [1000, 120, 'Mersis No: 0614101667200001'],
-  [1000, 160, 'Esenyurt Vergi Dairesi VKN: G141016672'],
+  [1000, 120, 'Mersis No: 0609900178200001'],
+  [1000, 160, 'Esenyurt Vergi Dairesi VKN: G099001782'],
   [1300, 240, 'E-ARŞİV FATURA'],
   [1200, 280, 'GMU 507 Tebliğine uygundur.'],
   [1000, 330, 'Tarih/Saat'],
@@ -135,8 +135,8 @@ describe('fotoğrafta birden çok belge', () => {
   it('yan fişin aynı hizadaki "LT X" satırı çapayı genişletmez: iki fiş de bulunur', () => {
     const found = parseReceiptsFromOcr(lines([...SILAN, ...FUEL]))
     expect(found.map((f) => [f.total, f.fisNo, f.taxId])).toEqual([
-      [430, '17', '0720162128'],
-      [3319.61, '69', '3760291060'],
+      [430, '17', '0199001084'],
+      [3319.61, '69', '3099001482'],
     ])
     // İki haneli yıl ("17/06/26") ve ayırıcısı boşluk olan tarih ("17 06 2026")
     expect(found.map((f) => f.date)).toEqual(['2026-06-17', '2026-06-17'])
@@ -150,7 +150,7 @@ describe('fotoğrafta birden çok belge', () => {
     expect([s.no, s.date, s.sellerId, s.sellerName, s.buyerId, s.ettn]).toEqual([
       'T062026160375540',
       '2026-06-25',
-      '1750051846',
+      '1099001288',
       'BIM BIRLESIK MAGAZALAR A.S.',
       '11111111111',
       '93ebfb51-226a-4d88-a805-219729bad47a',
@@ -169,9 +169,9 @@ describe('fotoğrafta birden çok belge', () => {
     expect(r.problems).toEqual([])
     expect(r.invoices).toHaveLength(1)
     const inv = r.invoices[0]
-    expect([inv.scenario, inv.type, inv.no, inv.date, inv.key]).toEqual(['EARSIVFATURA', 'SATIS', 'U212026000033088', '2026-05-03', '6141016672|U212026000033088'])
-    // "G141016672": VKN'nin başındaki 6 harf okunmuş
-    expect(inv.seller).toEqual({ id: '6141016672', name: 'Makbul Mağazacılık A.Ş.' })
+    expect([inv.scenario, inv.type, inv.no, inv.date, inv.key]).toEqual(['EARSIVFATURA', 'SATIS', 'U212026000033088', '2026-05-03', '6099001782|U212026000033088'])
+    // "G099001782": VKN'nin başındaki 6 harf okunmuş
+    expect(inv.seller).toEqual({ id: '6099001782', name: 'Makbul Mağazacılık A.Ş.' })
     expect(inv.buyer.id).toBe('11111111111')
     expect(inv.vat).toEqual([
       { rate: 20, base: 75, amount: 15 },
@@ -187,7 +187,7 @@ describe('fotoğrafta birden çok belge', () => {
 
   it('e-Arşivin karekodu bölgesinde çözüldüyse kayıt karekoddan, unvan fişin başlığından', () => {
     const qr = JSON.stringify({
-      vkntckn: '1750051846',
+      vkntckn: '1099001288',
       avkntckn: '11111111111',
       senaryo: 'EARSIVFATURA',
       tip: 'SATIS',
@@ -215,7 +215,7 @@ describe('fotoğrafta birden çok belge', () => {
       parseReceiptsFromOcr(
         lines([
           [100, 0, 'ÖRNEK BÜFE'],
-          [100, 40, 'ETİMESGUT VD 9050306791'],
+          [100, 40, 'ETİMESGUT VD 9099001980'],
           [100, 80, '24 07 2026'],
           [100, 120, fis],
           [100, 200, 'TOST'],
@@ -241,7 +241,7 @@ describe('fotoğrafta birden çok belge', () => {
     const [r] = parseReceiptsFromOcr(
       lines([
         [100, 0, 'ERFİDAN HALI MOBİLYA'],
-        [100, 40, 'YILDIRIM BEYAZIT V 61945074624'],
+        [100, 40, 'YILDIRIM BEYAZIT V 60990017990'],
         [100, 80, '21-07-2026'],
         [350, 80, 'FİŞ NO 1'],
         [100, 160, 'HALI'],
@@ -331,7 +331,7 @@ describe('bozuk okunan e-Arşiv ve fiş satırları', () => {
         [100, 0, 'SAN PETROL'],
         [100, 40, 'TICARET SAN. LTD.STI'],
         [100, 80, 'SARACALAR MAH. ÖZAL B.V.NO:194/B'],
-        [100, 120, 'Y.GALIP VD:7980358492'],
+        [100, 120, 'Y.GALIP VD:7099001913'],
         [100, 160, '13-09-2026'],
         [350, 160, '18:03'],
         [100, 200, 'FIS: C46'],
@@ -346,7 +346,7 @@ describe('bozuk okunan e-Arşiv ve fiş satırları', () => {
         [350, 420, 'Z NO: 0420'],
       ]),
     )
-    expect([r.fisNo, r.taxId, r.total]).toEqual(['46', '7980358492', 704.25])
+    expect([r.fisNo, r.taxId, r.total]).toEqual(['46', '7099001913', 704.25])
     expect(r.vatByRate).toEqual([{ rate: 20, gross: 704.25, base: 586.87, amount: 117.38 }])
   })
 
@@ -367,13 +367,13 @@ describe('bozuk okunan e-Arşiv ve fiş satırları', () => {
         [100, 120, 'TEL:0312 332 50 18'],
         [100, 160, 'YİNE BEKLERİZ'],
         [100, 200, 'YENİMAHALLE VERGİ DAİRESİ'],
-        [100, 240, '0280449408'],
+        [100, 240, '0199001027'],
         [100, 280, '27-10-2026'],
         [350, 280, 'FİŞ NO: 0322'],
         ...tail(320),
       ]),
     )
-    expect([akka.businessName, akka.taxId]).toEqual(['AKKA NAK.PET.İNŞ.GID.OTOM.TİC.A.Ş.', '0280449408'])
+    expect([akka.businessName, akka.taxId]).toEqual(['AKKA NAK.PET.İNŞ.GID.OTOM.TİC.A.Ş.', '0199001027'])
     const [shell] = parseReceiptsFromOcr(
       lines([
         [100, 0, 'SHELL PETROL A.Ş. ŞEVKAT MAH.'],
@@ -381,14 +381,14 @@ describe('bozuk okunan e-Arşiv ve fiş satırları', () => {
         [100, 80, 'BLV.NO:199 06300 KEÇİÖREN/'],
         [100, 120, 'ANKARA'],
         [100, 160, 'VERGİ DAİRESİ: BÜYÜKMÜKELLEFLER'],
-        [100, 200, 'VKN/TCKN:7690007614'],
+        [100, 200, 'VKN/TCKN:7099001891'],
         [100, 240, '10-09-2026'],
         [350, 240, '11:18'],
         [100, 280, 'FİŞ NO:0125'],
         ...tail(320),
       ]),
     )
-    expect([shell.businessName, shell.taxId]).toEqual(['SHELL PETROL A.Ş.', '7690007614'])
+    expect([shell.businessName, shell.taxId]).toEqual(['SHELL PETROL A.Ş.', '7099001891'])
   })
 
   it("kontrol hanesi tutmayan TCKN'de tek rakam düzeltilir ve uyarılır", () => {

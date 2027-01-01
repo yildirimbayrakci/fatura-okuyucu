@@ -14,7 +14,7 @@ const LEFT: [number, number, string][] = [
   [100, 0, 'ÖRNEK OTOMOTİV YEDEK PARÇA'],
   [100, 40, 'SAN.VE TİC.LTD.ŞTİ.'],
   [100, 80, 'BAHÇEKAPI MAH. 2543.SOK.'],
-  [100, 120, 'ETİMESGUT VD 9O50306791'], // O harfi: kontrol hanesiyle düzeltilmeli
+  [100, 120, 'ETİMESGUT VD 9O99001980'], // O harfi: kontrol hanesiyle düzeltilmeli
   [100, 200, '13.07.2026'],
   [450, 200, 'Saat: 09:31'],
   [100, 240, 'Fiş No: 0001'],
@@ -37,7 +37,7 @@ const RIGHT: [number, number, string][] = [
   [1000, 40, 'AYVALI MAH. GAZZE CAD.'],
   [1000, 80, 'Keçiören / Ankara'],
   [1000, 120, 'YILDIRIMBEYAZIT VD'],
-  [1000, 160, '4571479575'],
+  [1000, 160, '4099001601'],
   [1000, 220, '10.07.2026'],
   [1300, 220, 'Saat: 17:27'],
   [1000, 260, 'Fiş No: 0017'],
@@ -62,7 +62,7 @@ describe('fiş okuma', () => {
 
   it('alanları okur ve kontrol hanesiyle VKN düzeltir', () => {
     const a = found.find((f) => f.fisNo === '1')!
-    expect(a).toMatchObject({ taxId: '9050306791', date: '2026-07-13', time: '09:31', total: 7500, vatTotal: 1250, zNo: '69', ekuNo: '1', deviceSerial: 'SD0024327007' })
+    expect(a).toMatchObject({ taxId: '9099001980', date: '2026-07-13', time: '09:31', total: 7500, vatTotal: 1250, zNo: '69', ekuNo: '1', deviceSerial: 'SD0024327007' })
     expect(a.businessName).toBe('ÖRNEK OTOMOTİV YEDEK PARÇA SAN.VE TİC.LTD.ŞTİ.')
     expect(a.items).toEqual([{ name: 'YEDEK PARÇA', rate: 20, amount: 7500 }])
     expect(a.confidence).toBe(1)
@@ -70,7 +70,7 @@ describe('fiş okuma', () => {
 
   it('indirimli, "%" işareti kaybolmuş fişte KDV ve toplamı doğrular', () => {
     const b = found.find((f) => f.fisNo === '17')!
-    expect(b).toMatchObject({ taxId: '4571479575', total: 1504.5, vatTotal: 136.77, discount: 265.5 })
+    expect(b).toMatchObject({ taxId: '4099001601', total: 1504.5, vatTotal: 136.77, discount: 265.5 })
     expect(b.items[0]).toMatchObject({ name: 'Etli Ekmek Menü', rate: 10, amount: 1770 })
     expect(b.vatByRate).toEqual([{ rate: 10, gross: 1504.5, base: 1367.73, amount: 136.77 }])
     expect(b.payments[0]).toMatchObject({ type: 'Havale/EFT', amount: 1504.5 })
@@ -78,11 +78,11 @@ describe('fiş okuma', () => {
 
   it('kayda çevirir, karekodla doğrular ve kullanıcı düzeltmesini uygular', () => {
     const b = found.find((f) => f.fisNo === '17')!
-    const qr = parseReceiptQr('4571479575 10-07-2026 0017 MENU 1')
-    expect(qr).toMatchObject({ taxId: '4571479575', date: '2026-07-10', fisNo: '17' })
+    const qr = parseReceiptQr('4099001601 10-07-2026 0017 MENU 1')
+    expect(qr).toMatchObject({ taxId: '4099001601', date: '2026-07-10', fisNo: '17' })
     const inv = receiptToInvoice(b, { file: 'x.jpg', fileName: 'x.jpg', importedAt: '' }, qr)
-    expect(inv).toMatchObject({ scenario: 'OKCFIS', type: 'FIS', taxInclusive: 1504.5, seller: { id: '4571479575' } })
-    const edited = applyReceiptEdit(inv, { taxId: '4571479575', date: '2026-07-11', fisNo: '17', vatLines: [{ rate: 10, gross: 1000 }, { rate: 20, gross: 600 }] })
+    expect(inv).toMatchObject({ scenario: 'OKCFIS', type: 'FIS', taxInclusive: 1504.5, seller: { id: '4099001601' } })
+    const edited = applyReceiptEdit(inv, { taxId: '4099001601', date: '2026-07-11', fisNo: '17', vatLines: [{ rate: 10, gross: 1000 }, { rate: 20, gross: 600 }] })
     expect(edited.key).toBe(inv.key)
     expect(edited.taxInclusive).toBe(1600)
     expect(edited.vat).toEqual([

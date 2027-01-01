@@ -21,9 +21,9 @@ function tckn(first9: string): string {
 }
 const bad = (id: string) => id.slice(0, -1) + ((+id.slice(-1) + 1) % 10)
 
-const V1 = vkn('127070530')
-const V2 = vkn('335043212')
-const V0 = vkn('069004321') // baştaki sıfır Excel'de kaybolur
+const V1 = vkn('109900121')
+const V2 = vkn('309900144')
+const V0 = vkn('019900105') // baştaki sıfır Excel'de kaybolur
 const T1 = tckn('100000001')
 const T2 = tckn('234567891')
 
