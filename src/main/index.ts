@@ -43,7 +43,14 @@ const SUPPORTED = new Set(['.pdf', '.xml', '.zip', '.jpg', '.jpeg', '.png', '.we
 // Otomatik test modu: APHOS_SELFTEST_OUT=<çıktı klasörü> APHOS_SELFTEST_INPUT=<örnek klasör>
 const selfTestOut = process.env.APHOS_SELFTEST_OUT
 const selfTestInput = process.env.APHOS_SELFTEST_INPUT
+
+/**
+ * Geliştirme çalıştırması (npm run dev / npm start / electron .): kurulu Aphos'un gerçek verisine dokunmamak için veritabanı,
+ * ayarlar ve Aphos klasörü proje içindeki .dev-data altında durur. Yalnız paketlenmiş uygulama gerçek klasörleri kullanır.
+ */
+const devData = app.isPackaged ? undefined : resolve(__dirname, '../../.dev-data')
 if (selfTestOut) app.setPath('userData', join(selfTestOut, 'userdata'))
+else if (devData) app.setPath('userData', join(devData, 'userdata'))
 
 protocol.registerSchemesAsPrivileged([
   // stream: <video> app:// üzerinden oynatılabilsin (gizli sürpriz videosu)
@@ -143,9 +150,9 @@ const uiPrefsPath = () => join(app.getPath('userData'), 'arayuz.json')
 /**
  * Aphos klasörü (kullanıcı klasörü\Aphos): gelen belgeler (telefon, portal), Excel raporları ve yedekler burada, Belgeler/Masaüstü'nde
  * değil: Windows'un "Denetimli klasör erişimi" (fidye yazılımı koruması) ve çoğu antivirüs imzasız uygulamaların oraya yazmasını
- * engeller. Bu klasör OneDrive ile de eşitlenmez (mükellef belgeleri buluta gitmez).
+ * engeller. Bu klasör OneDrive ile de eşitlenmez (mükellef belgeleri buluta gitmez). Geliştirmede: .dev-data\Aphos.
  */
-const incomingRoot = () => join(app.getPath('home'), 'Aphos')
+const incomingRoot = () => join(devData ?? app.getPath('home'), 'Aphos')
 
 /** Belgeler klasörü: içe aktarılan dosyaların okunur adlı kopyaları (otomatik testte test klasörüne). */
 const archiveRoot = () => (selfTestOut ? join(selfTestOut, 'Belgeler') : join(incomingRoot(), 'Belgeler'))
@@ -261,7 +268,7 @@ function createWindow() {
     minWidth: 1100,
     minHeight: 680,
     show: false,
-    title: 'Aphos',
+    title: devData ? 'Aphos (TEST verisi)' : 'Aphos',
     backgroundColor: windowBg,
     autoHideMenuBar: true,
     webPreferences: {
@@ -273,6 +280,8 @@ function createWindow() {
     },
   })
   mainWindow = win
+  // Kurulu Aphos ile karışmasın: index.html'deki <title> test başlığının yerine geçmesin
+  if (devData) win.on('page-title-updated', (e) => e.preventDefault())
   win.on('ready-to-show', () => {
     if (!selfTestOut) win.show()
   })
@@ -617,7 +626,8 @@ app.whenReady().then(async () => {
   // APHOS_LEGACY_DIR: yalnız testte, gerçek veriye dokunmadan taşımayı denemek için
   const legacyDir = process.env.APHOS_LEGACY_DIR
   const dataDir = app.getPath('userData')
-  if (!selfTestOut || legacyDir) {
+  // Geliştirmede gerçek eski veri de kopyalanmaz (yalnız APHOS_LEGACY_DIR verilirse)
+  if ((!selfTestOut && !devData) || legacyDir) {
     await migrateLegacyData(dataDir, legacyDir || join(app.getPath('appData'), 'Fatura Okuyucu')).catch((err) =>
       console.error('Eski veri taşınamadı', err),
     )

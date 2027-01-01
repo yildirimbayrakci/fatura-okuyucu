@@ -2,6 +2,8 @@ node_modules/
 out/
 release/
 tests/.output/
+# Geliştirme çalıştırmasının kendi verisi (kurulu Aphos'tan ayrı)
+.dev-data/
 # Gerçek mükellef belgeleri (testler buradan okur; depoya girmez)
 examples/
 *.log

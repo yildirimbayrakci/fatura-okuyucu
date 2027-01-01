@@ -260,6 +260,11 @@ the form fill, downloads a UBL and checks it was imported for the right client (
 
 ## Pitfalls learned the hard way
 
+- **Dev runs must never touch the installed app's real data.** When `!app.isPackaged`, `index.ts` (`devData`) moves `userData` and
+  `incomingRoot()` to `<project>/.dev-data` (git-ignored), skips the "Fatura Okuyucu" legacy copy and shows "TEST verisi" in the window
+  title. Build every new path from `app.getPath('userData')` or `incomingRoot()`, never from `home` / `appData` directly. A packaged build
+  (`release/win-unpacked/Aphos.exe`, portable, installer) opens the real folders: don't run it on a PC with real data.
+
 - **Editing:** backslashes and regexes get mangled by Bash heredocs / inline Python; some heredocs make the Bash tool fail to
   parse. Use the Edit/Write tools for code with backslashes; for scripted edits write the script to a file first.
 - Paths contain Turkish characters (`yıldoş`): Node's `fs.cpSync` crashes on them; PDFium needs `thisProgram: 'pdfium'` in Node.

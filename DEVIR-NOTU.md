@@ -45,8 +45,10 @@ npm run dev
 
 ## Dikkat
 
-- **`npm run dev` kurulu Aphos ile aynı veriyi kullanır:** `%APPDATA%\Aphos` ve `%USERPROFILE%\Aphos`. O bilgisayarda gerçek veri
-  varsa önce *Ayarlar*'dan yedek al ve kurulu uygulamayı kapat.
+- **`npm run dev` kurulu Aphos'un verisine dokunmaz:** paketlenmemiş her çalıştırma (`npm run dev`, `npm start`, `npx electron .`)
+  verisini proje içindeki `.dev-data/` klasöründe tutar; pencere başlığında "TEST verisi" yazar. Sıfırdan başlamak için bu klasörü sil.
+- **Paketlenmiş uygulama gerçek veriyi kullanır:** `release/win-unpacked/Aphos.exe`, taşınabilir sürüm ve kurulum `%APPDATA%\Aphos` ile
+  `%USERPROFILE%\Aphos` klasörlerini açar. Gerçek veri olan bilgisayarda bunlarla deneme yapma.
 - **`npm run release` gerçek kullanıcıya gider:** kurulu uygulamalar yeni sürümü kendiliğinden görür. Sürüm yükseltme, paketleme ve
   yayın proje sahibinin kararıdır (CLAUDE.md, *Working agreements*).
 
